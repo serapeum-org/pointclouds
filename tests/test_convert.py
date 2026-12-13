@@ -194,3 +194,16 @@ class TestConverterEdgeCoverage:
 
         assert type(fc).__name__ == "FeatureCollection"
         assert fc.crs is None
+
+
+class TestToDatasetCountAggregate:
+    """The documented count exception: empty cells hold 0, and the recorded nodata is inert (R2-N1)."""
+
+    def test_count_leaves_empty_cells_zero_not_nodata(self, cloud):
+        """With aggregate='count' an empty cell is 0, while the Dataset still records nodata=NaN."""
+        two_point = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+        dataset = to_dataset(two_point, cell_size=1.0, aggregate="count", bounds=(0, 0, 3, 1))
+
+        row = np.asarray(dataset.read_array(), dtype=float)[0]
+        assert row.tolist() == [1.0, 1.0, 0.0], "the empty third cell counts 0, not nodata"
+        assert np.isnan(dataset.no_data_value[0]), "the recorded no-data value stays NaN (inert for count)"
