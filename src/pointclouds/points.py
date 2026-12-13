@@ -30,6 +30,7 @@ import numpy as np
 from pyproj import CRS, Transformer
 from pyproj.transformer import TransformerGroup
 
+from pointclouds.classify import ground as _ground
 from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
@@ -771,6 +772,49 @@ class PointCloud:
             nodata=nodata,
             rbf_kernel=rbf_kernel,
             rbf_smoothing=rbf_smoothing,
+        )
+
+    def classify_ground(
+        self,
+        *,
+        method: str = "zhang",
+        cell_size: float = 1.0,
+        window_cells: int = 5,
+        slope_threshold: float = 1.0,
+    ) -> np.ndarray:
+        """Classify each point as ground or non-ground, returning a per-point ASPRS array.
+
+        Implements Zhang 2003's morphological top-hat filter (``method="zhang"``); see
+        :func:`pointclouds.classify.ground.classify_ground` for the algorithm and parameter detail. This returns
+        the classification rather than mutating the cloud, so a caller can inspect it or build a new cloud from
+        it (e.g. ``cloud.filter``-style selection on ``classes == 2``).
+
+        Args:
+            method: ``"zhang"`` (the default) or ``"axelsson"`` (not implemented).
+            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang only.
+            window_cells: the side length, in cells, of the morphological structuring element. Zhang only.
+            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang
+                only.
+
+        Returns:
+            An ``(N,)`` uint8 array of ASPRS codes - ``2`` (ground) or ``1`` (non-ground) - parallel to this
+            cloud's points.
+
+        Raises:
+            ValueError: on an unknown ``method`` or an out-of-range geometry argument.
+            NotImplementedError: when ``method="axelsson"``.
+
+        Examples:
+            >>> import numpy as np
+            >>> gx, gy = np.meshgrid(np.arange(3.0), np.arange(3.0))
+            >>> cloud = PointCloud(
+            ...     x=np.append(gx.ravel(), 1.0), y=np.append(gy.ravel(), 1.0), z=np.append(np.zeros(9), 50.0)
+            ... )
+            >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
+            [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+        """
+        return _ground.classify_ground(
+            self, method=method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
         )
 
     def _take(self, selector: np.ndarray) -> PointCloud:
