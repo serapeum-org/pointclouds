@@ -4,18 +4,49 @@ This is the ONLY module in the package permitted to import ``pyramids``, and it 
 :func:`require_pyramids` behind a guarded import. Importing this module with the core dependency set alone must
 succeed; only *calling into* the GIS stack requires the ``[gis]`` extra.
 
-The converters themselves - ``to_dataset`` (grid a cloud to a pyramids ``Dataset``) and ``to_feature_collection``
-(a decimated cloud to a point ``FeatureCollection``) - land in Phase 2 (plan task T-10), on top of the core
-``ops.grid.to_grid``. They are deliberately absent here rather than shipped as raising stubs.
+The converters build on the core ``ops.grid.to_grid``: :func:`to_dataset` grids a cloud to a pyramids
+``Dataset``, and ``to_feature_collection`` turns a (typically decimated) cloud into a point
+``FeatureCollection``. Each calls into the GIS stack only when invoked, so importing this module - and the
+package - with the core dependency set alone still succeeds.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-__all__ = ["require_pyramids"]
+import numpy as np
+
+if TYPE_CHECKING:
+    from pointclouds.points import PointCloud
+
+__all__ = ["require_pyramids", "to_dataset"]
 
 _GIS_HINT = "This needs the optional GIS stack (pyramids-gis). Install it with: pip install pointclouds[gis]"
+
+
+def _require(module: str, *names: str) -> tuple[Any, ...]:
+    """Import ``names`` from a pyramids submodule lazily, or raise the ``[gis]`` hint.
+
+    This is the single chokepoint for every pyramids import in the package. It uses the ``__import__``
+    builtin (not :func:`importlib.import_module`) so a test that blocks the import by monkeypatching
+    ``builtins.__import__`` still exercises the hint path.
+
+    Args:
+        module: the dotted pyramids submodule to import, e.g. ``"pyramids.dataset"``.
+        names: the attribute names to pull from it.
+
+    Returns:
+        The requested attributes, in the order given.
+
+    Raises:
+        ModuleNotFoundError: when pyramids is not installed, with a message that names
+            ``pip install pointclouds[gis]`` rather than surfacing the bare import error.
+    """
+    try:
+        imported = __import__(module, fromlist=list(names))
+    except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
+        raise ModuleNotFoundError(_GIS_HINT) from exc
+    return tuple(getattr(imported, name) for name in names)
 
 
 def require_pyramids() -> tuple[Any, Any]:
@@ -28,8 +59,57 @@ def require_pyramids() -> tuple[Any, Any]:
         ModuleNotFoundError: when pyramids is not installed, with a message that names
             ``pip install pointclouds[gis]`` rather than surfacing the bare import error.
     """
-    try:
-        from pyramids.dataset import Dataset, GeoReference
-    except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-        raise ModuleNotFoundError(_GIS_HINT) from exc
-    return Dataset, GeoReference
+    dataset, geo_reference = _require("pyramids.dataset", "Dataset", "GeoReference")
+    return dataset, geo_reference
+
+
+def to_dataset(
+    cloud: PointCloud,
+    *,
+    cell_size: float,
+    aggregate: str = "mean",
+    mode: str = "bin",
+    radius: float | None = None,
+    bounds: tuple[float, float, float, float] | None = None,
+    nodata: float = np.nan,
+) -> Any:
+    """Grid ``cloud`` with :func:`pointclouds.ops.grid.to_grid` and wrap the result as a pyramids ``Dataset``.
+
+    This is the ``[gis]``-extra bridge from a point cloud to a raster surface: it does no binning of its own,
+    delegating every gridding option to ``to_grid`` (so the aggregate vocabulary is identical -
+    ``min``/``max``/``mean``/``count``/``stdev``/``idw``/``p<n>``), and turns the resulting
+    ``(array, transform, crs)`` into a single-band ``Dataset`` whose GDAL transform, EPSG and nodata match.
+
+    Args:
+        cloud: the point cloud to grid.
+        cell_size: the pixel edge length in CRS units; must be positive.
+        aggregate: how the z-values in (or near) a cell are reduced; one of ``min``, ``max``, ``mean``,
+            ``count``, ``stdev``, ``idw``, or a percentile ``p<n>`` such as ``p95``.
+        mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of its centre).
+        radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
+        bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
+        nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value; the
+            default ``NaN`` forces a float grid.
+
+    Returns:
+        A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
+
+    Raises:
+        ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
+        ValueError: propagated from ``to_grid`` for a non-positive ``cell_size``, an empty extent, an unknown
+            ``mode`` or an unrecognised ``aggregate``.
+    """
+    from pointclouds.ops.grid import to_grid
+
+    dataset_cls, geo_reference_cls = require_pyramids()
+    array, transform, crs = to_grid(
+        cloud,
+        cell_size=cell_size,
+        aggregate=aggregate,
+        mode=mode,
+        radius=radius,
+        bounds=bounds,
+        nodata=nodata,
+    )
+    geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
+    return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
