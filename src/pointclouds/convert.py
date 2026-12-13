@@ -5,7 +5,7 @@ This is the ONLY module in the package permitted to import ``pyramids``, and it 
 succeed; only *calling into* the GIS stack requires the ``[gis]`` extra.
 
 The converters build on the core ``ops.grid.to_grid``: :func:`to_dataset` grids a cloud to a pyramids
-``Dataset``, and ``to_feature_collection`` turns a (typically decimated) cloud into a point
+``Dataset``, and :func:`to_feature_collection` turns a (typically decimated) cloud into a point
 ``FeatureCollection``. Each calls into the GIS stack only when invoked, so importing this module - and the
 package - with the core dependency set alone still succeeds.
 """
@@ -19,7 +19,7 @@ import numpy as np
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
-__all__ = ["require_pyramids", "to_dataset"]
+__all__ = ["require_pyramids", "to_dataset", "to_feature_collection"]
 
 _GIS_HINT = "This needs the optional GIS stack (pyramids-gis). Install it with: pip install pointclouds[gis]"
 
@@ -113,3 +113,38 @@ def to_dataset(
     )
     geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
     return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
+
+
+def to_feature_collection(cloud: PointCloud, *, dimensions: tuple[str, ...] = ()) -> Any:
+    """Build a point ``FeatureCollection`` from the cloud's xyz and a chosen set of attribute columns.
+
+    Each point becomes a 2-D ``POINT`` feature at the cloud's ``(x, y)`` in the cloud's CRS, with ``z`` carried
+    as a column (not as a geometry Z coordinate). Every name in ``dimensions`` is attached as a further column,
+    taking the cloud's own array for that dimension - dtype preserved - so a (typically decimated) cloud can be
+    handed to pyramids' vector stack with exactly the attributes a caller needs and no more.
+
+    Args:
+        cloud: the point cloud to convert; its records are loaded if they are not in memory yet.
+        dimensions: the attribute names to attach as columns, besides the always-present ``z`` - e.g.
+            ``("intensity", "classification")``. ``x``, ``y`` and ``z`` are also accepted here. The default
+            empty tuple attaches nothing beyond ``z``.
+
+    Returns:
+        A ``pyramids.feature.FeatureCollection`` of one point per cloud point, in the cloud's CRS.
+
+    Raises:
+        ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
+        ValueError: when a name in ``dimensions`` is neither ``x``/``y``/``z`` nor a dimension the cloud
+            actually carries.
+    """
+    (feature_collection_cls,) = _require("pyramids.feature", "FeatureCollection")
+    cloud = cloud.load()
+    collection = feature_collection_cls.from_xyz(cloud.x, cloud.y, cloud.z, crs=cloud.crs)
+
+    lookup = {"x": cloud.x, "y": cloud.y, "z": cloud.z, **cloud.attributes}
+    for name in dimensions:
+        key = name.lower()
+        if key not in lookup:
+            raise ValueError(f"cloud does not carry dimension {name!r}; it has {sorted(lookup)}")
+        collection[name] = lookup[key]
+    return collection

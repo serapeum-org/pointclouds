@@ -11,12 +11,11 @@ marker decides *selection*, the importorskip keeps an unselected run from errori
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
-import numpy as np
-
 from pointclouds import PointCloud
-from pointclouds.convert import require_pyramids, to_dataset
+from pointclouds.convert import require_pyramids, to_dataset, to_feature_collection
 from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
@@ -102,3 +101,43 @@ class TestToDataset:
 
         assert np.nanmax(np.asarray(max_ds.read_array(), dtype=float)) == 30.0
         assert np.nanmax(np.asarray(mean_ds.read_array(), dtype=float)) == 20.0
+
+
+class TestToFeatureCollection:
+    """to_feature_collection turns a cloud's xyz (+ selected attributes) into a point FeatureCollection."""
+
+    def test_returns_a_pyramids_feature_collection(self, cloud):
+        """The result is pyramids' own FeatureCollection, one feature per point, in the cloud's CRS."""
+        fc = to_feature_collection(cloud)
+
+        assert type(fc).__name__ == "FeatureCollection"
+        assert type(fc).__module__.startswith("pyramids")
+        assert len(fc) == len(cloud)
+        assert fc.crs.to_epsg() == 28992
+
+    def test_geometry_is_xy_points_with_z_column(self, cloud):
+        """Each feature is a 2-D point at the cloud's (x, y); z rides along as a column."""
+        fc = to_feature_collection(cloud)
+
+        first = fc.geometry.iloc[0]
+        assert (first.x, first.y) == (0.5, 0.5)
+        assert first.has_z is False
+        assert fc["z"].tolist() == [10.0, 20.0, 30.0]
+
+    def test_selected_dimensions_become_columns(self, cloud):
+        """A requested attribute is attached as a column with its own values and dtype preserved."""
+        fc = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert "intensity" in fc.columns
+        assert fc["intensity"].tolist() == [5, 6, 7]
+
+    def test_no_dimensions_is_xyz_only(self, cloud):
+        """With the default empty selection the frame carries only z and geometry, no extra attributes."""
+        fc = to_feature_collection(cloud)
+
+        assert set(fc.columns) == {"z", "geometry"}
+
+    def test_unknown_dimension_raises(self, cloud):
+        """Requesting a dimension the cloud does not carry fails with a message naming it."""
+        with pytest.raises(ValueError, match="classification"):
+            to_feature_collection(cloud, dimensions=("classification",))
