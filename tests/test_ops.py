@@ -332,7 +332,15 @@ class TestToGrid:
 
     @pytest.mark.parametrize(
         ("aggregate", "nw_cell"),
-        [("min", 10.0), ("max", 20.0), ("mean", 15.0), ("count", 2.0), ("stdev", 5.0), ("p50", 15.0)],
+        [
+            ("min", 10.0),
+            ("max", 20.0),
+            ("mean", 15.0),
+            ("count", 2.0),
+            ("stdev", 5.0),
+            ("p50", 15.0),
+            ("median", 15.0),
+        ],
     )
     def test_each_aggregate_reduces_the_nw_cell_correctly(self, grid_cloud, aggregate, nw_cell):
         """Each PDAL name reduces the two NW-cell points to its known value."""
@@ -425,9 +433,9 @@ class TestToGrid:
             grid_cloud.to_grid(cell_size=0.0, bounds=self.BOUNDS)
 
     def test_an_unknown_aggregate_is_refused(self, grid_cloud):
-        """A name outside the PDAL vocabulary is refused with the list of valid ones."""
+        """A name outside the vocabulary is refused with the list of valid ones."""
         with pytest.raises(ValueError, match="unknown aggregate"):
-            grid_cloud.to_grid(cell_size=1.0, aggregate="median", bounds=self.BOUNDS)
+            grid_cloud.to_grid(cell_size=1.0, aggregate="kriging", bounds=self.BOUNDS)
 
     def test_an_unknown_mode_is_refused(self, grid_cloud):
         """Only bin and radius exist."""
@@ -472,3 +480,128 @@ class TestToGrid:
         array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="count", bounds=(0.0, 0.0, 2.0, 2.0))
 
         assert array.sum() == 1.0
+
+
+class TestToGridInterpolation:
+    """The spatial-interpolation aggregates (nn / tin / rbf) evaluate at cell centres, from every point.
+
+    Unlike the block / window aggregates these ignore ``mode`` and draw on all points regardless of cell
+    membership, so they fill cells no point lands in (within the triangulation hull, for tin).
+    """
+
+    def test_median_is_the_per_cell_median(self):
+        """``median`` buckets points by cell and takes each cell's median, like ``p50``."""
+        cloud = PointCloud(x=np.array([0.5, 0.5, 0.5]), y=np.array([0.5, 0.5, 0.5]), z=np.array([1.0, 2.0, 9.0]))
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="median", bounds=(0.0, 0.0, 1.0, 1.0))
+
+        assert array[0, 0] == pytest.approx(2.0)
+
+    def test_nn_assigns_each_cell_its_nearest_points_z(self):
+        """Nearest-neighbour gives every cell centre the z of the closest point, even in an empty cell."""
+        cloud = PointCloud(x=np.array([0.1, 1.9]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="nn", bounds=(0.0, 0.0, 2.0, 1.0))
+
+        assert array.tolist() == [[10.0, 20.0]]
+
+    def test_tin_barycentrically_interpolates_inside_the_hull(self):
+        """A planar point set is reproduced exactly by linear (barycentric) interpolation at a hull-interior cell."""
+        cloud = PointCloud(
+            x=np.array([0.0, 4.0, 0.0, 4.0]),
+            y=np.array([0.0, 0.0, 4.0, 4.0]),
+            z=np.array([0.0, 4.0, 0.0, 4.0]),  # z == x, a plane
+        )
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="tin", bounds=(0.0, 0.0, 4.0, 4.0))
+
+        # The centre of column j sits at x = j + 0.5, and z == x on the plane.
+        assert array[1, 2] == pytest.approx(2.5)
+
+    def test_tin_cells_outside_the_hull_are_nodata(self):
+        """Linear interpolation does not extrapolate: a cell centre beyond the convex hull gets nodata."""
+        cloud = PointCloud(
+            x=np.array([0.0, 1.0, 0.0]),
+            y=np.array([0.0, 0.0, 1.0]),
+            z=np.array([1.0, 2.0, 3.0]),
+        )
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="tin", bounds=(0.0, 0.0, 3.0, 1.0))
+
+        assert np.isnan(array[0, 2])
+
+    def test_tin_is_nodata_when_the_points_cannot_be_triangulated(self):
+        """Fewer than three non-collinear points cannot form a triangulation, so tin is all nodata, not a crash."""
+        cloud = PointCloud(x=np.array([0.0, 1.0]), y=np.array([0.0, 1.0]), z=np.array([1.0, 2.0]))
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="tin", bounds=(0.0, 0.0, 2.0, 2.0))
+
+        assert np.isnan(array).all()
+
+    def test_rbf_reproduces_a_plane(self):
+        """Exact (smoothing 0) RBF interpolation of a planar field returns the plane at every cell centre."""
+        cloud = PointCloud(
+            x=np.array([0.0, 4.0, 0.0, 4.0, 2.0]),
+            y=np.array([0.0, 0.0, 4.0, 4.0, 2.0]),
+            z=np.array([0.0, 8.0, 0.0, 8.0, 4.0]),  # z == 2*x, a plane
+        )
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0))
+
+        # Column 2's centre is x = 2.5, so the plane z = 2*x = 5.0.
+        assert array[2, 2] == pytest.approx(5.0, abs=1e-6)
+
+    def test_rbf_kernel_is_configurable(self):
+        """The rbf kernel and smoothing pass through to the interpolator and change the surface."""
+        cloud = PointCloud(
+            x=np.array([0.0, 4.0, 0.0, 4.0, 2.0]),
+            y=np.array([0.0, 0.0, 4.0, 4.0, 2.0]),
+            z=np.array([0.0, 8.0, 0.0, 8.0, 4.0]),
+        )
+
+        thin_plate, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0))
+        linear, _, _ = cloud.to_grid(
+            cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0), rbf_kernel="linear", rbf_smoothing=1.0
+        )
+
+        assert np.isfinite(linear).all()
+        assert not np.allclose(thin_plate, linear)
+
+    @pytest.mark.parametrize("kernel", ["thin_plate_spline", "linear", "cubic", "quintic"])
+    def test_every_documented_rbf_kernel_runs(self, kernel):
+        """Each shape-parameter-free kernel the docstring advertises grids without raising (quintic needs ~6+)."""
+        rng = np.random.default_rng(0)
+        pts = rng.uniform(0.0, 6.0, size=(12, 2))
+        cloud = PointCloud(x=pts[:, 0], y=pts[:, 1], z=pts[:, 0] + pts[:, 1])
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 6.0, 6.0), rbf_kernel=kernel)
+
+        assert array.shape == (6, 6)
+
+    def test_an_epsilon_requiring_rbf_kernel_is_refused_by_scipy(self):
+        """A kernel needing a shape parameter is not supported (no epsilon kwarg); scipy says so, loudly."""
+        cloud = PointCloud(x=np.array([0.0, 4.0, 2.0]), y=np.array([0.0, 0.0, 4.0]), z=np.array([0.0, 8.0, 4.0]))
+
+        with pytest.raises(ValueError, match="epsilon"):
+            cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0), rbf_kernel="gaussian")
+
+    def test_rbf_on_a_singular_system_is_nodata_not_a_crash(self):
+        """Coincident returns (same x/y) make the exact-rbf system singular; that is nodata, not a LinAlgError."""
+        # Two returns share (0, 0) - routine in real LAS/LAZ (first/last return of one pulse).
+        cloud = PointCloud(
+            x=np.array([0.0, 0.0, 4.0, 0.0, 4.0]),
+            y=np.array([0.0, 0.0, 0.0, 4.0, 4.0]),
+            z=np.array([1.0, 2.0, 3.0, 4.0, 5.0]),
+        )
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0))
+
+        assert np.isnan(array).all()
+
+    def test_interpolation_of_an_empty_cloud_is_all_nodata(self):
+        """With no points there is nothing to interpolate from, so every cell is nodata rather than an error."""
+        empty = PointCloud(x=np.array([]), y=np.array([]), z=np.array([]))
+
+        for aggregate in ("nn", "tin", "rbf"):
+            array, _, _ = empty.to_grid(cell_size=1.0, aggregate=aggregate, bounds=(0.0, 0.0, 2.0, 2.0))
+            assert np.isnan(array).all()
