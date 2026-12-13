@@ -56,7 +56,7 @@ jobs:
           # action pinned before it exposed this input) refuses to read. Pin the
           # same pixi that writes the lock so CI and local stay in lockstep —
           # bump both together when the lock format moves again.
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Run main tests
         # Every matrix leg runs `main` (the GDAL-free core suite); the `full`
