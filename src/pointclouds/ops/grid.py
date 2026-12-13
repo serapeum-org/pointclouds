@@ -88,8 +88,9 @@ def to_grid(
             extends past ``bounds``; points within that physical extent are kept, not dropped.
         nodata: the value written to empty cells. The default ``NaN`` forces a float grid. ``count`` is the one
             exception - an empty cell counts ``0``, not ``nodata``. For ``tin`` it also fills cells outside the
-            convex hull (linear interpolation does not extrapolate); ``nn`` and ``rbf`` reach every cell, so they
-            write it only when the cloud has no points at all.
+            convex hull (linear interpolation does not extrapolate). ``nn`` reaches every cell, so it writes
+            ``nodata`` only for a point-less cloud; ``rbf`` too, except that a singular system (e.g. coincident
+            xy under the default exact smoothing) also yields an all-``nodata`` grid rather than an error.
         rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for ``aggregate="rbf"``
             (e.g. ``"thin_plate_spline"``, ``"linear"``, ``"cubic"``, ``"gaussian"``). Ignored otherwise.
         rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` (the default) interpolates exactly.
@@ -324,9 +325,15 @@ def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata
         return interpolator(target)
 
     # rbf
+    from numpy.linalg import LinAlgError
     from scipy.interpolate import RBFInterpolator
 
-    interpolator = RBFInterpolator(points, z, kernel=rbf_kernel, smoothing=rbf_smoothing)
+    try:
+        interpolator = RBFInterpolator(points, z, kernel=rbf_kernel, smoothing=rbf_smoothing)
+    except LinAlgError:
+        # Exact rbf (smoothing 0) over coincident xy - routine in real LAS/LAZ - gives a singular system that
+        # scipy refuses to solve. Fall back to nodata, as tin does on an un-triangulable set, rather than crash.
+        return grid
     sampled = interpolator(target)
-    # A kernel can return a non-finite value (e.g. a singular system); fold those back to nodata.
+    # A solved kernel can still evaluate to a non-finite value; fold those back to nodata.
     return np.where(np.isfinite(sampled), sampled, float(nodata))

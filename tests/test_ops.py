@@ -567,6 +567,19 @@ class TestToGridInterpolation:
         assert np.isfinite(linear).all()
         assert not np.allclose(thin_plate, linear)
 
+    def test_rbf_on_a_singular_system_is_nodata_not_a_crash(self):
+        """Coincident returns (same x/y) make the exact-rbf system singular; that is nodata, not a LinAlgError."""
+        # Two returns share (0, 0) - routine in real LAS/LAZ (first/last return of one pulse).
+        cloud = PointCloud(
+            x=np.array([0.0, 0.0, 4.0, 0.0, 4.0]),
+            y=np.array([0.0, 0.0, 0.0, 4.0, 4.0]),
+            z=np.array([1.0, 2.0, 3.0, 4.0, 5.0]),
+        )
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0))
+
+        assert np.isnan(array).all()
+
     def test_interpolation_of_an_empty_cloud_is_all_nodata(self):
         """With no points there is nothing to interpolate from, so every cell is nodata rather than an error."""
         empty = PointCloud(x=np.array([]), y=np.array([]), z=np.array([]))
