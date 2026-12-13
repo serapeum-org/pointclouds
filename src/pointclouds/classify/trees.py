@@ -118,7 +118,7 @@ def detect_trees(
         height = float(chm[r, c])
         half = max(1, int(radius_fn(height) / cell_size)) if cell_size else 1
         window = chm[max(0, r - half) : min(rows, r + half + 1), max(0, c - half) : min(cols, c + half + 1)]
-        if not np.isfinite(window).any():
+        if not np.isfinite(window).any():  # pragma: no cover - the window always holds the finite candidate cell
             continue
         if height >= float(np.nanmax(window)):
             top_rows.append(int(r))

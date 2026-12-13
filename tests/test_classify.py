@@ -65,6 +65,14 @@ class TestClassifyGround:
         assert classes.dtype == np.uint8
         assert classes.shape == (0,)
 
+    def test_a_cloud_with_no_finite_ground_is_all_non_ground(self):
+        """When every z is NaN the min-grid has no finite surface to open, so nothing can be ground."""
+        cloud = PointCloud(x=np.arange(4.0), y=np.arange(4.0), z=np.full(4, np.nan))
+
+        classes = classify_ground(cloud, cell_size=1.0)
+
+        assert (classes == 1).all()
+
     def test_axelsson_is_not_implemented(self):
         """The TIN-progressive method is declared but not implemented, as upstream."""
         cloud = _flat_ground_with_one_tall_point()
@@ -163,3 +171,8 @@ class TestDetectTrees:
 
         # A 5 m half-width window spans the whole row, so only the global max (10 at col 1) survives.
         assert wide.col.tolist() == [1]
+
+    def test_a_non_2d_chm_is_refused(self):
+        """The CHM must be a raster; a 1-D array is not one."""
+        with pytest.raises(ValueError, match="chm must be a 2-D"):
+            detect_trees(np.arange(5.0), (0.0, 1.0, 0.0, 5.0, 0.0, -1.0))
