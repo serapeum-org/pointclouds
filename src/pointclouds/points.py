@@ -720,19 +720,30 @@ class PointCloud:
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
         nodata: float = np.nan,
+        rbf_kernel: str = "thin_plate_spline",
+        rbf_smoothing: float = 0.0,
     ) -> tuple[np.ndarray, tuple[float, float, float, float, float, float], CRS | None]:
         """Grid the cloud onto a regular raster surface, without GDAL.
 
-        The aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to ``"bin"`` (only
-        points inside the pixel contribute); see :mod:`pointclouds.ops.grid` for the full rationale.
+        The block/window aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to
+        ``"bin"`` (only points inside the pixel contribute). Three spatial interpolators - ``nn``, ``tin`` and
+        ``rbf`` - instead fit a surface to every point and sample it at each cell centre, filling cells no point
+        lands in; see :mod:`pointclouds.ops.grid` for the full rationale.
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
-            aggregate: ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``idw``, or a percentile ``p<n>``.
+            aggregate: a block/window reduction - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``,
+                ``idw``, or a percentile ``p<n>`` - or a spatial interpolation - ``nn`` (nearest neighbour),
+                ``tin`` (Delaunay barycentric) or ``rbf`` (radial basis function).
             mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
+                The interpolators ``nn``/``tin``/``rbf`` ignore it - they always draw on every point.
             radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
             bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
-            nodata: the value written to empty cells (``count`` excepted, which writes ``0``).
+            nodata: the value written to empty cells (``count`` excepted, which writes ``0``). For ``tin`` it
+                also fills cells outside the convex hull.
+            rbf_kernel: the kernel for ``aggregate="rbf"`` (e.g. ``"thin_plate_spline"``, ``"linear"``); ignored
+                otherwise.
+            rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
 
         Returns:
             ``(array, transform, crs)``: an ``(nrows, ncols)`` float64 array with row 0 northernmost, a GDAL-style
@@ -751,7 +762,15 @@ class PointCloud:
             [[10.0, 20.0]]
         """
         return _grid.to_grid(
-            self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
+            self,
+            cell_size=cell_size,
+            aggregate=aggregate,
+            mode=mode,
+            radius=radius,
+            bounds=bounds,
+            nodata=nodata,
+            rbf_kernel=rbf_kernel,
+            rbf_smoothing=rbf_smoothing,
         )
 
     def _take(self, selector: np.ndarray) -> PointCloud:
