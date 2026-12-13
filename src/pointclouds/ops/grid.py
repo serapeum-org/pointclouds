@@ -90,9 +90,12 @@ def to_grid(
             exception - an empty cell counts ``0``, not ``nodata``. For ``tin`` it also fills cells outside the
             convex hull (linear interpolation does not extrapolate). ``nn`` reaches every cell, so it writes
             ``nodata`` only for a point-less cloud; ``rbf`` too, except that a singular system (e.g. coincident
-            xy under the default exact smoothing) also yields an all-``nodata`` grid rather than an error.
-        rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for ``aggregate="rbf"``
-            (e.g. ``"thin_plate_spline"``, ``"linear"``, ``"cubic"``, ``"gaussian"``). Ignored otherwise.
+            xy under the default exact smoothing) yields an all-``nodata`` grid, and any one cell the kernel
+            evaluates to a non-finite value is likewise written ``nodata``.
+        rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for ``aggregate="rbf"``.
+            Only the shape-parameter-free kernels are available - ``"thin_plate_spline"`` (the default),
+            ``"linear"``, ``"cubic"`` and ``"quintic"`` - because no ``epsilon`` is exposed; a kernel that needs
+            one (``"gaussian"``, ``"multiquadric"``, ...) raises ``ValueError`` from scipy. Ignored otherwise.
         rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` (the default) interpolates exactly.
             Ignored unless ``aggregate="rbf"``.
 

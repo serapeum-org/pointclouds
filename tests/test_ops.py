@@ -567,6 +567,24 @@ class TestToGridInterpolation:
         assert np.isfinite(linear).all()
         assert not np.allclose(thin_plate, linear)
 
+    @pytest.mark.parametrize("kernel", ["thin_plate_spline", "linear", "cubic", "quintic"])
+    def test_every_documented_rbf_kernel_runs(self, kernel):
+        """Each shape-parameter-free kernel the docstring advertises grids without raising (quintic needs ~6+)."""
+        rng = np.random.default_rng(0)
+        pts = rng.uniform(0.0, 6.0, size=(12, 2))
+        cloud = PointCloud(x=pts[:, 0], y=pts[:, 1], z=pts[:, 0] + pts[:, 1])
+
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 6.0, 6.0), rbf_kernel=kernel)
+
+        assert array.shape == (6, 6)
+
+    def test_an_epsilon_requiring_rbf_kernel_is_refused_by_scipy(self):
+        """A kernel needing a shape parameter is not supported (no epsilon kwarg); scipy says so, loudly."""
+        cloud = PointCloud(x=np.array([0.0, 4.0, 2.0]), y=np.array([0.0, 0.0, 4.0]), z=np.array([0.0, 8.0, 4.0]))
+
+        with pytest.raises(ValueError, match="epsilon"):
+            cloud.to_grid(cell_size=1.0, aggregate="rbf", bounds=(0.0, 0.0, 4.0, 4.0), rbf_kernel="gaussian")
+
     def test_rbf_on_a_singular_system_is_nodata_not_a_crash(self):
         """Coincident returns (same x/y) make the exact-rbf system singular; that is nodata, not a LinAlgError."""
         # Two returns share (0, 0) - routine in real LAS/LAZ (first/last return of one pulse).
