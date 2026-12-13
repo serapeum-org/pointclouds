@@ -11,13 +11,28 @@ marker decides *selection*, the importorskip keeps an unselected run from errori
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
-from pointclouds.convert import require_pyramids
+from pointclouds import PointCloud
+from pointclouds.convert import require_pyramids, to_dataset, to_feature_collection
+from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
 
 pytestmark = pytest.mark.gis
+
+
+@pytest.fixture
+def cloud():
+    """A tiny three-point cloud in RD New (EPSG:28992) carrying an intensity attribute."""
+    return PointCloud(
+        x=np.array([0.5, 1.5, 0.5]),
+        y=np.array([0.5, 0.5, 1.5]),
+        z=np.array([10.0, 20.0, 30.0]),
+        crs="EPSG:28992",
+        intensity=np.array([5, 6, 7], dtype=np.uint16),
+    )
 
 
 def test_require_pyramids_returns_the_dataset_and_georeference_classes():
@@ -43,3 +58,152 @@ def test_require_pyramids_is_stable_across_calls():
 
     assert first_dataset is second_dataset
     assert first_georeference is second_georeference
+
+
+class TestToDataset:
+    """to_dataset grids the cloud via ops.grid.to_grid and wraps the result as a pyramids Dataset."""
+
+    def test_returns_a_pyramids_dataset(self, cloud):
+        """The result is pyramids' own Dataset class, not a local stand-in."""
+        dataset = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        assert type(dataset).__name__ == "Dataset"
+        assert type(dataset).__module__.startswith("pyramids")
+
+    def test_array_matches_to_grid(self, cloud):
+        """The Dataset's band holds exactly the array to_grid produces for the same options."""
+        array, _, _ = to_grid(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+        dataset = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+
+        read = dataset.read_array()
+        np.testing.assert_array_equal(np.asarray(read, dtype=float), array)
+
+    def test_transform_and_crs_match_to_grid(self, cloud):
+        """The Dataset carries to_grid's GDAL transform and the cloud's EPSG."""
+        _, transform, crs = to_grid(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+        dataset = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        assert tuple(dataset.geotransform) == transform
+        assert dataset.epsg == crs.to_epsg()
+
+    def test_nodata_is_honoured(self, cloud):
+        """An explicit nodata flows to both the empty cells and the Dataset's no_data_value."""
+        dataset = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 3, 1), nodata=-9999.0)
+
+        assert dataset.no_data_value[0] == -9999.0
+        read = np.asarray(dataset.read_array(), dtype=float)
+        assert (read == -9999.0).any(), "the empty third column must carry the nodata value"
+
+    def test_aggregate_vocabulary_is_forwarded(self, cloud):
+        """A non-default aggregate (max) reaches to_grid and changes the gridded values."""
+        mean_ds = to_dataset(cloud, cell_size=2.0, aggregate="mean", bounds=(0, 0, 2, 2))
+        max_ds = to_dataset(cloud, cell_size=2.0, aggregate="max", bounds=(0, 0, 2, 2))
+
+        assert np.nanmax(np.asarray(max_ds.read_array(), dtype=float)) == 30.0
+        assert np.nanmax(np.asarray(mean_ds.read_array(), dtype=float)) == 20.0
+
+
+class TestToFeatureCollection:
+    """to_feature_collection turns a cloud's xyz (+ selected attributes) into a point FeatureCollection."""
+
+    def test_returns_a_pyramids_feature_collection(self, cloud):
+        """The result is pyramids' own FeatureCollection, one feature per point, in the cloud's CRS."""
+        fc = to_feature_collection(cloud)
+
+        assert type(fc).__name__ == "FeatureCollection"
+        assert type(fc).__module__.startswith("pyramids")
+        assert len(fc) == len(cloud)
+        assert fc.crs.to_epsg() == 28992
+
+    def test_geometry_is_xy_points_with_z_column(self, cloud):
+        """Each feature is a 2-D point at the cloud's (x, y); z rides along as a column."""
+        fc = to_feature_collection(cloud)
+
+        first = fc.geometry.iloc[0]
+        assert (first.x, first.y) == (0.5, 0.5)
+        assert first.has_z is False
+        assert fc["z"].tolist() == [10.0, 20.0, 30.0]
+
+    def test_selected_dimensions_become_columns(self, cloud):
+        """A requested attribute is attached as a column with its own values and dtype preserved."""
+        fc = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert "intensity" in fc.columns
+        assert fc["intensity"].tolist() == [5, 6, 7]
+
+    def test_no_dimensions_is_xyz_only(self, cloud):
+        """With the default empty selection the frame carries only z and geometry, no extra attributes."""
+        fc = to_feature_collection(cloud)
+
+        assert set(fc.columns) == {"z", "geometry"}
+
+    def test_unknown_dimension_raises(self, cloud):
+        """Requesting a dimension the cloud does not carry fails with a message naming it."""
+        with pytest.raises(ValueError, match="classification"):
+            to_feature_collection(cloud, dimensions=("classification",))
+
+
+class TestPointCloudConvenienceMethods:
+    """PointCloud.to_dataset / .to_feature_collection delegate to the convert functions."""
+
+    def test_to_dataset_method_matches_the_function(self, cloud):
+        """cloud.to_dataset(...) yields the same gridded array as convert.to_dataset(...)."""
+        via_method = cloud.to_dataset(cell_size=1.0, bounds=(0, 0, 2, 2))
+        via_function = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(
+            np.asarray(via_method.read_array(), dtype=float),
+            np.asarray(via_function.read_array(), dtype=float),
+        )
+        assert via_method.epsg == via_function.epsg
+
+    def test_to_feature_collection_method_matches_the_function(self, cloud):
+        """cloud.to_feature_collection(...) yields the same columns and CRS as the function."""
+        via_method = cloud.to_feature_collection(dimensions=("intensity",))
+        via_function = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert list(via_method.columns) == list(via_function.columns)
+        assert via_method["intensity"].tolist() == via_function["intensity"].tolist()
+        assert via_method.crs.to_epsg() == via_function.crs.to_epsg()
+
+
+class TestConverterEdgeCoverage:
+    """Edge paths the round-1 review flagged: attribute dtype survival and a CRS-less cloud."""
+
+    def test_feature_collection_preserves_attribute_dtype(self, cloud):
+        """The docstring promises dtype is preserved; a uint16 intensity stays uint16, z stays float64."""
+        fc = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert fc["intensity"].dtype == np.uint16
+        assert fc["z"].dtype == np.float64
+
+    def test_to_dataset_with_a_crs_less_cloud(self):
+        """A cloud with no CRS grids to a Dataset whose EPSG is unset, without raising."""
+        bare = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        dataset = to_dataset(bare, cell_size=1.0, bounds=(0, 0, 2, 1))
+
+        assert type(dataset).__name__ == "Dataset"
+        assert dataset.epsg is None, "a CRS-less cloud must not be silently stamped with a default EPSG"
+
+    def test_to_feature_collection_with_a_crs_less_cloud(self):
+        """A CRS-less cloud still yields a FeatureCollection; its CRS is simply unset."""
+        bare = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        fc = to_feature_collection(bare)
+
+        assert type(fc).__name__ == "FeatureCollection"
+        assert fc.crs is None
+
+
+class TestToDatasetCountAggregate:
+    """The documented count exception: empty cells hold 0, and the recorded nodata is inert (R2-N1)."""
+
+    def test_count_leaves_empty_cells_zero_not_nodata(self, cloud):
+        """With aggregate='count' an empty cell is 0, while the Dataset still records nodata=NaN."""
+        two_point = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+        dataset = to_dataset(two_point, cell_size=1.0, aggregate="count", bounds=(0, 0, 3, 1))
+
+        row = np.asarray(dataset.read_array(), dtype=float)[0]
+        assert row.tolist() == [1.0, 1.0, 0.0], "the empty third cell counts 0, not nodata"
+        assert np.isnan(dataset.no_data_value[0]), "the recorded no-data value stays NaN (inert for count)"
