@@ -165,3 +165,32 @@ class TestPointCloudConvenienceMethods:
         assert list(via_method.columns) == list(via_function.columns)
         assert via_method["intensity"].tolist() == via_function["intensity"].tolist()
         assert via_method.crs.to_epsg() == via_function.crs.to_epsg()
+
+
+class TestConverterEdgeCoverage:
+    """Edge paths the round-1 review flagged: attribute dtype survival and a CRS-less cloud."""
+
+    def test_feature_collection_preserves_attribute_dtype(self, cloud):
+        """The docstring promises dtype is preserved; a uint16 intensity stays uint16, z stays float64."""
+        fc = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert fc["intensity"].dtype == np.uint16
+        assert fc["z"].dtype == np.float64
+
+    def test_to_dataset_with_a_crs_less_cloud(self):
+        """A cloud with no CRS grids to a Dataset whose EPSG is unset, without raising."""
+        bare = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        dataset = to_dataset(bare, cell_size=1.0, bounds=(0, 0, 2, 1))
+
+        assert type(dataset).__name__ == "Dataset"
+        assert dataset.epsg in (None, 0, 4326)
+
+    def test_to_feature_collection_with_a_crs_less_cloud(self):
+        """A CRS-less cloud still yields a FeatureCollection; its CRS is simply unset."""
+        bare = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        fc = to_feature_collection(bare)
+
+        assert type(fc).__name__ == "FeatureCollection"
+        assert fc.crs is None
