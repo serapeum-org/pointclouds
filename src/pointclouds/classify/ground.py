@@ -108,7 +108,7 @@ def classify_ground(
     finite = np.isfinite(min_grid)
     if not finite.any():
         return np.full(x.size, _NON_GROUND, dtype=np.uint8)
-    min_grid = np.where(finite, min_grid, float(min_grid[finite].min()))
+    min_grid = np.where(finite, min_grid, float(np.min(min_grid[finite])))
 
     opened = grey_opening(min_grid, size=int(window_cells))
     is_ground = (z - opened[row, col]) <= slope_threshold

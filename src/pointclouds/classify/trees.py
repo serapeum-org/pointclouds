@@ -127,7 +127,7 @@ def detect_trees(
 
     row = np.asarray(top_rows, dtype=np.int64)
     col = np.asarray(top_cols, dtype=np.int64)
-    height = np.asarray(top_heights, dtype=np.float64)
+    heights = np.asarray(top_heights, dtype=np.float64)
     x = transform[0] + (col + 0.5) * transform[1]
     y = transform[3] + (row + 0.5) * transform[5]
-    return TreeTops(row=row, col=col, height=height, x=x, y=y, crs=resolved_crs)
+    return TreeTops(row=row, col=col, height=heights, x=x, y=y, crs=resolved_crs)

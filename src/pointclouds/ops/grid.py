@@ -134,10 +134,8 @@ def to_grid(
     nrows = math.ceil((ymax - ymin) / cell_size)
 
     x, y, z = cloud.x, cloud.y, cloud.z
-    if aggregate in _INTERPOLATION:
-        flat = _interpolate(
-            aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing
-        )
+    if reducer is None:  # an interpolator (nn/tin/rbf): a surface sampled at cell centres, not a cell reduction
+        flat = _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing)
     else:
         if mode == "bin":
             cell, values, distance = _bin_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows)
