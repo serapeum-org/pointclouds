@@ -24,7 +24,7 @@ import os
 import warnings
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from pyproj import CRS, Transformer
@@ -763,7 +763,7 @@ class PointCloud:
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
         nodata: float = np.nan,
-    ):
+    ) -> Any:
         """Grid the cloud and wrap it as a pyramids ``Dataset`` (needs the ``[gis]`` extra).
 
         A convenience wrapper over :func:`pointclouds.convert.to_dataset` with the same arguments as
@@ -792,7 +792,7 @@ class PointCloud:
             self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
         )
 
-    def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()):
+    def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()) -> Any:
         """Build a point ``FeatureCollection`` from the cloud (needs the ``[gis]`` extra).
 
         A convenience wrapper over :func:`pointclouds.convert.to_feature_collection`: one 2-D ``POINT`` feature
