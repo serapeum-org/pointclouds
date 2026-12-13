@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-13)
+
+### Feat
+
+- **convert**: add the [gis] bridge to_dataset and to_feature_collection (#28)
+- take over ground classification, tree detection and median/nn/tin/rbf gridding from digital-rivers (#27)
+
 ## 0.2.1 (2026-11-12)
 
 ## 0.2.0 (2026-11-01)
