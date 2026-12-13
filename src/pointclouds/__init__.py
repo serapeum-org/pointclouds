@@ -10,6 +10,7 @@ from __future__ import annotations
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _version
 
+from pointclouds.classify import TreeTops, classify_ground, detect_trees
 from pointclouds.points import PointCloud
 
 try:
@@ -17,4 +18,4 @@ try:
 except PackageNotFoundError:  # pragma: no cover
     __version__ = "unknown"
 
-__all__ = ["PointCloud", "__version__"]
+__all__ = ["PointCloud", "TreeTops", "__version__", "classify_ground", "detect_trees"]

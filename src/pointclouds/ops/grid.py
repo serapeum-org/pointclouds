@@ -1,8 +1,15 @@
 """Grid a cloud to a raster surface (``to_grid``). (Phase 2 - T-11).
 
 NumPy binning plus a SciPy KD-tree for the radius window, no GDAL. The aggregation names follow PDAL's
-``writers.gdal`` vocabulary exactly - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``idw`` and ``p<n>`` -
+``writers.gdal`` vocabulary - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``, ``idw`` and ``p<n>`` -
 so a reader arriving from PDAL meets the same words.
+
+Alongside those block/window reductions there are three **spatial interpolators** - ``nn`` (nearest neighbour),
+``tin`` (barycentric interpolation on the Delaunay triangulation) and ``rbf`` (radial basis function) - ported
+from digital-rivers (issue #25). They are a different shape of operation: instead of reducing the points that
+fall in (or near) a cell, they evaluate a surface fitted to *every* point at each cell centre, so they fill cells
+no point lands in - ``tin`` within the convex hull, ``nn`` and ``rbf`` everywhere. They draw on all points
+regardless of cell membership, so ``mode`` does not apply to them. All three use ``scipy`` alone.
 
 Decision - the default window is ``mode="bin"`` (the §6/§9 open question, settled here).
     PDAL defaults to a radius window with a ``binmode`` opt-in; this package does the opposite, because a DSM/DTM
@@ -41,6 +48,10 @@ _PERCENTILE = re.compile(r"^p(\d{1,3}(?:\.\d+)?)$")
 #: Aggregates that need no per-point distance, so the plain reducers serve them.
 _SIMPLE = frozenset({"min", "max", "mean", "count", "stdev"})
 
+#: Spatial interpolators: they fit a surface to every point and evaluate it at each cell centre, so they ignore
+#: ``mode`` and take a separate path from the block/window reducers below.
+_INTERPOLATION = frozenset({"nn", "tin", "rbf"})
+
 #: Floor on the point-to-centre distance used by ``idw``, so a point sitting on a cell centre does not blow up.
 _IDW_EPS = 1e-12
 
@@ -54,23 +65,39 @@ def to_grid(
     radius: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
     nodata: float = np.nan,
+    rbf_kernel: str = "thin_plate_spline",
+    rbf_smoothing: float = 0.0,
 ) -> tuple[np.ndarray, tuple[float, float, float, float, float, float], CRS | None]:
     """Bin or interpolate the cloud onto a regular grid.
 
     Args:
         cloud: the cloud to grid; its records are loaded if they are not in memory yet.
         cell_size: the pixel edge length in CRS units; must be positive.
-        aggregate: how the z-values in (or near) a cell are reduced - one of ``min``, ``max``, ``mean``,
-            ``count``, ``stdev``, ``idw``, or a percentile ``p<n>`` such as ``p95`` (PDAL ``writers.gdal`` names).
+        aggregate: how each cell's value is formed. A **block/window reduction** of the z-values in (or near) a
+            cell - one of ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``, ``idw``, or a percentile
+            ``p<n>`` such as ``p95`` - or a **spatial interpolation** of a surface fitted to every point,
+            evaluated at each cell centre: ``nn`` (nearest neighbour), ``tin`` (barycentric interpolation on the
+            Delaunay triangulation) or ``rbf`` (radial basis function).
         mode: ``"bin"`` (the default) counts only points inside the pixel; ``"radius"`` counts every point within
-            ``radius`` of the pixel centre.
+            ``radius`` of the pixel centre. Applies to the block/window reductions only; ``nn``/``tin``/``rbf``
+            always draw on every point and ignore it.
         radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` (PDAL's default)
-            when ``None``. Ignored in bin mode.
+            when ``None``. Ignored in bin mode and by the interpolators.
         bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds. When its width
             or height is not a whole multiple of ``cell_size``, the grid is rounded up to whole cells and so
             extends past ``bounds``; points within that physical extent are kept, not dropped.
         nodata: the value written to empty cells. The default ``NaN`` forces a float grid. ``count`` is the one
-            exception - an empty cell counts ``0``, not ``nodata``.
+            exception - an empty cell counts ``0``, not ``nodata``. For ``tin`` it also fills cells outside the
+            convex hull (linear interpolation does not extrapolate). ``nn`` reaches every cell, so it writes
+            ``nodata`` only for a point-less cloud; ``rbf`` too, except that a singular system (e.g. coincident
+            xy under the default exact smoothing) yields an all-``nodata`` grid, and any one cell the kernel
+            evaluates to a non-finite value is likewise written ``nodata``.
+        rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for ``aggregate="rbf"``.
+            Only the shape-parameter-free kernels are available - ``"thin_plate_spline"`` (the default),
+            ``"linear"``, ``"cubic"`` and ``"quintic"`` - because no ``epsilon`` is exposed; a kernel that needs
+            one (``"gaussian"``, ``"multiquadric"``, ...) raises ``ValueError`` from scipy. Ignored otherwise.
+        rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` (the default) interpolates exactly.
+            Ignored unless ``aggregate="rbf"``.
 
     Returns:
         ``(array, transform, crs)``: an ``(nrows, ncols)`` float64 array (row 0 is the northernmost), a GDAL-style
@@ -96,7 +123,9 @@ def to_grid(
         raise ValueError(f"cell_size must be positive; got {cell_size}")
     if mode not in ("bin", "radius"):
         raise ValueError(f"unknown mode {mode!r}; expected 'bin' or 'radius'")
-    reducer = _reducer(aggregate)  # validate the aggregate before any heavy work
+    # Validate the aggregate before any heavy work. The interpolators are validated by membership here; the
+    # reducers by building their reducer (which also range-checks a percentile).
+    reducer = None if aggregate in _INTERPOLATION else _reducer(aggregate)
 
     xmin, ymin, xmax, ymax = cloud.bounds if bounds is None else bounds
     if xmax <= xmin or ymax <= ymin:
@@ -105,14 +134,18 @@ def to_grid(
     nrows = math.ceil((ymax - ymin) / cell_size)
 
     x, y, z = cloud.x, cloud.y, cloud.z
-    if mode == "bin":
-        cell, values, distance = _bin_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows)
+    if reducer is None:  # an interpolator (nn/tin/rbf): a surface sampled at cell centres, not a cell reduction
+        flat = _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing)
     else:
-        cell, values, distance = _radius_contributions(
-            x, y, z, xmin, ymax, cell_size, ncols, nrows, radius if radius is not None else cell_size * math.sqrt(2)
-        )
+        if mode == "bin":
+            cell, values, distance = _bin_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows)
+        else:
+            default_radius = cell_size * math.sqrt(2)
+            cell, values, distance = _radius_contributions(
+                x, y, z, xmin, ymax, cell_size, ncols, nrows, radius if radius is not None else default_radius
+            )
+        flat = reducer(cell, values, distance, ncols * nrows, nodata)
 
-    flat = reducer(cell, values, distance, ncols * nrows, nodata)
     transform = (float(xmin), float(cell_size), 0.0, float(ymax), 0.0, -float(cell_size))
     return flat.reshape(nrows, ncols), transform, cloud.crs
 
@@ -167,6 +200,9 @@ def _reducer(aggregate: str):
     """Return the reducer for an aggregate name, or raise when the name is not recognised."""
     if aggregate in _SIMPLE:
         return lambda cell, values, distance, ncells, nodata: _reduce_simple(aggregate, cell, values, ncells, nodata)
+    if aggregate == "median":
+        # The median is the 50th percentile; reuse the percentile reducer rather than a second bucketing path.
+        return lambda cell, values, distance, ncells, nodata: _reduce_percentile(50.0, cell, values, ncells, nodata)
     if aggregate == "idw":
         return _reduce_idw
     match = _PERCENTILE.match(aggregate)
@@ -178,7 +214,8 @@ def _reducer(aggregate: str):
             percentile, cell, values, ncells, nodata
         )
     raise ValueError(
-        f"unknown aggregate {aggregate!r}; expected one of min, max, mean, count, stdev, idw, or a percentile like p95"
+        f"unknown aggregate {aggregate!r}; expected one of min, max, mean, count, stdev, median, idw, nn, tin, "
+        "rbf, or a percentile like p95"
     )
 
 
@@ -239,3 +276,65 @@ def _reduce_percentile(
     for k, index in enumerate(occupied):
         grid[index] = np.percentile(sorted_values[bounds[k] : bounds[k + 1]], percentile)
     return grid
+
+
+def _cell_centres(xmin, ymax, cell_size, ncols, nrows):
+    """Return the ``(ncells, 2)`` ``(x, y)`` coordinates of every cell centre, in flat row-major order.
+
+    Row 0 is the northernmost, so centre ``k = row*ncols + col`` sits at ``xmin + (col+0.5)*cell_size`` /
+    ``ymax - (row+0.5)*cell_size`` - the same anchoring the binning path uses, so an interpolated grid lines up
+    with a binned one over the same bounds.
+    """
+    rows, cols = np.divmod(np.arange(ncols * nrows), ncols)
+    centre_x = xmin + (cols + 0.5) * cell_size
+    centre_y = ymax - (rows + 0.5) * cell_size
+    return np.column_stack([centre_x, centre_y])
+
+
+def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing):
+    """Fit a surface to every point and sample it at each cell centre (``nn`` / ``tin`` / ``rbf``).
+
+    These do not bin: each cell centre is evaluated against a surface built from all points, so they fill cells
+    that hold no point. ``nn`` takes the nearest point's z everywhere; ``tin`` interpolates linearly within the
+    Delaunay hull and leaves ``nodata`` outside it; ``rbf`` fits a radial-basis surface over the whole plane.
+
+    An empty cloud has no surface to sample, so every cell is ``nodata``. A ``tin`` whose points cannot be
+    triangulated (fewer than three, or all collinear) is likewise all ``nodata`` rather than a Qhull error.
+
+    Returns the flat ``(ncells,)`` float64 grid, ready to reshape.
+    """
+    ncells = ncols * nrows
+    grid = np.full(ncells, float(nodata), dtype=np.float64)
+    if x.size == 0:
+        return grid
+
+    points = np.column_stack([x, y])
+    target = _cell_centres(xmin, ymax, cell_size, ncols, nrows)
+
+    if aggregate == "nn":
+        _, nearest = cKDTree(points).query(target, k=1)
+        return z[nearest].astype(np.float64, copy=False)
+
+    if aggregate == "tin":
+        from scipy.interpolate import LinearNDInterpolator
+        from scipy.spatial import QhullError
+
+        try:
+            interpolator = LinearNDInterpolator(points, z, fill_value=float(nodata))
+        except QhullError:
+            return grid  # fewer than three non-collinear points - no triangulation to interpolate on
+        return interpolator(target)
+
+    # rbf
+    from numpy.linalg import LinAlgError
+    from scipy.interpolate import RBFInterpolator
+
+    try:
+        interpolator = RBFInterpolator(points, z, kernel=rbf_kernel, smoothing=rbf_smoothing)
+    except LinAlgError:
+        # Exact rbf (smoothing 0) over coincident xy - routine in real LAS/LAZ - gives a singular system that
+        # scipy refuses to solve. Fall back to nodata, as tin does on an un-triangulable set, rather than crash.
+        return grid
+    sampled = interpolator(target)
+    # A solved kernel can still evaluate to a non-finite value; fold those back to nodata.
+    return np.where(np.isfinite(sampled), sampled, float(nodata))

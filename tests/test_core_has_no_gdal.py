@@ -25,6 +25,8 @@ _CORE_MODULES = [
     "pointclouds.ops.clip",
     "pointclouds.ops.merge",
     "pointclouds.classify",
+    "pointclouds.classify.ground",
+    "pointclouds.classify.trees",
     "pointclouds.convert",  # importable without the extra; only calling a converter needs it
 ]
 

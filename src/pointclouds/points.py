@@ -30,6 +30,7 @@ import numpy as np
 from pyproj import CRS, Transformer
 from pyproj.transformer import TransformerGroup
 
+from pointclouds.classify import ground as _ground
 from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
@@ -720,19 +721,30 @@ class PointCloud:
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
         nodata: float = np.nan,
+        rbf_kernel: str = "thin_plate_spline",
+        rbf_smoothing: float = 0.0,
     ) -> tuple[np.ndarray, tuple[float, float, float, float, float, float], CRS | None]:
         """Grid the cloud onto a regular raster surface, without GDAL.
 
-        The aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to ``"bin"`` (only
-        points inside the pixel contribute); see :mod:`pointclouds.ops.grid` for the full rationale.
+        The block/window aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to
+        ``"bin"`` (only points inside the pixel contribute). Three spatial interpolators - ``nn``, ``tin`` and
+        ``rbf`` - instead fit a surface to every point and sample it at each cell centre, filling cells no point
+        lands in; see :mod:`pointclouds.ops.grid` for the full rationale.
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
-            aggregate: ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``idw``, or a percentile ``p<n>``.
+            aggregate: a block/window reduction - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``,
+                ``idw``, or a percentile ``p<n>`` - or a spatial interpolation - ``nn`` (nearest neighbour),
+                ``tin`` (Delaunay barycentric) or ``rbf`` (radial basis function).
             mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
+                The interpolators ``nn``/``tin``/``rbf`` ignore it - they always draw on every point.
             radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
             bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
-            nodata: the value written to empty cells (``count`` excepted, which writes ``0``).
+            nodata: the value written to empty cells (``count`` excepted, which writes ``0``). For ``tin`` it
+                also fills cells outside the convex hull.
+            rbf_kernel: the kernel for ``aggregate="rbf"`` (e.g. ``"thin_plate_spline"``, ``"linear"``); ignored
+                otherwise.
+            rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
 
         Returns:
             ``(array, transform, crs)``: an ``(nrows, ncols)`` float64 array with row 0 northernmost, a GDAL-style
@@ -751,7 +763,58 @@ class PointCloud:
             [[10.0, 20.0]]
         """
         return _grid.to_grid(
-            self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
+            self,
+            cell_size=cell_size,
+            aggregate=aggregate,
+            mode=mode,
+            radius=radius,
+            bounds=bounds,
+            nodata=nodata,
+            rbf_kernel=rbf_kernel,
+            rbf_smoothing=rbf_smoothing,
+        )
+
+    def classify_ground(
+        self,
+        *,
+        method: str = "zhang",
+        cell_size: float = 1.0,
+        window_cells: int = 5,
+        slope_threshold: float = 1.0,
+    ) -> np.ndarray:
+        """Classify each point as ground or non-ground, returning a per-point ASPRS array.
+
+        Implements Zhang 2003's morphological top-hat filter (``method="zhang"``); see
+        :func:`pointclouds.classify.ground.classify_ground` for the algorithm and parameter detail. This returns
+        the classification rather than mutating the cloud, so a caller can inspect it or build a new cloud from
+        it (e.g. ``cloud.filter``-style selection on ``classes == 2``).
+
+        Args:
+            method: ``"zhang"`` (the default) or ``"axelsson"`` (not implemented).
+            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang only.
+            window_cells: the side length, in cells, of the morphological structuring element. Zhang only.
+            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang
+                only.
+
+        Returns:
+            An ``(N,)`` uint8 array of ASPRS codes - ``2`` (ground) or ``1`` (non-ground) - parallel to this
+            cloud's points.
+
+        Raises:
+            ValueError: on an unknown ``method`` or an out-of-range geometry argument.
+            NotImplementedError: when ``method="axelsson"``.
+
+        Examples:
+            >>> import numpy as np
+            >>> gx, gy = np.meshgrid(np.arange(3.0), np.arange(3.0))
+            >>> cloud = PointCloud(
+            ...     x=np.append(gx.ravel(), 1.0), y=np.append(gy.ravel(), 1.0), z=np.append(np.zeros(9), 50.0)
+            ... )
+            >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
+            [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+        """
+        return _ground.classify_ground(
+            self, method=method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
         )
 
     def _take(self, selector: np.ndarray) -> PointCloud:

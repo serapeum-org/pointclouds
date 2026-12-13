@@ -35,7 +35,7 @@ jobs:
           cache: true
           # Must match the pixi pinned in tests.yml and github-release.yml:
           # pixi.lock is lock-file format v7, which older pixi refuses to read.
-          version: v0.73.0
+          version: v0.84.2
 
       # py311 is the floor of `requires-python`, so it resolves the oldest
       # dependency set the project supports — the one most likely to carry a

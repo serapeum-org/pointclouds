@@ -5,7 +5,7 @@ See the repo README and `planning/placement-decision.md`.
 ## Development environment
 
 The repo is managed with [pixi](https://pixi.sh); `pixi.lock` is committed and CI installs from it. Everything
-below assumes pixi 0.73 or newer — that is the version pinned in the workflows, and the lock is format v7, which
+below assumes pixi 0.84.2 or newer — that is the version pinned in the workflows, and the lock is format v7, which
 older pixi refuses to read.
 
 **Before the first `pixi install`, decide where the environments go.** The manifest declares nine of them, and a
