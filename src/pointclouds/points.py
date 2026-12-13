@@ -776,7 +776,8 @@ class PointCloud:
             mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
             radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
             bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
-            nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value.
+            nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value
+                (``count`` excepted, which writes ``0``, so the recorded no-data does not apply there).
 
         Returns:
             A ``pyramids.dataset.Dataset`` wrapping the gridded surface.

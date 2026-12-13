@@ -89,7 +89,8 @@ def to_dataset(
         radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
         bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
         nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value; the
-            default ``NaN`` forces a float grid.
+            default ``NaN`` forces a float grid. ``aggregate="count"`` is the exception - an empty cell
+            counts ``0``, not ``nodata``, so the recorded no-data value does not apply to a count grid.
 
     Returns:
         A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
