@@ -184,7 +184,7 @@ class TestConverterEdgeCoverage:
         dataset = to_dataset(bare, cell_size=1.0, bounds=(0, 0, 2, 1))
 
         assert type(dataset).__name__ == "Dataset"
-        assert dataset.epsg in (None, 0, 4326)
+        assert dataset.epsg is None, "a CRS-less cloud must not be silently stamped with a default EPSG"
 
     def test_to_feature_collection_with_a_crs_less_cloud(self):
         """A CRS-less cloud still yields a FeatureCollection; its CRS is simply unset."""
