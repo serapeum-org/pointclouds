@@ -73,7 +73,7 @@ jobs:
           cache: true
           # Must match the pixi pinned in tests.yml and github-release.yml:
           # pixi.lock is lock-file format v7, which older pixi refuses to read.
-          version: v0.73.0
+          version: v0.84.2
 
       - name: Type check (mypy)
         run: pixi run -e py314 typecheck
