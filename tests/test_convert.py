@@ -141,3 +141,27 @@ class TestToFeatureCollection:
         """Requesting a dimension the cloud does not carry fails with a message naming it."""
         with pytest.raises(ValueError, match="classification"):
             to_feature_collection(cloud, dimensions=("classification",))
+
+
+class TestPointCloudConvenienceMethods:
+    """PointCloud.to_dataset / .to_feature_collection delegate to the convert functions."""
+
+    def test_to_dataset_method_matches_the_function(self, cloud):
+        """cloud.to_dataset(...) yields the same gridded array as convert.to_dataset(...)."""
+        via_method = cloud.to_dataset(cell_size=1.0, bounds=(0, 0, 2, 2))
+        via_function = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(
+            np.asarray(via_method.read_array(), dtype=float),
+            np.asarray(via_function.read_array(), dtype=float),
+        )
+        assert via_method.epsg == via_function.epsg
+
+    def test_to_feature_collection_method_matches_the_function(self, cloud):
+        """cloud.to_feature_collection(...) yields the same columns and CRS as the function."""
+        via_method = cloud.to_feature_collection(dimensions=("intensity",))
+        via_function = to_feature_collection(cloud, dimensions=("intensity",))
+
+        assert list(via_method.columns) == list(via_function.columns)
+        assert via_method["intensity"].tolist() == via_function["intensity"].tolist()
+        assert via_method.crs.to_epsg() == via_function.crs.to_epsg()

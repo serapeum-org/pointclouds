@@ -754,6 +754,66 @@ class PointCloud:
             self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
         )
 
+    def to_dataset(
+        self,
+        *,
+        cell_size: float,
+        aggregate: str = "mean",
+        mode: str = "bin",
+        radius: float | None = None,
+        bounds: tuple[float, float, float, float] | None = None,
+        nodata: float = np.nan,
+    ):
+        """Grid the cloud and wrap it as a pyramids ``Dataset`` (needs the ``[gis]`` extra).
+
+        A convenience wrapper over :func:`pointclouds.convert.to_dataset` with the same arguments as
+        :meth:`to_grid`; unlike ``to_grid`` (which is GDAL-free and returns a raw ``(array, transform, crs)``
+        tuple), this calls into pyramids and so requires the optional GIS stack.
+
+        Args:
+            cell_size: the pixel edge length in CRS units; must be positive.
+            aggregate: ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``idw``, or a percentile ``p<n>``.
+            mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
+            radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
+            bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
+            nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value.
+
+        Returns:
+            A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
+
+        Raises:
+            ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
+            ValueError: for a non-positive ``cell_size``, an empty extent, an unknown ``mode`` or an
+                unrecognised ``aggregate``.
+        """
+        from pointclouds import convert
+
+        return convert.to_dataset(
+            self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
+        )
+
+    def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()):
+        """Build a point ``FeatureCollection`` from the cloud (needs the ``[gis]`` extra).
+
+        A convenience wrapper over :func:`pointclouds.convert.to_feature_collection`: one 2-D ``POINT`` feature
+        per point in the cloud's CRS, ``z`` as a column, plus any attribute named in ``dimensions``.
+
+        Args:
+            dimensions: the attribute names to attach as columns besides ``z`` - e.g. ``("intensity",)``.
+                ``x``, ``y`` and ``z`` are also accepted; the default empty tuple attaches nothing beyond ``z``.
+
+        Returns:
+            A ``pyramids.feature.FeatureCollection`` of one point per cloud point, in the cloud's CRS.
+
+        Raises:
+            ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
+            ValueError: when a name in ``dimensions`` is neither ``x``/``y``/``z`` nor a dimension the cloud
+                carries.
+        """
+        from pointclouds import convert
+
+        return convert.to_feature_collection(self, dimensions=dimensions)
+
     def _take(self, selector: np.ndarray) -> PointCloud:
         """Return a new cloud holding the selected points, every coordinate and attribute subset in step.
 
