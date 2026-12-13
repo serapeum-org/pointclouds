@@ -1182,7 +1182,7 @@
 <p>See the repo README and <code>planning/placement-decision.md</code>.</p>
 <h2 id="development-environment"><a class="toclink" href="#development-environment">Development environment</a><a class="headerlink" href="#development-environment" title="Permanent link">#</a></h2>
 <p>The repo is managed with <a href="https://pixi.sh">pixi</a>; <code>pixi.lock</code> is committed and CI installs from it. Everything
-below assumes pixi 0.73 or newer — that is the version pinned in the workflows, and the lock is format v7, which
+below assumes pixi 0.84.2 or newer — that is the version pinned in the workflows, and the lock is format v7, which
 older pixi refuses to read.</p>
 <p><strong>Before the first <code>pixi install</code>, decide where the environments go.</strong> The manifest declares nine of them, and a
 full set is several GB. By default pixi materialises them in <code>.pixi/envs/</code> inside the checkout, which is the
