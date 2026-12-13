@@ -154,7 +154,8 @@ class TestDetectTrees:
 
         tops = detect_trees(chm, transform, min_height=2.0)
 
-        assert tops.row.tolist() == [1] and tops.col.tolist() == [1]
+        assert tops.row.tolist() == [1]
+        assert tops.col.tolist() == [1]
 
     def test_a_custom_radius_function_is_honoured(self):
         """The window half-width rule can be overridden; a wide window merges neighbouring near-equal peaks."""
