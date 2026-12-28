@@ -304,8 +304,10 @@ class TestReadRealSplatFiles:
         assert len(cloud) > 0
         assert cloud.scale.shape == (len(cloud), 3)
         assert cloud.rotation.shape == (len(cloud), 4)
-        assert 0.0 <= float(cloud.color.min()) and float(cloud.color.max()) <= 1.0
-        assert 0.0 <= float(cloud.opacity.min()) and float(cloud.opacity.max()) <= 1.0
+        assert float(cloud.color.min()) >= 0.0
+        assert float(cloud.color.max()) <= 1.0
+        assert float(cloud.opacity.min()) >= 0.0
+        assert float(cloud.opacity.max()) <= 1.0
         assert cloud.crs is None
 
     def test_read_real_bonsai_ply(self, tmp_path):
