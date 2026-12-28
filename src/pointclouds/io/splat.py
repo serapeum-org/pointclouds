@@ -17,8 +17,11 @@ import numpy as np
 
 __all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat", "write", "write_3dgs_ply", "write_splat"]
 
+_SPLAT_SUFFIX = ".splat"
+_PLY_SUFFIX = ".ply"
+
 #: File suffixes this module reads and writes - the `.splat` container and the 3DGS `.ply` container.
-SUFFIXES = {".splat", ".ply"}
+SUFFIXES = {_SPLAT_SUFFIX, _PLY_SUFFIX}
 
 #: The SH band-0 constant, `1 / (2 * sqrt(pi))`, that maps a 3DGS `f_dc` term to a `0.5`-centred color.
 _SH_C0 = 0.28209479177387814
@@ -37,9 +40,9 @@ def read(path: str | Path) -> dict[str, np.ndarray]:
         ValueError: when the suffix is not one this module reads.
     """
     suffix = Path(path).suffix.lower()
-    if suffix == ".splat":
+    if suffix == _SPLAT_SUFFIX:
         return read_splat(path)
-    if suffix == ".ply":
+    if suffix == _PLY_SUFFIX:
         return read_3dgs_ply(path)
     raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
 
@@ -287,7 +290,7 @@ def write(
         ValueError: when the suffix is not a splat container, or an attribute array is absent (empty).
     """
     suffix = Path(path).suffix.lower()
-    writers = {".splat": write_splat, ".ply": write_3dgs_ply}
+    writers = {_SPLAT_SUFFIX: write_splat, _PLY_SUFFIX: write_3dgs_ply}
     if suffix not in writers:
         raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
     return writers[suffix](path, x=x, y=y, z=z, scale=scale, rotation=rotation, opacity=opacity, color=color)
