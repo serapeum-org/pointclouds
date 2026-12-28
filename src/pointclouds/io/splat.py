@@ -15,10 +15,13 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["SUFFIXES", "read", "read_splat"]
+__all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat"]
 
 #: File suffixes this module reads and writes - the `.splat` container and the 3DGS `.ply` container.
-SUFFIXES = {".splat"}
+SUFFIXES = {".splat", ".ply"}
+
+#: The SH band-0 constant, `1 / (2 * sqrt(pi))`, that maps a 3DGS `f_dc` term to a `0.5`-centred color.
+_SH_C0 = 0.28209479177387814
 
 
 def read(path: str | Path) -> dict[str, np.ndarray]:
@@ -36,6 +39,8 @@ def read(path: str | Path) -> dict[str, np.ndarray]:
     suffix = Path(path).suffix.lower()
     if suffix == ".splat":
         return read_splat(path)
+    if suffix == ".ply":
+        return read_3dgs_ply(path)
     raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
 
 
@@ -100,4 +105,148 @@ def read_splat(path: str | Path) -> dict[str, np.ndarray]:
         "rotation": (records["rotation"].astype(np.float32) - 128.0) / 128.0,
         "opacity": rgba[:, 3] / 255.0,
         "color": rgba[:, :3] / 255.0,
+    }
+
+
+# PLY scalar property types mapped to NumPy type codes (byte order is prefixed from the header's format line).
+_PLY_TYPES = {
+    "char": "i1",
+    "int8": "i1",
+    "uchar": "u1",
+    "uint8": "u1",
+    "short": "i2",
+    "int16": "i2",
+    "ushort": "u2",
+    "uint16": "u2",
+    "int": "i4",
+    "int32": "i4",
+    "uint": "u4",
+    "uint32": "u4",
+    "float": "f4",
+    "float32": "f4",
+    "double": "f8",
+    "float64": "f8",
+}
+
+# The per-vertex properties a 3DGS `.ply` must carry (xyz, log-scale, w-first quaternion, pre-sigmoid opacity, SH DC).
+_PLY_REQUIRED = (
+    "x",
+    "y",
+    "z",
+    "scale_0",
+    "scale_1",
+    "scale_2",
+    "rot_0",
+    "rot_1",
+    "rot_2",
+    "rot_3",
+    "opacity",
+    "f_dc_0",
+    "f_dc_1",
+    "f_dc_2",
+)
+
+
+def _parse_ply_header(data: bytes) -> tuple[str, int, dict[str, list]]:
+    """Split a PLY file's ASCII header from its body and parse the element/property declarations.
+
+    Args:
+        data: the whole file's bytes.
+
+    Returns:
+        `(format, body_offset, elements)` - the format token (`binary_little_endian` / `binary_big_endian` /
+        `ascii`), the byte offset where the body begins, and a mapping of element name to
+        `[count, [(property_name, property_type), ...]]` (a `list` property records its type as `"list"`).
+
+    Raises:
+        ValueError: when the `ply` magic, the `format` line or the `end_header` terminator is missing.
+    """
+    if data[:3] != b"ply":
+        raise ValueError("not a PLY file: it does not start with the 'ply' magic line")
+    end = data.find(b"end_header")
+    if end == -1:
+        raise ValueError("not a valid PLY file: no 'end_header' line")
+    body_offset = data.find(b"\n", end) + 1
+    fmt: str | None = None
+    elements: dict[str, list] = {}
+    current: str | None = None
+    for line in data[:body_offset].decode("ascii", errors="replace").splitlines():
+        parts = line.split()
+        if not parts:
+            continue
+        if parts[0] == "format":
+            fmt = parts[1]
+        elif parts[0] == "element":
+            current = parts[1]
+            elements[current] = [int(parts[2]), []]
+        elif parts[0] == "property" and current is not None:
+            name, ply_type = (parts[-1], "list") if parts[1] == "list" else (parts[2], parts[1])
+            elements[current][1].append((name, ply_type))
+        elif parts[0] == "end_header":
+            break
+    if fmt is None:
+        raise ValueError("not a valid PLY file: the header has no 'format' line")
+    return fmt, body_offset, elements
+
+
+def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
+    """Decode a 3-D Gaussian Splatting `.ply` file into the arrays a `PointCloud` carries.
+
+    The vertex element's fields are decoded to render-ready units: the position passes through; the log-scale
+    `scale_0..2` is exponentiated to a linear `scale` `(N, 3)`; the quaternion `rot_0..3` is carried w-first
+    unchanged; the pre-sigmoid `opacity` is passed through a logistic sigmoid to `0-1`; and the band-0
+    spherical-harmonic `f_dc_0..2` becomes a `0-1` `color` via `0.5 + 0.28209479 * f_dc`. The view-dependent
+    `f_rest_*` fields and any vertex normals are read past and ignored.
+
+    A mesh `.ply` (one with a `face` element) and a plain vertex `.ply` (one whose vertices lack the splat
+    fields) are rejected, so this reader never silently accepts the wrong kind of `.ply`.
+
+    Args:
+        path: the 3DGS `.ply` file to read. Must be binary (little- or big-endian); ASCII PLY is not supported.
+
+    Returns:
+        A mapping with `x`, `y`, `z` (each `(N,)` float64) and the attribute arrays `scale` `(N, 3)`,
+        `rotation` `(N, 4)`, `opacity` `(N,)` and `color` `(N, 3)`, all float32.
+
+    Raises:
+        ValueError: when the file is not a PLY, has a `face` element (a mesh, not a splat set), is missing the
+            required 3DGS vertex fields, is ASCII, or declares a vertex property type this reader does not know.
+    """
+    data = Path(path).read_bytes()
+    fmt, body_offset, elements = _parse_ply_header(data)
+    name = Path(path).name
+    if "face" in elements:
+        raise ValueError(f"{name!r} has a 'face' element, so it is a mesh .ply, not a 3DGS Gaussian-splat .ply")
+    if "vertex" not in elements:
+        raise ValueError(f"{name!r} is not a 3DGS Gaussian-splat .ply: it has no 'vertex' element")
+    count, properties = elements["vertex"]
+    present = {prop for prop, _ in properties}
+    missing = [field for field in _PLY_REQUIRED if field not in present]
+    if missing:
+        raise ValueError(
+            f"{name!r} is not a 3DGS Gaussian-splat .ply: its vertex element is missing {missing} "
+            f"(a 3DGS vertex carries scale_0..2, rot_0..3, opacity and f_dc_0..2)"
+        )
+    if fmt == "ascii":
+        raise ValueError(f"{name!r} is an ASCII PLY; 3DGS Gaussian-splat .ply files are binary")
+    order = {"binary_little_endian": "<", "binary_big_endian": ">"}[fmt]
+    try:
+        record = np.dtype([(prop, order + _PLY_TYPES[ply_type]) for prop, ply_type in properties])
+    except KeyError as exc:
+        raise ValueError(f"{name!r} declares an unsupported vertex property type {exc.args[0]!r}") from None
+    records = np.frombuffer(data, dtype=record, count=count, offset=body_offset)
+
+    def _stack(*fields: str) -> np.ndarray:
+        return np.stack([records[field].astype(np.float32) for field in fields], axis=1)
+
+    position = np.stack([records["x"], records["y"], records["z"]], axis=1).astype(np.float64)
+    opacity = records["opacity"].astype(np.float32)
+    return {
+        "x": position[:, 0],
+        "y": position[:, 1],
+        "z": position[:, 2],
+        "scale": np.exp(_stack("scale_0", "scale_1", "scale_2")),
+        "rotation": _stack("rot_0", "rot_1", "rot_2", "rot_3"),
+        "opacity": (1.0 / (1.0 + np.exp(-opacity))).astype(np.float32),
+        "color": (0.5 + _SH_C0 * _stack("f_dc_0", "f_dc_1", "f_dc_2")).astype(np.float32),
     }

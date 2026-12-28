@@ -82,3 +82,139 @@ class TestReadSplat:
         """A `.splat` file carries no georeferencing, so the cloud's CRS is None."""
         path, _ = splat_file
         assert PointCloud.read_file(path).crs is None
+
+
+_PLY_VERTEX_PROPS = [
+    "x",
+    "y",
+    "z",
+    "scale_0",
+    "scale_1",
+    "scale_2",
+    "rot_0",
+    "rot_1",
+    "rot_2",
+    "rot_3",
+    "opacity",
+    "f_dc_0",
+    "f_dc_1",
+    "f_dc_2",
+]
+
+
+def _write_3dgs_ply(path, columns, *, with_face=False, byte_order="binary_little_endian", extra_props=()):
+    """Write a minimal binary 3DGS `.ply` from a name->(N,) float array mapping, in property order."""
+    names = _PLY_VERTEX_PROPS + list(extra_props)
+    n = len(columns["x"])
+    header = ["ply", f"format {byte_order} 1.0", f"element vertex {n}"]
+    header += [f"property float {name}" for name in names]
+    if with_face:
+        header += ["element face 0", "property list uchar int vertex_indices"]
+    header += ["end_header", ""]
+    order = "<" if byte_order == "binary_little_endian" else ">"
+    table = np.empty((n, len(names)), dtype=f"{order}f4")
+    for j, name in enumerate(names):
+        table[:, j] = columns.get(name, np.zeros(n))
+    with open(path, "wb") as fh:
+        fh.write("\n".join(header).encode("ascii"))
+        fh.write(table.tobytes())
+
+
+@pytest.fixture
+def ply_3dgs_file(tmp_path):
+    """A tiny two-vertex 3DGS `.ply` with known stored values, plus the expected render-ready arrays."""
+    scale_log = np.array([[-1.0, -2.0, -3.0], [0.0, 1.0, 2.0]], dtype=np.float32)
+    rot = np.array([[1.0, 0.0, 0.0, 0.0], [0.5, 0.5, 0.5, 0.5]], dtype=np.float32)
+    opacity_logit = np.array([0.0, 2.0], dtype=np.float32)
+    f_dc = np.array([[0.0, 1.0, -1.0], [2.0, 0.0, -2.0]], dtype=np.float32)
+    columns = {
+        "x": np.array([1.0, 4.0], np.float32),
+        "y": np.array([2.0, 5.0], np.float32),
+        "z": np.array([3.0, 6.0], np.float32),
+        "scale_0": scale_log[:, 0],
+        "scale_1": scale_log[:, 1],
+        "scale_2": scale_log[:, 2],
+        "rot_0": rot[:, 0],
+        "rot_1": rot[:, 1],
+        "rot_2": rot[:, 2],
+        "rot_3": rot[:, 3],
+        "opacity": opacity_logit,
+        "f_dc_0": f_dc[:, 0],
+        "f_dc_1": f_dc[:, 1],
+        "f_dc_2": f_dc[:, 2],
+    }
+    path = tmp_path / "point_cloud.ply"
+    _write_3dgs_ply(path, columns)
+    expected = {
+        "x": columns["x"].astype(np.float64),
+        "y": columns["y"].astype(np.float64),
+        "z": columns["z"].astype(np.float64),
+        "scale": np.exp(scale_log),
+        "rotation": rot,
+        "opacity": 1.0 / (1.0 + np.exp(-opacity_logit)),
+        "color": 0.5 + 0.28209479 * f_dc,
+    }
+    return path, expected, columns
+
+
+class TestRead3dgsPly:
+    """`PointCloud.read_file` decodes a 3DGS `.ply`, applying the log/sigmoid/SH-DC conversions."""
+
+    def test_positions_and_count(self, ply_3dgs_file):
+        """x/y/z come from the vertex floats, one point per vertex."""
+        path, expected, _ = ply_3dgs_file
+        cloud = PointCloud.read_file(path)
+        assert len(cloud) == 2
+        np.testing.assert_allclose(cloud.x, expected["x"], rtol=0, atol=1e-6)
+
+    def test_scale_is_exponentiated(self, ply_3dgs_file):
+        """The stored log-scale becomes a linear (N, 3) scale via exp."""
+        path, expected, _ = ply_3dgs_file
+        np.testing.assert_allclose(PointCloud.read_file(path).scale, expected["scale"], rtol=1e-5, atol=1e-6)
+
+    def test_opacity_is_sigmoid(self, ply_3dgs_file):
+        """The stored pre-sigmoid opacity becomes a 0-1 opacity via the logistic sigmoid."""
+        path, expected, _ = ply_3dgs_file
+        np.testing.assert_allclose(PointCloud.read_file(path).opacity, expected["opacity"], rtol=1e-5, atol=1e-6)
+
+    def test_color_from_sh_dc(self, ply_3dgs_file):
+        """The spherical-harmonic DC term becomes a color via 0.5 + 0.28209479 * f_dc."""
+        path, expected, _ = ply_3dgs_file
+        np.testing.assert_allclose(PointCloud.read_file(path).color, expected["color"], rtol=1e-5, atol=1e-6)
+
+    def test_rotation_is_w_first_as_stored(self, ply_3dgs_file):
+        """rot_0..3 are carried as a w-first (N, 4) quaternion, unchanged."""
+        path, expected, _ = ply_3dgs_file
+        np.testing.assert_allclose(PointCloud.read_file(path).rotation, expected["rotation"], rtol=0, atol=1e-6)
+
+    def test_no_crs(self, ply_3dgs_file):
+        """A 3DGS `.ply` carries no georeferencing, so the cloud's CRS is None."""
+        path, _, _ = ply_3dgs_file
+        assert PointCloud.read_file(path).crs is None
+
+    def test_mesh_ply_is_rejected(self, tmp_path):
+        """A `.ply` with a face element is a mesh, not a splat set, and is rejected with a clear message."""
+        columns = {name: np.zeros(1, np.float32) for name in _PLY_VERTEX_PROPS}
+        path = tmp_path / "mesh.ply"
+        _write_3dgs_ply(path, columns, with_face=True)
+        with pytest.raises(ValueError, match="face|mesh|3DGS"):
+            PointCloud.read_file(path)
+
+    def test_plain_vertex_ply_without_splat_fields_is_rejected(self, tmp_path):
+        """A `.ply` whose vertices lack scale_0/rot_0/f_dc_0 is not a 3DGS splat and is rejected."""
+        path = tmp_path / "plain.ply"
+        header = [
+            "ply",
+            "format binary_little_endian 1.0",
+            "element vertex 1",
+            "property float x",
+            "property float y",
+            "property float z",
+            "end_header",
+            "",
+        ]
+        with open(path, "wb") as fh:
+            fh.write("\n".join(header).encode("ascii"))
+            fh.write(np.zeros(3, "<f4").tobytes())
+        with pytest.raises(ValueError, match="3DGS|scale_0|splat"):
+            PointCloud.read_file(path)
