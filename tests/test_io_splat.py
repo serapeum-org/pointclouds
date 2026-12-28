@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.io import splat
 
 
 def _pack_splat(positions, scales, rgba, rot_bytes) -> bytes:
@@ -316,3 +317,102 @@ class TestReadRealSplatFiles:
         assert cloud.opacity.shape == (len(cloud),)
         assert float(cloud.scale.min()) > 0.0  # exp() is always positive
         assert cloud.crs is None
+
+
+def _ply_bytes(header_lines, body=b""):
+    """Assemble a PLY file from header lines (no trailing newline each) plus a raw binary body."""
+    return ("\n".join(header_lines) + "\n").encode("ascii") + body
+
+
+class TestSplatErrorPaths:
+    """The reader/writer error branches: bad suffixes, malformed files and unsupported PLY variants."""
+
+    def test_read_dispatcher_rejects_unknown_suffix(self, tmp_path):
+        """`splat.read` refuses a suffix that is neither `.splat` nor `.ply`."""
+        path = tmp_path / "x.obj"
+        path.write_bytes(b"")
+        with pytest.raises(ValueError, match="not a Gaussian splat file"):
+            splat.read(path)
+
+    def test_write_dispatcher_rejects_unknown_suffix(self, splat_cloud, tmp_path):
+        """`splat.write` refuses a suffix that is neither `.splat` nor `.ply`."""
+        with pytest.raises(ValueError, match="not a Gaussian splat file"):
+            splat.write(
+                tmp_path / "x.obj",
+                x=splat_cloud.x,
+                y=splat_cloud.y,
+                z=splat_cloud.z,
+                scale=splat_cloud.scale,
+                rotation=splat_cloud.rotation,
+                opacity=splat_cloud.opacity,
+                color=splat_cloud.color,
+            )
+
+    def test_splat_size_not_a_multiple_is_rejected(self, tmp_path):
+        """A `.splat` whose byte count is not a multiple of 32 is rejected."""
+        path = tmp_path / "bad.splat"
+        path.write_bytes(b"\x00" * 20)
+        with pytest.raises(ValueError, match="whole multiple"):
+            PointCloud.read_file(path)
+
+    def test_ply_without_magic_is_rejected(self, tmp_path):
+        """A file not starting with the `ply` magic is not a PLY."""
+        path = tmp_path / "nope.ply"
+        path.write_bytes(b"NOTPLY\nend_header\n")
+        with pytest.raises(ValueError, match="ply' magic"):
+            PointCloud.read_file(path)
+
+    def test_ply_without_end_header_is_rejected(self, tmp_path):
+        """A PLY with no `end_header` terminator is malformed."""
+        path = tmp_path / "noend.ply"
+        path.write_bytes(b"ply\nformat binary_little_endian 1.0\nelement vertex 0\n")
+        with pytest.raises(ValueError, match="end_header"):
+            PointCloud.read_file(path)
+
+    def test_ply_without_format_is_rejected(self, tmp_path):
+        """A PLY header with a blank line and no `format` line is malformed (also covers blank-line skipping)."""
+        path = tmp_path / "nofmt.ply"
+        path.write_bytes(_ply_bytes(["ply", "", "element vertex 0", "end_header"]))
+        with pytest.raises(ValueError, match="no 'format' line"):
+            PointCloud.read_file(path)
+
+    def test_ply_without_vertex_element_is_rejected(self, tmp_path):
+        """A PLY with neither a vertex nor a face element is not a 3DGS splat set."""
+        path = tmp_path / "novertex.ply"
+        path.write_bytes(
+            _ply_bytes(
+                ["ply", "format binary_little_endian 1.0", "element camera 1", "property float view", "end_header"]
+            )
+        )
+        with pytest.raises(ValueError, match="no 'vertex' element"):
+            PointCloud.read_file(path)
+
+    def test_ascii_ply_is_rejected(self, tmp_path):
+        """An ASCII 3DGS PLY (fields present but text body) is refused - 3DGS files are binary."""
+        props = [f"property float {name}" for name in _PLY_VERTEX_PROPS]
+        path = tmp_path / "ascii.ply"
+        path.write_bytes(_ply_bytes(["ply", "format ascii 1.0", "element vertex 0", *props, "end_header"]))
+        with pytest.raises(ValueError, match="ASCII PLY"):
+            PointCloud.read_file(path)
+
+    def test_ply_unsupported_property_type_is_rejected(self, tmp_path):
+        """A vertex property whose type is not in the PLY type table is reported clearly."""
+        props = [f"property float {name}" for name in _PLY_VERTEX_PROPS] + ["property float16 weird"]
+        path = tmp_path / "weird.ply"
+        path.write_bytes(
+            _ply_bytes(["ply", "format binary_little_endian 1.0", "element vertex 0", *props, "end_header"])
+        )
+        with pytest.raises(ValueError, match="unsupported vertex property type"):
+            PointCloud.read_file(path)
+
+    def test_read_file_lazy_with_splat_is_rejected(self, splat_file):
+        """A splat file has no header-first lazy mode, so passing lazy= is refused."""
+        path, _ = splat_file
+        with pytest.raises(ValueError, match="lazy has no meaning"):
+            PointCloud.read_file(path, lazy=True)
+
+    def test_writing_a_non_splat_cloud_as_ply_is_rejected(self, tmp_path):
+        """The missing-attribute guard fires on the `.ply` writer too, not only `.splat`."""
+        plain = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
+        with pytest.raises(ValueError, match="scale|rotation|opacity|color|splat"):
+            plain.to_file(tmp_path / "bad.ply")
