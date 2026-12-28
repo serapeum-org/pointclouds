@@ -5,7 +5,7 @@ anisotropic `scale` (3,), a `rotation` quaternion (4, w first), an `opacity` (1,
 container carries a CRS, so a cloud read here has `crs` set to None.
 
 Both formats decode with NumPy alone, matching this package's GDAL-free core. The values are decoded to
-render-ready physical units - linear scale, 0-1 opacity, 0-1 color, w-first quaternion - because the stored forms
+render-ready physical units - linear scale, 0-1 opacity, nominally 0-1 color, w-first quaternion - because the forms
 (log scale, pre-sigmoid opacity, spherical-harmonic DC color, packed rotation bytes) do not draw correctly as-is.
 """
 
@@ -195,8 +195,9 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
     The vertex element's fields are decoded to render-ready units: the position passes through; the log-scale
     `scale_0..2` is exponentiated to a linear `scale` `(N, 3)`; the quaternion `rot_0..3` is carried w-first
     unchanged; the pre-sigmoid `opacity` is passed through a logistic sigmoid to `0-1`; and the band-0
-    spherical-harmonic `f_dc_0..2` becomes a `0-1` `color` via `0.5 + 0.28209479 * f_dc`. The view-dependent
-    `f_rest_*` fields and any vertex normals are read past and ignored.
+    spherical-harmonic `f_dc_0..2` becomes a nominally `0-1` `color` via `0.5 + 0.28209479 * f_dc`. The color is
+    not clamped, so the SH reconstruction can fall slightly outside `[0, 1]`; a renderer clamps at draw time. The
+    view-dependent `f_rest_*` fields and any vertex normals are read past and ignored.
 
     A mesh `.ply` (one with a `face` element) and a plain vertex `.ply` (one whose vertices lack the splat
     fields) are rejected, so this reader never silently accepts the wrong kind of `.ply`.

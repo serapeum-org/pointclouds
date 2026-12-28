@@ -510,10 +510,11 @@ class PointCloud:
 
     @property
     def color(self) -> np.ndarray:
-        """`(N, 3)` per-point Gaussian-splat RGB color in `0-1` floats.
+        """`(N, 3)` per-point Gaussian-splat RGB color in nominally `0-1` floats.
 
         A splat attribute distinct from the integer ASPRS `red`/`green`/`blue` channels, empty when the cloud
-        carries none, loading the records first if needed.
+        carries none, loading the records first if needed. A `.splat` color is exactly `0-1` (from bytes); a
+        3DGS `.ply` color is the unclamped SH band-0 reconstruction, which can fall slightly outside `[0, 1]`.
         """
         return self._attribute("color")
 
