@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (2026-12-28)
+
+### Feat
+
+- **io**: read and write Gaussian splat files (.splat, 3DGS .ply) (#35)
+
 ## 0.3.0 (2026-12-13)
 
 ### Feat
