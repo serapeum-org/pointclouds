@@ -28,7 +28,7 @@ def read(path: str | Path) -> dict[str, np.ndarray]:
     """Decode a Gaussian splat file into `PointCloud` arrays, dispatching on the suffix.
 
     Args:
-        path: a `.splat` file (the 3DGS `.ply` container is handled by the same entry point once added).
+        path: a `.splat` file or a 3DGS `.ply` file; the suffix selects the decoder.
 
     Returns:
         The mapping of `x`/`y`/`z` and splat attribute arrays, ready to splat into `PointCloud(**mapping)`.

@@ -134,7 +134,7 @@ class PointCloud:
         resolution: float | None = None,
         level: int | range | None = None,
     ) -> PointCloud:
-        """Open a LAS/LAZ file, or a window onto a COPC one.
+        """Open a LAS/LAZ file, a Gaussian splat file (`.splat` / 3DGS `.ply`), or a window onto a COPC one.
 
         Args:
             path: the file to read. A path only - to read a window from an open file object (an ``fsspec``
@@ -156,8 +156,9 @@ class PointCloud:
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the suffix is neither ``.las`` nor ``.laz``; when ``lazy`` is passed together with a
-                window argument; or, for a windowed read, anything :meth:`read_window` rejects.
+            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; when `lazy` is passed
+                together with a window argument or with a `.splat`/`.ply` file (which is always read whole); or,
+                for a windowed read, anything :meth:`read_window` rejects.
 
         Examples:
             Without a window the read is header-first: the metadata costs nothing and the records wait:
