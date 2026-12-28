@@ -151,6 +151,7 @@ markers = [
     "cloud: needs the [cloud] extra (fsspec/s3fs)",
     "slow: mark test as slow (deselect with '-m \"not slow\"')",
     "fast: mark test as fast (deselect with '-m \"not fast\"')",
+    "live: needs network access to download a real splat file (deselect with '-m \"not live\"')",
 ]
 
 [tool.mypy]

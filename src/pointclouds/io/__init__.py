@@ -1,1 +1,1 @@
-"""LAS/LAZ and COPC/EPT readers and writers."""
+"""LAS/LAZ, COPC/EPT and Gaussian splat (`.splat` / 3DGS `.ply`) readers and writers."""

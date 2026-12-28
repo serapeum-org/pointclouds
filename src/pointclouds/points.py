@@ -35,6 +35,7 @@ from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
+from pointclouds.io import splat as _splat
 from pointclouds.ops import clip as _clip
 from pointclouds.ops import decimate as _decimate
 from pointclouds.ops import filter as _filter
@@ -133,7 +134,7 @@ class PointCloud:
         resolution: float | None = None,
         level: int | range | None = None,
     ) -> PointCloud:
-        """Open a LAS/LAZ file, or a window onto a COPC one.
+        """Open a LAS/LAZ file, a Gaussian splat file (`.splat` / 3DGS `.ply`), or a window onto a COPC one.
 
         Args:
             path: the file to read. A path only - to read a window from an open file object (an ``fsspec``
@@ -155,8 +156,9 @@ class PointCloud:
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the suffix is neither ``.las`` nor ``.laz``; when ``lazy`` is passed together with a
-                window argument; or, for a windowed read, anything :meth:`read_window` rejects.
+            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; when `lazy` is passed
+                together with a window argument or with a `.splat`/`.ply` file (which is always read whole); or,
+                for a windowed read, anything :meth:`read_window` rejects.
 
         Examples:
             Without a window the read is header-first: the metadata costs nothing and the records wait:
@@ -179,6 +181,11 @@ class PointCloud:
             if lazy is not None:
                 raise ValueError("lazy has no meaning with a window; a windowed read is always eager")
             return cls.read_window(path, bbox=bbox, resolution=resolution, level=level)
+        suffix = Path(path).suffix.lower()
+        if suffix in _splat.SUFFIXES:
+            if lazy is not None:
+                raise ValueError("lazy has no meaning for a Gaussian splat file; the whole file is read at once")
+            return cls(crs=None, **_splat.read(path))
         header = _las.read_header(path)
         cloud = cls.__new__(cls)  # bypass __init__: a lazy cloud has a header but no arrays yet
         cloud._x = _EMPTY_F8
@@ -306,22 +313,24 @@ class PointCloud:
         scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
         offsets: tuple[float, float, float] | None = None,
     ) -> Path:
-        """Write this cloud to ``path`` as ``.las`` / ``.laz``, round-tripping its attributes and CRS.
+        """Write this cloud to `path`, the suffix picking the container: `.las`/`.laz`, `.splat` or 3DGS `.ply`.
 
-        The suffix picks the container (``.laz`` compressed, ``.las`` not); the point format is chosen from the
-        attributes present, so RGB or NIR is preserved. Extra (``ExtraBytes``) dimensions are written back as
-        their own dimensions. A lazy cloud is loaded first.
+        For `.las`/`.laz` the point format is chosen from the attributes present (RGB or NIR preserved) and extra
+        (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation. For
+        `.splat` and `.ply` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`)
+        and `scales`/`offsets` do not apply. A lazy cloud is loaded first.
 
         Args:
-            path: destination file; its suffix decides compression.
-            scales: the per-axis quantisation step stored in the header (default centimetre precision).
-            offsets: the per-axis header offset; ``None`` uses each axis's minimum.
+            path: destination file; its suffix decides the container.
+            scales: LAS only - the per-axis quantisation step stored in the header (default centimetre precision).
+            offsets: LAS only - the per-axis header offset; `None` uses each axis's minimum.
 
         Returns:
             The path written, as a :class:`~pathlib.Path`.
 
         Raises:
-            ValueError: when the suffix is neither ``.las`` nor ``.laz``.
+            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; or, for a splat
+                container, when the cloud does not carry the splat attributes.
 
         Examples:
             >>> import numpy as np
@@ -332,6 +341,17 @@ class PointCloud:
             [2, 2, 5]
         """
         self.load()
+        if Path(path).suffix.lower() in _splat.SUFFIXES:
+            return _splat.write(
+                path,
+                x=self._x,
+                y=self._y,
+                z=self._z,
+                scale=self.scale,
+                rotation=self.rotation,
+                opacity=self.opacity,
+                color=self.color,
+            )
         _las.write(
             path, self._x, self._y, self._z, attributes=self._attributes, crs=self._crs, scales=scales, offsets=offsets
         )
@@ -461,6 +481,42 @@ class PointCloud:
     def user_data(self) -> np.ndarray:
         """``(N,)`` uint8 user-data field (empty when absent), loading the records first if needed."""
         return self._attribute("user_data")
+
+    @property
+    def scale(self) -> np.ndarray:
+        """`(N, 3)` per-point Gaussian-splat scale (standard deviation along the splat's own axes).
+
+        A splat attribute, empty when the cloud carries none. Read from a `.splat`/3DGS `.ply` file in linear
+        units (the 3DGS log-scale is exponentiated on read), loading the records first if needed.
+        """
+        return self._attribute("scale")
+
+    @property
+    def rotation(self) -> np.ndarray:
+        """`(N, 4)` per-point Gaussian-splat rotation quaternion, `w` first.
+
+        A splat attribute, empty when the cloud carries none, loading the records first if needed.
+        """
+        return self._attribute("rotation")
+
+    @property
+    def opacity(self) -> np.ndarray:
+        """`(N,)` per-point Gaussian-splat opacity in `0-1`.
+
+        A splat attribute, empty when the cloud carries none. The 3DGS pre-sigmoid value is passed through a
+        sigmoid on read, loading the records first if needed.
+        """
+        return self._attribute("opacity")
+
+    @property
+    def color(self) -> np.ndarray:
+        """`(N, 3)` per-point Gaussian-splat RGB color in nominally `0-1` floats.
+
+        A splat attribute distinct from the integer ASPRS `red`/`green`/`blue` channels, empty when the cloud
+        carries none, loading the records first if needed. A `.splat` color is exactly `0-1` (from bytes); a
+        3DGS `.ply` color is the unclamped SH band-0 reconstruction, which can fall slightly outside `[0, 1]`.
+        """
+        return self._attribute("color")
 
     @property
     def attributes(self) -> dict[str, np.ndarray]:
