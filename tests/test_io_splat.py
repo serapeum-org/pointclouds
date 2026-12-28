@@ -417,3 +417,20 @@ class TestSplatErrorPaths:
         plain = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
         with pytest.raises(ValueError, match="scale|rotation|opacity|color|splat"):
             plain.to_file(tmp_path / "bad.ply")
+
+
+class TestBigEndianPly:
+    """The 3DGS `.ply` reader handles big-endian binary, not only little-endian (rare, but supported)."""
+
+    def test_big_endian_ply_decodes_like_little_endian(self, ply_3dgs_file, tmp_path):
+        """A big-endian copy of the fixture decodes to the same render-ready arrays as its little-endian twin."""
+        _, expected, columns = ply_3dgs_file
+        path = tmp_path / "big.ply"
+        _write_3dgs_ply(path, columns, byte_order="binary_big_endian")
+
+        cloud = PointCloud.read_file(path)
+
+        np.testing.assert_allclose(cloud.x, expected["x"], rtol=0, atol=1e-6)
+        np.testing.assert_allclose(cloud.scale, expected["scale"], rtol=1e-5, atol=1e-6)
+        np.testing.assert_allclose(cloud.color, expected["color"], rtol=1e-5, atol=1e-6)
+        np.testing.assert_allclose(cloud.rotation, expected["rotation"], rtol=0, atol=1e-6)
