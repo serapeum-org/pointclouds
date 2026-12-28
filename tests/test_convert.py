@@ -75,7 +75,7 @@ class TestToDataset:
         array, _, _ = to_grid(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
         dataset = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
 
-        read = dataset.read_array()
+        read = dataset.io.read_array()
         np.testing.assert_array_equal(np.asarray(read, dtype=float), array)
 
     def test_transform_and_crs_match_to_grid(self, cloud):
@@ -91,7 +91,7 @@ class TestToDataset:
         dataset = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 3, 1), nodata=-9999.0)
 
         assert dataset.no_data_value[0] == -9999.0
-        read = np.asarray(dataset.read_array(), dtype=float)
+        read = np.asarray(dataset.io.read_array(), dtype=float)
         assert (read == -9999.0).any(), "the empty third column must carry the nodata value"
 
     def test_aggregate_vocabulary_is_forwarded(self, cloud):
@@ -99,8 +99,8 @@ class TestToDataset:
         mean_ds = to_dataset(cloud, cell_size=2.0, aggregate="mean", bounds=(0, 0, 2, 2))
         max_ds = to_dataset(cloud, cell_size=2.0, aggregate="max", bounds=(0, 0, 2, 2))
 
-        assert np.nanmax(np.asarray(max_ds.read_array(), dtype=float)) == 30.0
-        assert np.nanmax(np.asarray(mean_ds.read_array(), dtype=float)) == 20.0
+        assert np.nanmax(np.asarray(max_ds.io.read_array(), dtype=float)) == 30.0
+        assert np.nanmax(np.asarray(mean_ds.io.read_array(), dtype=float)) == 20.0
 
 
 class TestToFeatureCollection:
@@ -152,8 +152,8 @@ class TestPointCloudConvenienceMethods:
         via_function = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
 
         np.testing.assert_array_equal(
-            np.asarray(via_method.read_array(), dtype=float),
-            np.asarray(via_function.read_array(), dtype=float),
+            np.asarray(via_method.io.read_array(), dtype=float),
+            np.asarray(via_function.io.read_array(), dtype=float),
         )
         assert via_method.epsg == via_function.epsg
 
@@ -204,6 +204,6 @@ class TestToDatasetCountAggregate:
         two_point = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
         dataset = to_dataset(two_point, cell_size=1.0, aggregate="count", bounds=(0, 0, 3, 1))
 
-        row = np.asarray(dataset.read_array(), dtype=float)[0]
+        row = np.asarray(dataset.io.read_array(), dtype=float)[0]
         assert row.tolist() == [1.0, 1.0, 0.0], "the empty third cell counts 0, not nodata"
         assert np.isnan(dataset.no_data_value[0]), "the recorded no-data value stays NaN (inert for count)"
