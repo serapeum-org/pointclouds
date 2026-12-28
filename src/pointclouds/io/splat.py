@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-__all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat"]
+__all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat", "write", "write_3dgs_ply", "write_splat"]
 
 #: File suffixes this module reads and writes - the `.splat` container and the 3DGS `.ply` container.
 SUFFIXES = {".splat", ".ply"}
@@ -250,3 +250,162 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
         "opacity": (1.0 / (1.0 + np.exp(-opacity))).astype(np.float32),
         "color": (0.5 + _SH_C0 * _stack("f_dc_0", "f_dc_1", "f_dc_2")).astype(np.float32),
     }
+
+
+# The per-vertex property order a 3DGS `.ply` is written with (the minimal set this reader also requires).
+_PLY_WRITE_FIELDS = _PLY_REQUIRED
+
+
+def write(
+    path: str | Path,
+    *,
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    scale: np.ndarray,
+    rotation: np.ndarray,
+    opacity: np.ndarray,
+    color: np.ndarray,
+) -> Path:
+    """Write a Gaussian splat cloud to `path`, dispatching on the suffix (`.splat` or 3DGS `.ply`).
+
+    Args:
+        path: destination; the suffix decides the container.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` z-coordinates.
+        scale: `(N, 3)` linear per-axis scale.
+        rotation: `(N, 4)` w-first quaternion.
+        opacity: `(N,)` opacity in `0-1`.
+        color: `(N, 3)` RGB in `0-1`.
+
+    Returns:
+        The path written, as a :class:`~pathlib.Path`.
+
+    Raises:
+        ValueError: when the suffix is not a splat container, or an attribute array is absent (empty).
+    """
+    suffix = Path(path).suffix.lower()
+    writers = {".splat": write_splat, ".ply": write_3dgs_ply}
+    if suffix not in writers:
+        raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
+    return writers[suffix](path, x=x, y=y, z=z, scale=scale, rotation=rotation, opacity=opacity, color=color)
+
+
+def _require_splat_attributes(scale: np.ndarray, rotation: np.ndarray, opacity: np.ndarray, color: np.ndarray) -> None:
+    """Raise a clear error naming any splat attribute the cloud does not carry (an empty array)."""
+    missing = [
+        name
+        for name, array in (("scale", scale), ("rotation", rotation), ("opacity", opacity), ("color", color))
+        if np.asarray(array).size == 0
+    ]
+    if missing:
+        raise ValueError(
+            f"cannot write a Gaussian splat file: the cloud carries no {missing} "
+            f"(a splat set needs scale, rotation, opacity and color)"
+        )
+
+
+def write_splat(
+    path: str | Path,
+    *,
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    scale: np.ndarray,
+    rotation: np.ndarray,
+    opacity: np.ndarray,
+    color: np.ndarray,
+) -> Path:
+    """Write a splat cloud to a `.splat` file (the inverse of :func:`read_splat`).
+
+    The position and the linear scale are stored as float32; the `0-1` color and opacity are quantised to the
+    RGBA bytes (`round(v * 255)`) and the w-first quaternion to the rotation bytes (`round(q * 128 + 128)`), so
+    a round-trip is exact for position and scale and within one byte step for color, opacity and rotation.
+
+    Args:
+        path: destination `.splat` file.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` z-coordinates.
+        scale: `(N, 3)` linear per-axis scale.
+        rotation: `(N, 4)` w-first quaternion.
+        opacity: `(N,)` opacity in `0-1`.
+        color: `(N, 3)` RGB in `0-1`.
+
+    Returns:
+        The path written, as a :class:`~pathlib.Path`.
+
+    Raises:
+        ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
+    """
+    _require_splat_attributes(scale, rotation, opacity, color)
+    records = np.zeros(len(x), dtype=_SPLAT_DTYPE)
+    records["position"] = np.stack([x, y, z], axis=1).astype(np.float32)
+    records["scale"] = np.asarray(scale, dtype=np.float32)
+    records["rgba"][:, :3] = np.clip(np.rint(np.asarray(color) * 255.0), 0, 255).astype(np.uint8)
+    records["rgba"][:, 3] = np.clip(np.rint(np.asarray(opacity) * 255.0), 0, 255).astype(np.uint8)
+    records["rotation"] = np.clip(np.rint(np.asarray(rotation) * 128.0 + 128.0), 0, 255).astype(np.uint8)
+    Path(path).write_bytes(records.tobytes())
+    return Path(path)
+
+
+def write_3dgs_ply(
+    path: str | Path,
+    *,
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    scale: np.ndarray,
+    rotation: np.ndarray,
+    opacity: np.ndarray,
+    color: np.ndarray,
+) -> Path:
+    """Write a splat cloud to a binary little-endian 3DGS `.ply` file (the inverse of :func:`read_3dgs_ply`).
+
+    The render-ready values are converted back to the 3DGS stored forms - `log(scale)`, the logit (inverse
+    sigmoid) of the opacity, and `(color - 0.5) / 0.28209479` for the SH DC term - so :func:`read_3dgs_ply`
+    recovers the arrays. Opacity is clamped just inside `(0, 1)` first, so a `0` or `1` opacity does not become
+    an infinite logit in the file.
+
+    Args:
+        path: destination `.ply` file.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` z-coordinates.
+        scale: `(N, 3)` linear per-axis scale (must be positive, as `log` is taken).
+        rotation: `(N, 4)` w-first quaternion.
+        opacity: `(N,)` opacity in `0-1`.
+        color: `(N, 3)` RGB in `0-1`.
+
+    Returns:
+        The path written, as a :class:`~pathlib.Path`.
+
+    Raises:
+        ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
+    """
+    _require_splat_attributes(scale, rotation, opacity, color)
+    count = len(x)
+    scale_log = np.log(np.asarray(scale, dtype=np.float64))
+    clamped = np.clip(np.asarray(opacity, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+    opacity_logit = np.log(clamped / (1.0 - clamped))
+    f_dc = (np.asarray(color, dtype=np.float64) - 0.5) / _SH_C0
+    rotation = np.asarray(rotation, dtype=np.float32)
+
+    record = np.dtype([(field, "<f4") for field in _PLY_WRITE_FIELDS])
+    table = np.zeros(count, dtype=record)
+    table["x"], table["y"], table["z"] = x, y, z
+    for axis in range(3):
+        table[f"scale_{axis}"] = scale_log[:, axis]
+        table[f"f_dc_{axis}"] = f_dc[:, axis]
+    for axis in range(4):
+        table[f"rot_{axis}"] = rotation[:, axis]
+    table["opacity"] = opacity_logit
+
+    header = ["ply", "format binary_little_endian 1.0", f"element vertex {count}"]
+    header += [f"property float {field}" for field in _PLY_WRITE_FIELDS]
+    header += ["end_header", ""]
+    with open(path, "wb") as handle:
+        handle.write("\n".join(header).encode("ascii"))
+        handle.write(table.tobytes())
+    return Path(path)

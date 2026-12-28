@@ -218,3 +218,55 @@ class TestRead3dgsPly:
             fh.write(np.zeros(3, "<f4").tobytes())
         with pytest.raises(ValueError, match="3DGS|scale_0|splat"):
             PointCloud.read_file(path)
+
+
+@pytest.fixture
+def splat_cloud():
+    """A two-point PointCloud carrying render-ready splat attributes, for write round-trip tests."""
+    return PointCloud(
+        x=np.array([1.0, 4.0]),
+        y=np.array([2.0, 5.0]),
+        z=np.array([3.0, 6.0]),
+        scale=np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], np.float32),
+        rotation=np.array([[1.0, 0.0, 0.0, 0.0], [0.5, -0.5, 0.5, -0.5]], np.float32),
+        opacity=np.array([0.25, 0.75], np.float32),
+        color=np.array([[0.1, 0.5, 0.9], [0.2, 0.4, 0.8]], np.float32),
+    )
+
+
+class TestWriteRoundTrip:
+    """to_file writes `.splat` / 3DGS `.ply` and read_file reads the same splat set back."""
+
+    def test_ply_round_trip_is_near_exact(self, splat_cloud, tmp_path):
+        """The 3DGS `.ply` conversions are all invertible, so a write/read round-trip recovers the arrays."""
+        out = splat_cloud.to_file(tmp_path / "rt.ply")
+        back = PointCloud.read_file(out)
+
+        np.testing.assert_allclose(back.x, splat_cloud.x, rtol=0, atol=1e-5)
+        np.testing.assert_allclose(back.scale, splat_cloud.scale, rtol=1e-4, atol=1e-6)
+        np.testing.assert_allclose(back.opacity, splat_cloud.opacity, rtol=1e-4, atol=1e-6)
+        np.testing.assert_allclose(back.color, splat_cloud.color, rtol=1e-4, atol=1e-6)
+        np.testing.assert_allclose(back.rotation, splat_cloud.rotation, rtol=0, atol=1e-6)
+
+    def test_ply_round_trip_reads_as_3dgs_not_mesh(self, splat_cloud, tmp_path):
+        """The written `.ply` has no face element, so it reads back through the 3DGS path, not as a mesh."""
+        out = splat_cloud.to_file(tmp_path / "rt.ply")
+        assert b"face" not in out.read_bytes()[:400]
+        assert len(PointCloud.read_file(out)) == 2
+
+    def test_splat_round_trip_within_byte_quantisation(self, splat_cloud, tmp_path):
+        """`.splat` stores color/opacity in 8 bits and rotation in bytes, so the round-trip is near-exact."""
+        out = splat_cloud.to_file(tmp_path / "rt.splat")
+        back = PointCloud.read_file(out)
+
+        np.testing.assert_allclose(back.x, splat_cloud.x, rtol=0, atol=1e-5)
+        np.testing.assert_allclose(back.scale, splat_cloud.scale, rtol=0, atol=1e-6)
+        np.testing.assert_allclose(back.color, splat_cloud.color, rtol=0, atol=1.0 / 255 + 1e-6)
+        np.testing.assert_allclose(back.opacity, splat_cloud.opacity, rtol=0, atol=1.0 / 255 + 1e-6)
+        np.testing.assert_allclose(back.rotation, splat_cloud.rotation, rtol=0, atol=1.0 / 128 + 1e-6)
+
+    def test_writing_a_non_splat_cloud_is_rejected(self, tmp_path):
+        """A plain xyz cloud has no splat attributes, so writing it as a splat container fails clearly."""
+        plain = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
+        with pytest.raises(ValueError, match="scale|rotation|opacity|color|splat"):
+            plain.to_file(tmp_path / "bad.splat")

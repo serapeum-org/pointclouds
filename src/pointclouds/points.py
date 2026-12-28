@@ -312,22 +312,24 @@ class PointCloud:
         scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
         offsets: tuple[float, float, float] | None = None,
     ) -> Path:
-        """Write this cloud to ``path`` as ``.las`` / ``.laz``, round-tripping its attributes and CRS.
+        """Write this cloud to `path`, the suffix picking the container: `.las`/`.laz`, `.splat` or 3DGS `.ply`.
 
-        The suffix picks the container (``.laz`` compressed, ``.las`` not); the point format is chosen from the
-        attributes present, so RGB or NIR is preserved. Extra (``ExtraBytes``) dimensions are written back as
-        their own dimensions. A lazy cloud is loaded first.
+        For `.las`/`.laz` the point format is chosen from the attributes present (RGB or NIR preserved) and extra
+        (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation. For
+        `.splat` and `.ply` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`)
+        and `scales`/`offsets` do not apply. A lazy cloud is loaded first.
 
         Args:
-            path: destination file; its suffix decides compression.
-            scales: the per-axis quantisation step stored in the header (default centimetre precision).
-            offsets: the per-axis header offset; ``None`` uses each axis's minimum.
+            path: destination file; its suffix decides the container.
+            scales: LAS only - the per-axis quantisation step stored in the header (default centimetre precision).
+            offsets: LAS only - the per-axis header offset; `None` uses each axis's minimum.
 
         Returns:
             The path written, as a :class:`~pathlib.Path`.
 
         Raises:
-            ValueError: when the suffix is neither ``.las`` nor ``.laz``.
+            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; or, for a splat
+                container, when the cloud does not carry the splat attributes.
 
         Examples:
             >>> import numpy as np
@@ -338,6 +340,17 @@ class PointCloud:
             [2, 2, 5]
         """
         self.load()
+        if Path(path).suffix.lower() in _splat.SUFFIXES:
+            return _splat.write(
+                path,
+                x=self._x,
+                y=self._y,
+                z=self._z,
+                scale=self.scale,
+                rotation=self.rotation,
+                opacity=self.opacity,
+                color=self.color,
+            )
         _las.write(
             path, self._x, self._y, self._z, attributes=self._attributes, crs=self._crs, scales=scales, offsets=offsets
         )
