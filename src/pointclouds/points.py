@@ -35,6 +35,7 @@ from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
+from pointclouds.io import splat as _splat
 from pointclouds.ops import clip as _clip
 from pointclouds.ops import decimate as _decimate
 from pointclouds.ops import filter as _filter
@@ -179,6 +180,11 @@ class PointCloud:
             if lazy is not None:
                 raise ValueError("lazy has no meaning with a window; a windowed read is always eager")
             return cls.read_window(path, bbox=bbox, resolution=resolution, level=level)
+        suffix = Path(path).suffix.lower()
+        if suffix in _splat.SUFFIXES:
+            if lazy is not None:
+                raise ValueError("lazy has no meaning for a Gaussian splat file; the whole file is read at once")
+            return cls(crs=None, **_splat.read(path))
         header = _las.read_header(path)
         cloud = cls.__new__(cls)  # bypass __init__: a lazy cloud has a header but no arrays yet
         cloud._x = _EMPTY_F8
@@ -461,6 +467,41 @@ class PointCloud:
     def user_data(self) -> np.ndarray:
         """``(N,)`` uint8 user-data field (empty when absent), loading the records first if needed."""
         return self._attribute("user_data")
+
+    @property
+    def scale(self) -> np.ndarray:
+        """`(N, 3)` per-point Gaussian-splat scale (standard deviation along the splat's own axes).
+
+        A splat attribute, empty when the cloud carries none. Read from a `.splat`/3DGS `.ply` file in linear
+        units (the 3DGS log-scale is exponentiated on read), loading the records first if needed.
+        """
+        return self._attribute("scale")
+
+    @property
+    def rotation(self) -> np.ndarray:
+        """`(N, 4)` per-point Gaussian-splat rotation quaternion, `w` first.
+
+        A splat attribute, empty when the cloud carries none, loading the records first if needed.
+        """
+        return self._attribute("rotation")
+
+    @property
+    def opacity(self) -> np.ndarray:
+        """`(N,)` per-point Gaussian-splat opacity in `0-1`.
+
+        A splat attribute, empty when the cloud carries none. The 3DGS pre-sigmoid value is passed through a
+        sigmoid on read, loading the records first if needed.
+        """
+        return self._attribute("opacity")
+
+    @property
+    def color(self) -> np.ndarray:
+        """`(N, 3)` per-point Gaussian-splat RGB color in `0-1` floats.
+
+        A splat attribute distinct from the integer ASPRS `red`/`green`/`blue` channels, empty when the cloud
+        carries none, loading the records first if needed.
+        """
+        return self._attribute("color")
 
     @property
     def attributes(self) -> dict[str, np.ndarray]:
