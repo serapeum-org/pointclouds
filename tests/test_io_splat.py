@@ -270,3 +270,49 @@ class TestWriteRoundTrip:
         plain = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
         with pytest.raises(ValueError, match="scale|rotation|opacity|color|splat"):
             plain.to_file(tmp_path / "bad.splat")
+
+
+_NIKE_SPLAT_URL = "https://huggingface.co/cakewalk/splat-data/resolve/main/nike.splat"
+_BONSAI_PLY_URL = (
+    "https://huggingface.co/datasets/dylanebert/3dgs/resolve/main/bonsai/point_cloud/iteration_7000/point_cloud.ply"
+)
+
+
+def _download(url, dest):
+    """Download `url` to `dest`, skipping the test with a clear reason if the network is unavailable."""
+    import urllib.error
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - fixed HTTPS data URL
+            dest.write_bytes(response.read())
+    except (urllib.error.URLError, TimeoutError) as exc:  # pragma: no cover - network-dependent
+        pytest.skip(f"could not download {url}: {exc}")
+    return dest
+
+
+@pytest.mark.live
+class TestReadRealSplatFiles:
+    """Smoke-read the real splat files the issue points at, to prove the layouts hold on genuine data."""
+
+    def test_read_real_nike_splat(self, tmp_path):
+        """The 8.7 MB nike.splat reads into ~270k points with 0-1 color/opacity and a w-first quaternion."""
+        cloud = PointCloud.read_file(_download(_NIKE_SPLAT_URL, tmp_path / "nike.splat"))
+
+        assert len(cloud) == 270_491
+        assert cloud.scale.shape == (len(cloud), 3)
+        assert cloud.rotation.shape == (len(cloud), 4)
+        assert 0.0 <= float(cloud.color.min()) and float(cloud.color.max()) <= 1.0
+        assert 0.0 <= float(cloud.opacity.min()) and float(cloud.opacity.max()) <= 1.0
+        assert cloud.crs is None
+
+    def test_read_real_bonsai_ply(self, tmp_path):
+        """The real bonsai 3DGS .ply reads into a positive point count with the five splat arrays present."""
+        cloud = PointCloud.read_file(_download(_BONSAI_PLY_URL, tmp_path / "bonsai.ply"))
+
+        assert len(cloud) > 0
+        assert cloud.scale.shape == (len(cloud), 3)
+        assert cloud.rotation.shape == (len(cloud), 4)
+        assert cloud.opacity.shape == (len(cloud),)
+        assert float(cloud.scale.min()) > 0.0  # exp() is always positive
+        assert cloud.crs is None
