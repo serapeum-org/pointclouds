@@ -1,6 +1,7 @@
 # pointclouds
 
-Read, filter, decimate and grid **point clouds** (LAS / LAZ, and COPC/EPT) in Python.
+Read, filter, classify, grid and write **point clouds** in Python: LAS / LAZ, COPC and EPT, Gaussian splats, PLY, PCD
+and text.
 
 A *point cloud* is a set of 3-D measured points - typically from lidar or photogrammetry - each carrying `x`, `y`,
 `z` plus per-point attributes such as intensity, return number and ASPRS classification. `pointclouds` reads the
@@ -13,7 +14,9 @@ surface (DSM / DTM / density).
 ```bash
 pip install pointclouds          # core: reads LAS/LAZ, grids to arrays, no GDAL required
 pip install pointclouds[gis]     # + pyramids-gis: to_dataset() / to_feature_collection()
-pip install pointclouds[cloud]   # + fsspec/s3fs: remote LAZ / COPC
+pip install pointclouds[cloud]   # + fsspec/s3fs: COPC and EPT from a server
+pip install pointclouds[pandas]  # + pandas: to and from a data frame
+pip install pointclouds[zstd]    # + zstandard: EPT datasets with zstandard nodes, before Python 3.14
 pip install pointclouds[all]     # everything
 ```
 
@@ -39,8 +42,19 @@ box = pc.PointCloud.read_window("s3://bucket/survey-ept", bbox=(155000, 463000, 
 ground = cloud.filter(classification=2)
 thin = ground.decimate(target=2_000_000, method="random")
 
+ground.to_file("ground.copc.laz")                                       # with the precision of the survey
+
 arr, transform, crs = ground.to_grid(cell_size=1.0, aggregate="min")   # pure NumPy
 dtm = ground.to_dataset(cell_size=1.0, aggregate="min")                # needs [gis]
+```
+
+A survey in many files, without having it in memory:
+
+```python
+from pointclouds.ops.filter import AttributeIn
+
+catalog = pc.Catalog.from_directory("tiles")
+surface = catalog.to_grid(cell_size=1.0, aggregate="min", operation=AttributeIn("classification", 2))
 ```
 
 ## Where it sits

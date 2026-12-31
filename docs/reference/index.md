@@ -156,6 +156,15 @@ What every format fills in, and the registry that finds the right one for a sour
 reader or a writer on one of these interfaces; another package advertises it in the entry-point group
 `pointclouds.formats`.
 
+| Format | Reads | Header first | Writes | CRS | From a URL |
+|---|---|---|---|---|---|
+| LAS, LAZ | in chunks | yes | in parts | yes | no |
+| COPC | in windows | yes | whole, as `.copc.laz` | yes | yes |
+| EPT | in windows | yes | no | yes | yes |
+| `.splat`, 3DGS `.ply` | whole | no | whole | no | no |
+| plain `.ply`, `.pcd` | whole | no | whole | in a comment | no |
+| `.xyz`, `.txt`, `.csv` | whole | no | whole | no | no |
+
 A caller who does not know what a source is opens it and asks the reader what it can do:
 
 ```python

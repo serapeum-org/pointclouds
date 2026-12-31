@@ -1,7 +1,7 @@
 [project]
 name = "pointclouds"
 version = "0.4.0"
-description = "Point cloud (LAS/LAZ/COPC) I/O, filtering, decimation and gridding"
+description = "Point cloud (LAS/LAZ/COPC/EPT) I/O, filtering, classification and gridding"
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [
     { name = "Mostafa Farrag", email = "moah.farag@gmail.com" }
