@@ -46,6 +46,28 @@ class TestHeightAboveGround:
 
         np.testing.assert_allclose(height, above, atol=tolerance)
 
+    @pytest.mark.parametrize("method", ["tin", "nn", "rbf"])
+    def test_two_ground_points_at_one_place(self, raised, method):
+        """Routine where strips overlap. The lower one counts, and it does not stop the surface from being smooth."""
+        cloud, above = raised
+        higher = cloud.select(np.arange(0, 400, 7))
+        higher = PointCloud(higher.x, higher.y, higher.z + 0.5, classification=higher.classification, crs=cloud.crs)
+        both = PointCloud.merge([higher, cloud])
+
+        height = both.apply(HeightAboveGround(method)).attributes["height_above_ground"]
+
+        alone = cloud.apply(HeightAboveGround(method)).attributes["height_above_ground"]
+        np.testing.assert_allclose(height[len(higher) :], alone, atol=1e-6)
+        np.testing.assert_allclose(height[: len(higher)], 0.5, atol=1e-6)
+
+    def test_a_surface_that_cannot_be_had_is_not_replaced_by_another(self):
+        """Ground points on one line fix no smooth surface; the nearest point must not pass for one."""
+        line = PointCloud(np.arange(5.0), np.zeros(5), np.arange(5.0), classification=np.full(5, 2))
+
+        with pytest.raises(ValueError, match="no 'rbf' surface.*use 'tin' or 'nn'"):
+            line.apply(HeightAboveGround("rbf"))
+        assert line.apply(HeightAboveGround("tin")).attributes["height_above_ground"].tolist() == [0.0] * 5
+
     def test_ground_is_needed(self, raised):
         """Not classified, and classified without any ground, are told apart."""
         cloud, _ = raised
@@ -63,16 +85,17 @@ class TestHeightAboveGround:
             HeightAboveGround(method)
 
 
+@pytest.fixture(scope="module")
+def ditch() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A slope with a ditch 3 wide and 1.5 deep, 10 points per square unit, a tenth of them 3.0 above it."""
+    rng = np.random.default_rng(23)
+    x, y = rng.uniform(0, 40, (2, 16_000))
+    above = np.where(rng.random(16_000) < 0.1, 3.0, 0.0)
+    return x, y, 0.1 * x - 1.5 * (np.abs(y - 20) < 1.5) + above, above
+
+
 class TestAtProjectedCoordinates:
     """Where a cloud lies must not change what is measured in it."""
-
-    @pytest.fixture(scope="class")
-    def ditch(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """A slope with a ditch 3 wide and 1.5 deep, 10 points per square unit, a tenth of them 3.0 above it."""
-        rng = np.random.default_rng(23)
-        x, y = rng.uniform(0, 40, (2, 16_000))
-        above = np.where(rng.random(16_000) < 0.1, 3.0, 0.0)
-        return x, y, 0.1 * x - 1.5 * (np.abs(y - 20) < 1.5) + above, above
 
     @pytest.mark.parametrize("corner", [(0, 0), (155_000, 463_000), (500_000, 5_600_000)], ids=["local", "RD", "UTM"])
     def test_the_heights_are_the_same_everywhere(self, ditch, corner):

@@ -663,6 +663,27 @@ but not others; give every cloud the dimension, or none
             )
         return np.column_stack(columns) if columns else np.empty((width, 0), dtype=float)
 
+    def lowest_at_each_place(self) -> np.ndarray:
+        """Find the lowest point at every x/y, for a surface that can have one height per place.
+
+        Returns:
+            The indices of those points, sorted by x and then y, so they do not depend on the order of the table.
+
+        Examples:
+            - Two returns from one place, and a point elsewhere:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.array([5.0, 0.0, 5.0]), np.zeros(3), np.array([9.0, 1.0, 2.0]))
+                >>> records.lowest_at_each_place().tolist()
+                [1, 2]
+
+                ```
+        """
+        order = np.lexsort((self._z, self._y, self._x))
+        x, y = self._x[order], self._y[order]
+        # Sorted by height last, the first point at each place is its lowest.
+        return order[np.append(True, (np.diff(x) != 0) | (np.diff(y) != 0))[: len(order)]]
+
     def index(self, dims: int = 2) -> SpatialIndex:
         """Return a spatial index over the points, built on first use and kept.
 

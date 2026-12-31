@@ -8,7 +8,7 @@ import numpy as np
 
 from pointclouds.classify.ground import GroundClassifier
 from pointclouds.geometry import Surface
-from pointclouds.ops.aggregate import Aggregator, Interpolator, Nearest
+from pointclouds.ops.aggregate import Aggregator, Interpolator, Nearest, Tin
 from pointclouds.ops.base import Annotator, Scope
 from pointclouds.records import PointRecords
 
@@ -20,7 +20,8 @@ class HeightAboveGround(Annotator, kind="height.ground"):
     """Adds `height_above_ground`, measured from the cloud's own ground points.
 
     The ground is the surface through the points of class 2, so classify the cloud first. It is read at the x/y of
-    every point, and the height above it is what is left of z. A ground point has height zero.
+    every point, and the height above it is what is left of z. A ground point has height zero, unless a lower one is
+    at the same x/y: a surface has one height per place, and the lowest counts.
 
     A triangle can be as wide as the gap it spans, so a point's height may depend on ground points any distance away.
 
@@ -63,18 +64,22 @@ class HeightAboveGround(Annotator, kind="height.ground"):
 
         Raises:
             MissingDimensionError: when the points have no classification.
-            ValueError: when none of them is ground.
+            ValueError: when none of them is ground, or `"rbf"` has no surface through those that are, such as points
+                all on one line.
         """
         if not len(records):
             return {"height_above_ground": np.empty(0)}
         ground = records.take(records.column("classification") == GroundClassifier.GROUND)
         if not len(ground):
             raise ValueError("no point is classified as ground (2), so there is nothing to measure from")
+        ground = ground.take(ground.lowest_at_each_place())
         points, targets = ground.stack(("x", "y")), records.stack(("x", "y"))
         interpolator = Aggregator.parse(self.method)
         assert isinstance(interpolator, Interpolator)  # noqa: S101 - checked when this object was built
         terrain = interpolator.sample(points, ground.z, targets, np.nan)
         beyond = np.isnan(terrain)
+        if beyond.any() and not isinstance(interpolator, Tin):
+            raise ValueError(f"there is no {self.method!r} surface through these ground points; use 'tin' or 'nn'")
         if beyond.any():
             terrain[beyond] = Nearest().sample(points, ground.z, targets[beyond], np.nan)
         return {"height_above_ground": records.z - terrain}
