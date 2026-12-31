@@ -247,6 +247,7 @@ def write(path: Path) -> int:
 
     header = las.header
     header.number_of_evlrs = 1
+    header.are_points_compressed = True  # else a plain LAZ reader takes the compressed bytes for points
 
     # The COPC info VLR goes first, ahead of the WKT VLR `add_crs` left in the list.
     info_vlr = laspy.VLR("copc", 1, "COPC info", b"\0" * COPC_INFO_SIZE)

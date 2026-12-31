@@ -813,3 +813,19 @@ class TestOneOpen:
             assert not handle.closed
         assert first.x.tolist() == again.x.tolist()
         assert len(first) > 0
+
+
+class TestWholeRead:
+    """A COPC file is a LAZ file, so what reads a LAZ file reads all of it."""
+
+    def test_the_whole_file_holds_the_points_of_a_window_without_limits(self, sample_copc):
+        """In another order: the octree is walked by level, the file by position."""
+        whole = las.LasReader(sample_copc).read()
+        window = CopcReader(sample_copc).read()
+
+        assert len(whole) == EXPECTED_COUNT
+        np.testing.assert_array_equal(np.sort(whole.to_structured()), np.sort(window.to_structured()))
+
+    def test_it_streams(self, sample_copc):
+        """And in chunks as well."""
+        assert [len(chunk) for chunk in PointCloud.iter_chunks(sample_copc, 700)] == [700, 700, 200]
