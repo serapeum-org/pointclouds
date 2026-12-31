@@ -10,6 +10,10 @@ fixture, so a corner box returns the same 121 points - the windowed contract is 
 from __future__ import annotations
 
 import json
+import shutil
+import sys
+import types
+from pathlib import Path
 
 import laspy
 import numpy as np
@@ -17,7 +21,7 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
-from pointclouds.errors import MissingDimensionError
+from pointclouds.errors import MissingDimensionError, MissingExtraError
 from pointclouds.io import _records, ept
 from pointclouds.io.base import Window
 from pointclouds.io.las import LasEncoding
@@ -257,20 +261,58 @@ class TestRejections:
         with pytest.raises(KeyError, match="unknown standard dimension"):
             ept.read_window(sample_ept, dimensions=("nosuchdim",))
 
-    def test_zstandard_is_refused_with_a_clear_message(self, tmp_path, sample_ept):
-        """A zstandard dataset is recognised but not decoded; the error says what to do."""
-        manifest = json.loads((sample_ept / "ept.json").read_text())
-        manifest["dataType"] = "zstandard"
-        (tmp_path / "ept-hierarchy").mkdir(parents=True)
-        (tmp_path / "ept-data").mkdir()
-        (tmp_path / "ept.json").write_text(json.dumps(manifest))
-        (tmp_path / "ept-hierarchy" / "0-0-0-0.json").write_text(
-            (sample_ept / "ept-hierarchy" / "0-0-0-0.json").read_text()
-        )
-        (tmp_path / "ept-data" / "0-0-0-0.bin").write_bytes(b"")
 
-        with pytest.raises(NotImplementedError, match="zstandard"):
-            ept.read_window(tmp_path, depth=0)
+class TestZstandard:
+    """`zstandard` nodes are `binary` nodes, compressed."""
+
+    @pytest.fixture
+    def dataset(self, tmp_path, sample_ept_binary) -> Path:
+        """A `zstandard` copy of the binary sample. As Entwine's, its frames do not say how large they are."""
+        if sys.version_info >= (3, 14):
+            from compression.zstd import ZstdCompressor
+        else:
+            ZstdCompressor = pytest.importorskip("zstandard").ZstdCompressor
+        root = tmp_path / "zst"
+        shutil.copytree(sample_ept_binary, root)
+        for node in (root / "ept-data").glob("*.bin"):
+            compressor = ZstdCompressor()
+            compressor = compressor if sys.version_info >= (3, 14) else compressor.compressobj()
+            node.with_suffix(".zst").write_bytes(compressor.compress(node.read_bytes()) + compressor.flush())
+            node.unlink()
+        manifest = json.loads((root / "ept.json").read_text())
+        (root / "ept.json").write_text(json.dumps({**manifest, "dataType": "zstandard"}))
+        return root
+
+    def test_it_holds_the_points_of_the_binary_one(self, dataset, sample_ept_binary):
+        """All of them, and the same ones in a window."""
+        compressed, plain = ept.EptReader(dataset), ept.EptReader(sample_ept_binary)
+
+        for window in (Window(), Window(CORNER_BBOX), Window(level=0, dimensions=("intensity",))):
+            np.testing.assert_array_equal(
+                compressed.window(window).to_structured(), plain.window(window).to_structured()
+            )
+
+    def test_python_decompresses_it_itself_when_it_can(self, dataset, monkeypatch):
+        """From 3.14 on the library is not asked; here a stand-in for the module of that version is."""
+        if sys.version_info >= (3, 14):
+            monkeypatch.setitem(sys.modules, "zstandard", None)
+        else:
+            library = pytest.importorskip("zstandard")
+            module = types.ModuleType("compression.zstd")
+            module.decompress = lambda data: library.ZstdDecompressor().decompressobj().decompress(data)
+            monkeypatch.setitem(sys.modules, "compression", types.ModuleType("compression"))
+            monkeypatch.setitem(sys.modules, "compression.zstd", module)
+
+        assert len(ept.EptReader(dataset).read()) == EXPECTED_COUNT
+
+    def test_without_either_the_extra_is_named(self, sample_ept_binary, monkeypatch):
+        """And the version of Python that needs none."""
+        monkeypatch.setitem(sys.modules, "compression.zstd", None)
+        monkeypatch.setitem(sys.modules, "zstandard", None)
+        codec = ept.NodeCodec.of("zstandard", [])
+
+        with pytest.raises(MissingExtraError, match=r"Python 3.14 .* pointclouds\[zstd\]"):
+            codec.decode(b"", Window(), None)
 
 
 class TestRemoteNeedsCloud:

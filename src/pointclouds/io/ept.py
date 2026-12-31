@@ -36,6 +36,7 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds._registry import Registry
+from pointclouds.errors import MissingExtraError
 from pointclouds.geometry import BBox
 from pointclouds.io.base import Format, Window, WindowedReader
 from pointclouds.io.las import LasEncoding
@@ -384,17 +385,36 @@ class BinaryCodec(NodeCodec, data_type="binary"):
 
 
 class ZstandardCodec(BinaryCodec, data_type="zstandard"):
-    """`binary` records compressed with Zstandard."""
+    """`binary` records compressed with Zstandard.
+
+    Python decompresses them itself from 3.14 on. Before that it takes the `[zstd]` extra.
+    """
+
+    extension: ClassVar[str] = "zst"
 
     def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
-        """Refuse the node: it is recognised but cannot be decompressed yet.
+        """Decompress the node, and unpack its records.
 
         Raises:
-            NotImplementedError: always.
+            MissingExtraError: when there is nothing to decompress it with.
         """
-        raise NotImplementedError(
-            "EPT 'zstandard' node encoding is not supported yet; re-export the dataset as 'laszip' or 'binary'"
-        )
+        return super().decode(self._decompress(data), window, crs)
+
+    @staticmethod
+    def _decompress(data: bytes) -> bytes:
+        """Decompress a node, whose size need not be written in it."""
+        try:
+            from compression.zstd import decompress
+        except ModuleNotFoundError:
+            try:
+                from zstandard import ZstdDecompressor
+            except ModuleNotFoundError as exc:
+                raise MissingExtraError(
+                    "reading an EPT dataset with 'zstandard' nodes needs Python 3.14 or the optional zstandard "
+                    "library. Install it with: pip install pointclouds[zstd]"
+                ) from exc
+            return ZstdDecompressor().decompressobj().decompress(data)
+        return decompress(data)
 
 
 @dataclass(frozen=True)
@@ -695,7 +715,7 @@ def read_window(
         ValueError: when `bbox` is malformed, non-finite or inverted; when `resolution` is not positive and
             finite; when `depth` is negative; or when `resolution` and `depth` are both given.
         KeyError: when a requested dimension is not one this package reads.
-        NotImplementedError: when the dataset's `dataType` is `"zstandard"`.
+        MissingExtraError: when the dataset's `dataType` is `"zstandard"` and there is nothing to decompress it with.
 
     Examples:
         >>> arrays = read_window(  # doctest: +SKIP
