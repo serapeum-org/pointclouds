@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import re
 import warnings
 from collections.abc import Iterable
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 import numpy as np
 
 from pointclouds.errors import UnsupportedFormatError
-from pointclouds.io.base import Encoding, Format, Unfinished, WholeReader, Writer
+from pointclouds.io.base import Encoding, Format, Unfinished, WholeReader, Writer, single_words
 from pointclouds.records import PointRecords
 
 __all__ = ["FORMAT", "TextReader", "TextWriter"]
@@ -20,9 +21,10 @@ __all__ = ["FORMAT", "TextReader", "TextWriter"]
 class TextReader(WholeReader):
     """Reads a table of numbers whose first three columns, or those named so, are x, y and z.
 
-    The columns are separated by semicolons, commas, tabs or spaces, whichever the first line has. A heading names them;
-    it may be a comment, which starts with `#` or `//`. Without one the first three are the coordinates and the others
-    are called `column_4`, `column_5` and so on, since there is no telling what they are.
+    The columns are separated by semicolons, commas, tabs or spaces, whichever the first line of numbers has. A heading
+    names them, and has to name `x`, `y` and `z`; it may be a comment, which starts with `#` or `//`. Without one the
+    first three are the coordinates and the others are called `column_4`, `column_5` and so on, since there is no
+    telling what they are.
 
     Text says nothing about types or a CRS. A dimension this package knows gets the type it always has and any other
     64-bit fractions; :meth:`~pointclouds.points.PointCloud.with_crs` says which CRS the points are in.
@@ -42,10 +44,8 @@ class TextReader(WholeReader):
         """
         path = Path(self.source)
         with open(path, encoding="utf-8-sig", errors="replace") as handle:
-            heading, first, skipped, separator = self._start(handle)
-        names = heading if heading and len(heading) == (first or len(heading)) else None
-        if names is None:
-            names = ["x", "y", "z", *(f"column_{number}" for number in range(4, first + 1))][: first or 3]
+            heading, columns, skipped, separator = self._start(handle)
+        names = heading or ["x", "y", "z", *(f"column_{number}" for number in range(4, columns + 1))][: columns or 3]
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*input contained no data")
             try:
@@ -54,32 +54,52 @@ class TextReader(WholeReader):
                 )
             except ValueError as exc:
                 raise UnsupportedFormatError(f"{path.name!r} is not a table of numbers: {exc}") from exc
-        table = table.reshape(-1, len(names))
-        return PointRecords.from_columns(zip(names, table.T, strict=True))
+        try:
+            return PointRecords.from_columns(zip(names, table.reshape(-1, len(names)).T, strict=True))
+        except ValueError as exc:
+            raise UnsupportedFormatError(f"{path.name!r} has a heading that does not name its points: {exc}") from exc
 
     def _start(self, lines: Iterable[str]) -> tuple[list[str], int, int, str | None]:
         """Read up to the first line of numbers.
 
+        That line says what separates the columns and how many there are. The last line before it that has as many words
+        is the heading. A comment can be about anything, so it is one only when it names x, y and z.
+
+        Args:
+            lines: the lines of the file.
+
         Returns:
-            The words of the last line before it, the number of columns it has (`0` when there is none), how many lines
-            to skip to get past a heading that is no comment, and the separator (`None` for spaces).
+            The words of the heading (none when there is none), the number of columns (`0` when there are no numbers),
+            how many lines to skip to get past a heading that is no comment, and the separator (`None` for spaces).
         """
-        heading: list[str] = []
-        skipped = 0
-        separator = None
+        before: list[tuple[str, bool]] = []
+        skipped, first = 0, ""
         for number, line in enumerate(lines, start=1):
-            text = line.strip()
-            comment = text.startswith(self._COMMENTS)
-            text = text.lstrip("#/").strip()
+            comment = line.strip().startswith(self._COMMENTS)
+            text = line.strip().lstrip("#/").strip()
             if not text:
                 continue
-            separator = next((mark for mark in ";,\t" if mark in line), None)
-            words = next(csv.reader([text], delimiter=separator)) if separator else text.split()
-            if not comment and self._is_number(words[0]):
-                return heading, len(words), skipped, separator
-            heading = [word.strip() for word in words]
+            if not comment and self._is_number(re.split(r"[;,\s]", text)[0]):
+                first = text
+                break
+            before.append((text, comment))
             skipped = skipped if comment else number
-        return heading, 0, skipped, separator
+        sample = first or (before[-1][0] if before else "")
+        separator = next((mark for mark in ";,\t" if mark in sample), None)
+        columns = len(self._words(first, separator))
+        heading: list[str] = []
+        for text, comment in before:
+            words = self._words(text, separator)
+            if len(words) == (columns or len(words)) and (not comment or {"x", "y", "z"} <= {*map(str.lower, words)}):
+                heading = words
+        return heading, columns, skipped, separator
+
+    @staticmethod
+    def _words(text: str, separator: str | None) -> list[str]:
+        """Return the words of a line, of which one in quotes can hold the separator."""
+        if separator is None or not text:
+            return text.split()
+        return [word.strip() for word in next(csv.reader([text], delimiter=separator))]
 
     @staticmethod
     def _is_number(word: str) -> bool:
@@ -95,7 +115,8 @@ class TextWriter(Writer):
     """Writes points as text: `.csv` with commas and a heading, anything else with spaces.
 
     A number has as many digits as it takes to read the same one again. A file with nothing but coordinates has no
-    heading, unless it is `.csv`; otherwise the heading is a comment. A CRS has no place in it.
+    heading, unless it is `.csv`; otherwise the heading is a comment, in which a space in a name becomes an underscore.
+    A CRS has no place in the file.
 
     Examples:
         - A file for a spreadsheet, and one for a program that wants bare coordinates:
@@ -126,6 +147,7 @@ class TextWriter(Writer):
             The path written.
 
         Raises:
+            ValueError: when two columns would get the same name.
             TypeError: when an option is given.
         """
         self._refuse(options)
@@ -135,7 +157,7 @@ class TextWriter(Writer):
             if separator == ",":
                 csv.writer(handle, lineterminator="\n").writerow(labels)
             elif len(labels) > 3:
-                handle.write(f"# {' '.join(labels)}\n")
+                handle.write(f"# {' '.join(single_words(labels))}\n")
             for block in records.chunks(self._BLOCK):
                 columns = [self._to_text(values) for values in block.to_columns().values()]
                 handle.writelines(f"{separator.join(row)}\n" for row in zip(*columns, strict=True))

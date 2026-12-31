@@ -83,6 +83,39 @@ class TestEveryFormat:
         assert PointCloud.read_file(path).count == 300
 
 
+class TestNames:
+    """What an attribute is called has to survive a header whose words are separated by spaces."""
+
+    @pytest.mark.parametrize("suffix", SUFFIXES)
+    def test_a_name_with_a_space(self, tmp_path, suffix):
+        """LAS allows it. Where the format does not, it gets an underscore, as it would in Python."""
+        cloud = PointCloud(np.zeros(2), np.zeros(2), np.zeros(2), **{"pulse width": [4.5, 5.5], "speed": [1.5, 2.5]})
+
+        back = PointCloud.read_file(cloud.to_file(tmp_path / f"a{suffix}"))
+
+        assert set(back.attributes) == {"pulse width" if suffix == ".csv" else "pulse_width", "speed"}
+        assert back.attributes["speed"].tolist() == [1.5, 2.5]
+
+    @pytest.mark.parametrize("suffix", [".ply", ".pcd", ".txt"])
+    def test_two_that_would_become_one_are_refused(self, tmp_path, suffix):
+        """One of them would be lost, or the file could not be read."""
+        cloud = PointCloud(np.zeros(1), np.zeros(1), np.zeros(1), **{"pulse width": [4.5], "pulse_width": [5.5]})
+
+        with pytest.raises(ValueError, match="'pulse width' and 'pulse_width'"):
+            cloud.to_file(tmp_path / f"a{suffix}")
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize("suffix", SUFFIXES)
+    def test_a_name_that_looks_like_something_else(self, tmp_path, suffix):
+        """One that starts with an underscore, as the padding of PCD does, and values of values with a comma."""
+        cloud = PointCloud(np.zeros(1), np.zeros(1), np.zeros(1), _mark=[4.5], tensor=np.arange(4.0).reshape(1, 2, 2))
+
+        back = PointCloud.read_file(cloud.to_file(tmp_path / f"a{suffix}"))
+
+        assert back.attributes["_mark"].tolist() == [4.5]
+        assert back.attributes["tensor"].ravel().tolist() == [0.0, 1.0, 2.0, 3.0]
+
+
 class TestAnIntensityOfFractions:
     """PCL and CloudCompare store it so. LAS has whole numbers, which is no reason to cut the fractions off."""
 
@@ -343,8 +376,23 @@ class TestTextFromElsewhere:
             ("Z;X;Y\n3;1;2\n6;4;5\n", ("X", "Y", "Z")),
             ("\ufeffx, y, z, my label\n1, 2, 3, 4\n4, 5, 6, 7\n", ("X", "Y", "Z", "my label")),
             ("  1.0   2.0  3e0\n  4 5 6 # the last\n", ("X", "Y", "Z")),
+            ("# exported from CloudCompare\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
+            ("# x y z intensity\n# units m m m\n1 2 3 9\n4 5 6 9\n", ("X", "Y", "Z", "intensity")),
+            ("# date, time\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
         ],
-        ids=["bare", "unnamed", "cloudcompare", "comment", "two comments", "semicolons", "spreadsheet", "aligned"],
+        ids=[
+            "bare",
+            "unnamed",
+            "cloudcompare",
+            "comment",
+            "two comments",
+            "semicolons",
+            "spreadsheet",
+            "aligned",
+            "a comment of three words",
+            "a comment after the heading",
+            "a comment with a comma",
+        ],  # fmt: skip
     )
     def test_the_first_lines_tell_how_to_read_it(self, tmp_path, text, names):
         """The separator, and whether there is a heading."""
@@ -363,6 +411,14 @@ class TestTextFromElsewhere:
         path.write_text(text)
 
         with pytest.raises(UnsupportedFormatError, match="'notes.txt' is not a table of numbers"):
+            PointCloud.read_file(path)
+
+    def test_a_heading_that_names_no_coordinates_is_refused(self, tmp_path):
+        """What it calls them can only be guessed at. The message has the file and the names."""
+        path = tmp_path / "rd.csv"
+        path.write_text("easting,northing,height\n1,2,3\n")
+
+        with pytest.raises(UnsupportedFormatError, match="'rd.csv' has a heading that does not name .*easting"):
             PointCloud.read_file(path)
 
     def test_an_empty_file_has_no_points(self, tmp_path):
