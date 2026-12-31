@@ -486,7 +486,9 @@ def _validate_window(
         raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
     _validate_level(level)
     if bbox is not None:
-        BBox.of(bbox)  # validates shape, finiteness and orientation; needs no file, so it runs before any open
+        BBox.of(
+            bbox, finite=True
+        )  # validates shape, finiteness and orientation; needs no file, so it runs before any open
     return STANDARD.resolve(dimensions)
 
 

@@ -34,9 +34,9 @@ __all__ = ["BBox", "GridGeometry", "Mesh", "Surface"]
 class BBox:
     """A validated, axis-aligned 2-D extent in the cloud's CRS.
 
-    The four corners are checked once, on construction, so a `BBox` that exists is always usable: its corners are
-    finite and neither axis is inverted. A zero-width or zero-height box is allowed - it is what a point query
-    uses.
+    The four corners are checked once, on construction, so a `BBox` that exists is always usable: no corner is
+    `NaN` and neither axis is inverted. A zero-width or zero-height box is allowed - it is what a point query
+    uses - and so is an infinite edge, which leaves that side open.
 
     It iterates as `(xmin, ymin, xmax, ymax)`, so it unpacks and converts to a tuple like the 4-tuple it replaces.
 
@@ -64,12 +64,12 @@ class BBox:
             ValueError: bbox is inverted: (xmin, ymin, xmax, ymax) = (10.0, 0.0, 0.0, 5.0)
 
             ```
-        - So is a non-finite corner, which would otherwise slip past an inversion test:
+        - So is a `NaN` corner, which would otherwise slip past an inversion test:
             ```python
             >>> BBox(float("nan"), 0, 1, 1)
             Traceback (most recent call last):
                 ...
-            ValueError: bbox corners must be finite; got (xmin, ymin, xmax, ymax) = (nan, 0.0, 1.0, 1.0)
+            ValueError: bbox corners must not be NaN; got (xmin, ymin, xmax, ymax) = (nan, 0.0, 1.0, 1.0)
 
             ```
     """
@@ -80,15 +80,15 @@ class BBox:
     ymax: float
 
     def __post_init__(self) -> None:
-        """Convert the corners to floats and reject a box that is not finite or is inverted.
+        """Convert the corners to floats and reject a box that is not a number or is inverted.
 
         Raises:
-            ValueError: when a corner is `NaN` or infinite, or when `xmin > xmax` or `ymin > ymax`.
+            ValueError: when a corner is `NaN`, or when `xmin > xmax` or `ymin > ymax`.
         """
         corners = tuple(float(value) for value in (self.xmin, self.ymin, self.xmax, self.ymax))
-        # nan slips the inversion test below (nan > nan is False), so reject non-finite corners explicitly first.
-        if not all(math.isfinite(value) for value in corners):
-            raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {corners!r}")
+        # nan slips the inversion test below (nan > nan is False), so it is rejected explicitly first.
+        if any(math.isnan(value) for value in corners):
+            raise ValueError(f"bbox corners must not be NaN; got (xmin, ymin, xmax, ymax) = {corners!r}")
         xmin, ymin, xmax, ymax = corners
         if xmin > xmax or ymin > ymax:
             raise ValueError(f"bbox is inverted: (xmin, ymin, xmax, ymax) = {corners!r}")
@@ -97,19 +97,22 @@ class BBox:
             object.__setattr__(self, name, value)
 
     @classmethod
-    def of(cls, value: BBox | Sequence[float]) -> BBox:
+    def of(cls, value: BBox | Sequence[float], *, finite: bool = False) -> BBox:
         """Coerce a box given as a `BBox` or as four numbers.
 
         This is what a public function calls on its `bbox` argument, so callers may keep passing a tuple.
 
         Args:
             value: a `BBox`, or a sequence `(xmin, ymin, xmax, ymax)`.
+            finite: when `True`, refuse an infinite edge too. A reader asks for this, because it has to turn the
+                box into coordinates of the file.
 
         Returns:
             The `BBox`. One passed in is returned as is.
 
         Raises:
-            ValueError: when `value` does not hold exactly four numbers, holds a non-finite one, or is inverted.
+            ValueError: when `value` does not hold exactly four numbers, holds a `NaN` (or, with `finite`,
+                an infinity), or is inverted.
 
         Examples:
             - A tuple and a `BBox` are both accepted:
@@ -130,11 +133,12 @@ class BBox:
 
                 ```
         """
-        if isinstance(value, BBox):
-            return value
-        if len(value) != 4:
+        if not isinstance(value, BBox) and len(value) != 4:
             raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax); got {len(value)} value(s): {value!r}")
-        return cls(*value)
+        corners = tuple(float(corner) for corner in value)
+        if finite and not all(math.isfinite(corner) for corner in corners):
+            raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {corners!r}")
+        return value if isinstance(value, BBox) else cls(*corners)
 
     def __iter__(self) -> Iterator[float]:
         """Iterate over `(xmin, ymin, xmax, ymax)`, so the box unpacks like a 4-tuple."""

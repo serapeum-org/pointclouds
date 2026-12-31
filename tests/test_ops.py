@@ -58,9 +58,16 @@ class TestFilter:
             attributed_cloud.filter(bbox=(2.0, 0.0, 1.0, 1.0))
 
     @pytest.mark.parametrize("operation", ["filter", "clip"])
-    def test_a_non_finite_bbox_is_refused(self, attributed_cloud, operation):
-        """A NaN corner is rejected as the readers reject it, not answered with a silently empty cloud."""
-        with pytest.raises(ValueError, match="corners must be finite"):
+    def test_an_infinite_edge_leaves_that_side_open(self, attributed_cloud, operation):
+        """`inf` is the way to say "everything east of 1"; it must keep working."""
+        kept = getattr(attributed_cloud, operation)(bbox=(1.0, -np.inf, np.inf, np.inf))
+
+        assert kept.x.tolist() == [1.0, 2.0, 3.0]
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_a_nan_bbox_is_refused(self, attributed_cloud, operation):
+        """A NaN corner is rejected, not answered with a silently empty cloud."""
+        with pytest.raises(ValueError, match="must not be NaN"):
             getattr(attributed_cloud, operation)(bbox=(float("nan"), 0.0, 1.0, 1.0))
 
     @pytest.mark.parametrize("operation", ["filter", "clip"])

@@ -35,15 +35,21 @@ class TestBBoxConstruction:
 
         assert (box.width, box.height) == (0.0, 0.0)
 
-    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
     @pytest.mark.parametrize("position", range(4))
-    def test_a_non_finite_corner_is_refused(self, bad, position):
-        """NaN and infinity are rejected in any position; NaN would otherwise pass an inversion test."""
+    def test_a_nan_corner_is_refused(self, position):
+        """NaN is rejected in any position; it would otherwise pass an inversion test and match no point."""
         corners = [0.0, 0.0, 1.0, 1.0]
-        corners[position] = bad
+        corners[position] = float("nan")
 
-        with pytest.raises(ValueError, match="corners must be finite"):
+        with pytest.raises(ValueError, match="must not be NaN"):
             BBox(*corners)
+
+    def test_an_infinite_edge_leaves_that_side_open(self):
+        """Infinity is a real bound: a box can be open on one side, or on all four."""
+        x, y = np.array([-1e9, 0.0, 1e9]), np.zeros(3)
+
+        assert BBox(0, -np.inf, np.inf, np.inf).contains(x, y).tolist() == [False, True, True]
+        assert BBox(-np.inf, -np.inf, np.inf, np.inf).contains(x, y).all()
 
     @pytest.mark.parametrize("corners", [(2, 0, 1, 1), (0, 2, 1, 1), (2, 2, 1, 1)])
     def test_an_inverted_box_is_refused(self, corners):
@@ -77,6 +83,15 @@ class TestBBoxOf:
         """Anything but four numbers is named in the error."""
         with pytest.raises(ValueError, match=rf"got {len(value)} value\(s\)"):
             BBox.of(value)
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+    def test_a_finite_box_can_be_required(self, bad):
+        """A reader turns the box into file coordinates, so it asks for finite corners - of a `BBox` too."""
+        with pytest.raises(ValueError, match="corners must be finite"):
+            BBox.of((bad, 0, 1, 1) if bad < 0 or bad != bad else (0, 0, bad, 1), finite=True)
+        with pytest.raises(ValueError, match="corners must be finite"):
+            BBox.of(BBox(0, 0, np.inf, 1), finite=True)
+        assert BBox.of((0, 0, 1, 1), finite=True) == BBox(0, 0, 1, 1)
 
     def test_a_malformed_sequence_goes_through_the_same_checks(self):
         """`of` validates exactly as the constructor does."""

@@ -640,7 +640,9 @@ def _validate_window(
     if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
     if bbox is not None:
-        BBox.of(bbox)  # validates shape, finiteness and orientation; needs no dataset, so it runs before any read
+        BBox.of(
+            bbox, finite=True
+        )  # validates shape, finiteness and orientation; needs no dataset, so it runs before any read
     return STANDARD.resolve(dimensions)
 
 

@@ -40,7 +40,7 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
         `(N,)` boolean mask, `True` where the point falls within `bbox`.
 
     Raises:
-        ValueError: when `bbox` is not four finite numbers with `xmin <= xmax` and `ymin <= ymax`.
+        ValueError: when `bbox` is not four numbers, none of them `NaN`, with `xmin <= xmax` and `ymin <= ymax`.
 
     Examples:
         >>> import numpy as np
