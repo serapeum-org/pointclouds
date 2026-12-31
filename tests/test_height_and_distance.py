@@ -75,8 +75,9 @@ class TestHeightAboveGround:
 
         with pytest.raises(MissingDimensionError, match="classification"):
             bare.apply(HeightAboveGround())
+        trees, height = cloud.filter(classification=5), HeightAboveGround()
         with pytest.raises(ValueError, match="no point is classified as ground"):
-            cloud.filter(classification=5).apply(HeightAboveGround())
+            trees.apply(height)
 
     @pytest.mark.parametrize("method", ["mean", "p50"])
     def test_only_an_interpolator_makes_a_surface(self, method):
@@ -164,7 +165,8 @@ class TestCloudDistance:
         cloud, _ = raised
         other = cloud.to_crs("EPSG:32631")
 
+        nothing = cloud.filter(classification=99).records
         with pytest.raises(ValueError, match="no points to measure from"):
-            CloudDistance(cloud.filter(classification=99).records)
+            CloudDistance(nothing)
         with pytest.raises(ValueError, match="the reference is in"):
             cloud.apply(CloudDistance(other.records))

@@ -88,8 +88,10 @@ def test_a_stage_that_needs_the_whole_cloud_refuses_to_stream(cloud):
     """It would give another answer; the message names the stage, before any chunk is read."""
     pipeline = Pipeline((InBBox((0, 0, 50, 50)), VoxelSample(5.0)))
 
+    chunks = cloud.records.chunks(50)
+
     with pytest.raises(ValueError, match=r"cannot run chunk by chunk: \['sample.voxel'\]"):
-        pipeline.stream(cloud.records.chunks(50))
+        pipeline.stream(chunks)
 
 
 class TestScope:

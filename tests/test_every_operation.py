@@ -143,8 +143,9 @@ def test_it_is_a_value(operation):
 def test_one_that_holds_data_says_that_it_cannot_be_saved(operation):
     """Also as a stage of a pipeline, where it is named. It is still an object like any other: it can be a key."""
     assert len({operation, operation}) == 1
+    pipeline = Pipeline((operation,))
     with pytest.raises(TypeError, match=f"{operation.label} has no kind of its own"):
-        Pipeline((operation,)).to_json()
+        pipeline.to_json()
 
 
 @pytest.mark.parametrize("operation", EXAMPLES + HOLDING_DATA, ids=name)
@@ -234,8 +235,10 @@ def test_a_masked_point_with_a_height_does_not_spoil_the_trees(table):
     tall = PointRecords(table.x, table.y, table.z, {"height_above_ground": np.full(len(table), 9.0)})
     masked = tall.with_coordinates(np.append(np.nan, table.x[1:]), table.y, table.z)
 
+    segmenter = TreeSegmenter(cell_size=5.0)
+
     with pytest.raises(ValueError, match=r"1 of 600 points.*isfinite"):
-        TreeSegmenter(cell_size=5.0).apply(masked)
+        segmenter.apply(masked)
 
 
 @pytest.mark.parametrize("bounds", [None, (0, 0, 100, 100)], ids=["own extent", "bounds"])

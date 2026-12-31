@@ -148,7 +148,8 @@ class TestClusters:
         assert len(np.unique(joined[:120])) == 1
         assert len(np.unique(apart[:60])) == len(np.unique(apart[60:120])) == 1
         assert apart[0] != apart[60]
-        assert (apart[125] == -1) and (joined[125] == joined[0])
+        assert apart[125] == -1
+        assert joined[125] == joined[0]
 
     @pytest.mark.parametrize("nearer", ["left", "right"])
     def test_a_point_beside_two_clusters_joins_the_nearer_whatever_the_order(self, nearer):
@@ -253,8 +254,9 @@ class TestTreeSegmenter:
         meadow = PointCloud(np.arange(3.0), np.zeros(3), np.zeros(3), height_above_ground=np.full(3, 0.4))
 
         assert meadow.apply(TreeSegmenter()).attributes["tree_id"].tolist() == [0, 0, 0]
+        bare, segmenter = PointCloud(np.arange(3.0), np.zeros(3), np.zeros(3)), TreeSegmenter()
         with pytest.raises(UnknownDimensionError, match="height_above_ground"):
-            PointCloud(np.arange(3.0), np.zeros(3), np.zeros(3)).apply(TreeSegmenter())
+            bare.apply(segmenter)
 
 
 @pytest.mark.parametrize(

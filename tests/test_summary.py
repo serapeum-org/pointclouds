@@ -38,7 +38,8 @@ class TestDescribe:
         columns = {n: cloud.records.column(n) for n in cloud.records.names}
         rotation = columns.pop("rotation")
         columns |= {f"rotation[{i}]": rotation[:, i] for i in range(4)}
-        assert set(summary) == set(columns) and len(summary) == 11
+        assert set(summary) == set(columns)
+        assert len(summary) == 11
         for name, values in columns.items():
             got, values = summary[name], values.astype(float)
             expected = (values.min(), values.max(), values.mean(), values.std())

@@ -263,8 +263,10 @@ class TestSpec:
 
     def test_a_parameter_that_cannot_be_written_is_named(self):
         """An operation holding data, such as an array, runs but has no spec."""
+        holding_an_array = First(np.zeros(2))
+
         with pytest.raises(TypeError, match=r"test.first.*'count'.*ndarray"):
-            First(np.zeros(2)).to_spec()
+            holding_an_array.to_spec()
 
     def test_an_operation_without_a_kind_of_its_own_has_no_spec(self):
         """A subclass that names no kind would otherwise be written down as its parent."""
@@ -273,8 +275,10 @@ class TestSpec:
         class Higher(Above):
             pass
 
+        higher = Higher(1.0)
+
         with pytest.raises(TypeError, match="Higher has no kind of its own"):
-            Higher(1.0).to_spec()
+            higher.to_spec()
 
 
 class TestRegistry:

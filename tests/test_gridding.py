@@ -89,8 +89,10 @@ class TestReducers:
 
     def test_idw_needs_distances(self, grouped):
         """Groups without a centre, such as the points of a tree, have none."""
+        idw, nowhere = Idw(), grouped._replace(distance=None)
+
         with pytest.raises(ValueError, match="idw weighs by distance"):
-            Idw().reduce(grouped._replace(distance=None), 9)
+            idw.reduce(nowhere, 9)
 
     @pytest.mark.parametrize("reducer", [Count(), Mean(), Min(), Max(), Idw()], ids=lambda r: type(r).__name__)
     @pytest.mark.parametrize("cut", [0, 1, 77, 200])
@@ -210,8 +212,10 @@ class TestGridder:
         splats = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"rotation": np.zeros((2, 4))})
         geometry = GridGeometry.from_extent((-1, -1, 1, 1), 1.0)
 
+        gridder = Gridder(dimension="rotation")
+
         with pytest.raises(ValueError, match="cannot grid 'rotation'"):
-            Gridder(dimension="rotation").grid(splats, geometry)
+            gridder.grid(splats, geometry)
 
     def test_an_aggregate_of_your_own(self, table):
         """One class is all it takes, by object or by name."""
@@ -269,8 +273,11 @@ class TestGridChunks:
         """Before a chunk is read."""
         geometry = GridGeometry.from_extent(table.bounds, 3.0)
 
+        gridder, never_read = Gridder(aggregator), iter([None])
+
         with pytest.raises(ValueError, match="needs all the points at once"):
-            Gridder(aggregator).grid_chunks(iter([None]), geometry)
+            gridder.grid_chunks(never_read, geometry)
+        assert list(never_read) == [None]
 
     def test_chunks_in_two_systems_are_refused(self, table):
         """Their coordinates do not belong on one grid."""
