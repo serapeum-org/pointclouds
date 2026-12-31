@@ -65,8 +65,8 @@ class PointCloud:
         y: `(N,)` float64 y-coordinates.
         z: `(N,)` float64 z-coordinates.
         intensity: `(N,)` uint16 return intensity, or empty when the file/caller carried none. This and every other
-            standard dimension keeps the type of a file, array or frame whose values its own would not hold, such as
-            an intensity between 0 and 1.
+            standard dimension keeps the type of a file, structured array or data frame whose values its own would not
+            hold, such as an intensity between 0 and 1. Arrays given here are cast.
         classification: `(N,)` uint8 ASPRS class codes, or empty.
         return_number: `(N,)` uint8 return-number-within-pulse, or empty.
         crs: a :class:`pyproj.CRS`, or `None` when no SRS is known.
@@ -399,7 +399,7 @@ class PointCloud:
                 ```
         """
         if self._records is None:
-            assert self._reader is not None  # noqa: S101 - a cloud has its records, or what reads them
+            assert self._reader is not None  # noqa: S101 - a cloud has its records or what reads them
             self._records = self._reader.read()
         return self
 
