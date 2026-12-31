@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.geometry import Surface
 
 
 @pytest.fixture
@@ -505,6 +506,41 @@ class TestToGrid:
         array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="count", bounds=(0.0, 0.0, 2.0, 2.0))
 
         assert array.sum() == 1.0
+
+
+class TestToGridReturnsASurface:
+    """`to_grid` returns a `Surface`, which is still the three-value tuple callers unpack."""
+
+    def test_the_result_is_a_surface_and_a_tuple(self, grid_cloud):
+        """The named type and the old shape, at once."""
+        result = grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0))
+
+        assert isinstance(result, Surface)
+        assert isinstance(result, tuple)
+        assert len(result) == 3
+
+    def test_the_fields_are_the_three_unpacked_values(self, grid_cloud):
+        """`array`, `transform` and `crs` are exactly what unpacking gives."""
+        result = grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0))
+        array, transform, crs = result
+
+        assert result.array is array
+        assert result.transform == transform == (0.0, 1.0, 0.0, 2.0, 0.0, -1.0)
+        assert result.crs is crs
+
+    def test_the_surface_can_be_sampled_at_the_points_it_was_built_from(self, grid_cloud):
+        """Each point reads back the value of its own cell under a `max` grid of one point per cell."""
+        cloud = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        surface = cloud.to_grid(cell_size=1.0, aggregate="max", bounds=(0.0, 0.0, 2.0, 1.0))
+
+        assert surface.sample(cloud.x, cloud.y).tolist() == [10.0, 20.0]
+
+    def test_the_module_function_returns_a_surface_too(self, grid_cloud):
+        """`ops.grid.to_grid` and the method return the same type."""
+        from pointclouds.ops.grid import to_grid
+
+        assert isinstance(to_grid(grid_cloud, cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0)), Surface)
 
 
 class TestToGridInterpolation:

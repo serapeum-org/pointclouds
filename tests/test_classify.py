@@ -10,10 +10,12 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pyproj import CRS
 
 from pointclouds import PointCloud, detect_trees
 from pointclouds.classify.ground import classify_ground
 from pointclouds.classify.trees import TreeTops
+from pointclouds.geometry import Surface
 
 
 def _flat_ground_with_one_tall_point() -> PointCloud:
@@ -172,6 +174,30 @@ class TestDetectTrees:
 
         # A 5 m half-width window spans the whole row, so only the global max (10 at col 1) survives.
         assert wide.col.tolist() == [1]
+
+    def test_a_surface_is_accepted_in_place_of_the_array_and_transform(self):
+        """A gridded `Surface` carries its own transform and CRS, so neither needs repeating."""
+        chm = np.array([[0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 0.0]])
+        transform = (100.0, 2.0, 0.0, 206.0, 0.0, -2.0)
+
+        from_surface = detect_trees(Surface(chm, transform, CRS.from_epsg(28992)), min_height=2.0)
+        from_parts = detect_trees(chm, transform, crs="EPSG:28992", min_height=2.0)
+
+        assert from_surface.row.tolist() == from_parts.row.tolist() == [1]
+        assert from_surface.x.tolist() == from_parts.x.tolist() == [103.0]
+        assert from_surface.y.tolist() == from_parts.y.tolist() == [203.0]
+        assert from_surface.crs == from_parts.crs
+
+    def test_an_explicit_crs_overrides_the_surfaces_own(self):
+        """A `crs` argument still wins when a surface is passed."""
+        surface = Surface(np.full((2, 2), 5.0), (0.0, 1.0, 0.0, 2.0, 0.0, -1.0), CRS.from_epsg(28992))
+
+        assert detect_trees(surface, crs=4326).crs.to_epsg() == 4326
+
+    def test_an_array_without_a_transform_is_refused(self):
+        """A bare array says nothing about where its cells are."""
+        with pytest.raises(ValueError, match="transform is required"):
+            detect_trees(np.zeros((2, 2)))
 
     def test_a_non_2d_chm_is_refused(self):
         """The CHM must be a raster; a 1-D array is not one."""

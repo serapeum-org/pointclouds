@@ -19,9 +19,10 @@ import numpy as np
 from pointclouds.errors import MissingDimensionError, MissingExtraError
 
 if TYPE_CHECKING:
+    from pointclouds.geometry import Surface
     from pointclouds.points import PointCloud
 
-__all__ = ["require_pyramids", "to_dataset", "to_feature_collection"]
+__all__ = ["require_pyramids", "surface_to_dataset", "to_dataset", "to_feature_collection"]
 
 _GIS_HINT = "This needs the optional GIS stack (pyramids-gis). Install it with: pip install pointclouds[gis]"
 
@@ -114,8 +115,8 @@ def to_dataset(
     """
     from pointclouds.ops.grid import to_grid
 
-    dataset_cls, geo_reference_cls = require_pyramids()
-    array, transform, crs = to_grid(
+    require_pyramids()  # fail on a missing extra before paying for the gridding
+    surface = to_grid(
         cloud,
         cell_size=cell_size,
         aggregate=aggregate,
@@ -126,6 +127,31 @@ def to_dataset(
         rbf_kernel=rbf_kernel,
         rbf_smoothing=rbf_smoothing,
     )
+    return surface_to_dataset(surface, nodata=nodata)
+
+
+def surface_to_dataset(surface: Surface | tuple[np.ndarray, Any, Any], *, nodata: float = np.nan) -> Any:
+    """Wrap a gridded surface as a single-band pyramids ``Dataset``.
+
+    Use this when the grid already exists - the result of
+    :meth:`~pointclouds.points.PointCloud.to_grid`, or of work done on it since - and only the hand-off to
+    pyramids is left. :func:`to_dataset` is the same step with the gridding in front of it.
+
+    Args:
+        surface: a :class:`~pointclouds.geometry.Surface`, or any ``(array, transform, crs)`` triple: the
+            ``(rows, cols)`` grid, its GDAL-style affine 6-tuple, and a :class:`pyproj.CRS` or ``None``.
+        nodata: the value to record as the ``Dataset``'s no-data value. It should be the value the grid's empty
+            cells hold - the ``nodata`` passed to ``to_grid``.
+
+    Returns:
+        A ``pyramids.dataset.Dataset`` holding the array, with the surface's geotransform and the EPSG code of its
+        CRS (no EPSG when the CRS is ``None``).
+
+    Raises:
+        ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
+    """
+    dataset_cls, geo_reference_cls = require_pyramids()
+    array, transform, crs = surface
     geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
     return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
 

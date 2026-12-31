@@ -35,11 +35,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.spatial import cKDTree
 
-from pointclouds.geometry import GridGeometry
+from pointclouds.geometry import GridGeometry, Surface
 
 if TYPE_CHECKING:
-    from pyproj import CRS
-
     from pointclouds.points import PointCloud
 
 __all__ = ["to_grid"]
@@ -69,7 +67,7 @@ def to_grid(
     nodata: float = np.nan,
     rbf_kernel: str = "thin_plate_spline",
     rbf_smoothing: float = 0.0,
-) -> tuple[np.ndarray, tuple[float, float, float, float, float, float], CRS | None]:
+) -> Surface:
     """Bin or interpolate the cloud onto a regular grid.
 
     Args:
@@ -102,8 +100,9 @@ def to_grid(
             Ignored unless ``aggregate="rbf"``.
 
     Returns:
-        ``(array, transform, crs)``: an ``(nrows, ncols)`` float64 array (row 0 is the northernmost), a GDAL-style
-        affine 6-tuple ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
+        A :class:`~pointclouds.geometry.Surface`, which unpacks as ``(array, transform, crs)``: an
+        ``(nrows, ncols)`` float64 array (row 0 is the northernmost), a GDAL-style affine 6-tuple
+        ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
 
     Raises:
         ValueError: when ``cell_size`` is not positive; when the extent has a non-positive area - either a
@@ -147,7 +146,7 @@ def to_grid(
             )
         flat = reducer(cell, values, distance, grid.ncells, nodata)
 
-    return flat.reshape(grid.shape), grid.transform, cloud.crs
+    return Surface(flat.reshape(grid.shape), grid.transform, cloud.crs)
 
 
 def _bin_contributions(

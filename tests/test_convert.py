@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
-from pointclouds.convert import require_pyramids, to_dataset, to_feature_collection
+from pointclouds.convert import require_pyramids, surface_to_dataset, to_dataset, to_feature_collection
 from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
@@ -188,6 +188,37 @@ class TestToDatasetReachesEveryGriddingOption:
         dataset = to_dataset(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
 
         np.testing.assert_array_equal(np.asarray(dataset.io.read_array(), dtype=float), array)
+
+
+class TestSurfaceToDataset:
+    """A finished `Surface` wraps to a Dataset without gridding again."""
+
+    def test_it_matches_to_dataset_for_the_same_grid(self, cloud):
+        """Wrapping the surface `to_grid` returned gives the Dataset `to_dataset` builds in one step."""
+        surface = cloud.to_grid(cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+
+        wrapped = surface_to_dataset(surface)
+        direct = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(
+            np.asarray(wrapped.io.read_array(), dtype=float), np.asarray(direct.io.read_array(), dtype=float)
+        )
+        assert tuple(wrapped.geotransform) == tuple(direct.geotransform) == surface.transform
+        assert wrapped.epsg == direct.epsg == 28992
+
+    def test_nodata_is_recorded(self, cloud):
+        """The value given as nodata becomes the Dataset's no-data value."""
+        surface = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 3, 1), nodata=-9999.0)
+
+        assert surface_to_dataset(surface, nodata=-9999.0).no_data_value[0] == -9999.0
+
+    def test_a_plain_three_tuple_is_accepted(self, cloud):
+        """Anything that unpacks as `(array, transform, crs)` works, as the tuple always did."""
+        array, transform, crs = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        dataset = surface_to_dataset((array, transform, crs))
+
+        assert tuple(dataset.geotransform) == transform
 
 
 class TestPointCloudConvenienceMethods:

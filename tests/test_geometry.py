@@ -7,7 +7,7 @@ import itertools
 import numpy as np
 import pytest
 
-from pointclouds.geometry import BBox, GridGeometry
+from pointclouds.geometry import BBox, GridGeometry, Mesh, Surface
 
 
 class TestBBoxConstruction:
@@ -276,3 +276,105 @@ class TestGridGeometryIndexing:
         grid = GridGeometry.from_extent((0, 0, 2.5, 1.2), cell_size=1.0)
 
         assert grid.extent.contains(*grid.centres()).all()
+
+
+class TestGridGeometryFromTransform:
+    """Recovering a grid from a geotransform and an array shape."""
+
+    def test_a_round_trip_recovers_the_grid(self):
+        """`from_transform(grid.transform, grid.shape)` is the grid it came from."""
+        grid = GridGeometry.from_extent((155000.0, 463000.0, 155009.0, 463004.0), cell_size=1.5)
+
+        assert GridGeometry.from_transform(grid.transform, grid.shape) == grid
+
+    @pytest.mark.parametrize(
+        ("transform", "match"),
+        [
+            ((0.0, 1.0, 0.1, 5.0, 0.0, -1.0), "rotated or sheared"),
+            ((0.0, 1.0, 0.0, 5.0, 0.2, -1.0), "rotated or sheared"),
+            ((0.0, 1.0, 0.0, 5.0, 0.0, 1.0), "north-up square cells"),
+            ((0.0, 2.0, 0.0, 5.0, 0.0, -1.0), "north-up square cells"),
+            ((0.0, -1.0, 0.0, 5.0, 0.0, 1.0), "north-up square cells"),
+        ],
+    )
+    def test_a_transform_this_grid_cannot_model_is_refused(self, transform, match):
+        """A rotated, sheared, south-up or non-square raster is not a `GridGeometry`."""
+        with pytest.raises(ValueError, match=match):
+            GridGeometry.from_transform(transform, (2, 2))
+
+    def test_the_transform_must_have_six_terms(self):
+        """A geotransform is a 6-tuple."""
+        with pytest.raises(ValueError, match="6 terms"):
+            GridGeometry.from_transform((0.0, 1.0, 0.0, 5.0), (2, 2))
+
+
+class TestSurface:
+    """The gridded result: an array, its geotransform and its CRS."""
+
+    @pytest.fixture
+    def surface(self) -> Surface:
+        """A 2 x 3 surface over (0, 0)-(3, 2) holding 0..5, row 0 northernmost."""
+        array = np.arange(6.0).reshape(2, 3)
+        return Surface(array, (0.0, 1.0, 0.0, 2.0, 0.0, -1.0), None)
+
+    def test_it_is_a_three_tuple(self, surface):
+        """It unpacks, indexes and type-checks exactly like the tuple `to_grid` used to return."""
+        array, transform, crs = surface
+
+        assert isinstance(surface, tuple)
+        assert len(surface) == 3
+        assert surface[0] is array is surface.array
+        assert surface[1] == transform == surface.transform
+        assert surface[2] is crs is None
+
+    def test_geometry_is_derived_from_the_transform_and_shape(self, surface):
+        """The grid behind the surface, without storing it twice."""
+        assert surface.geometry == GridGeometry(xmin=0.0, ymax=2.0, cell_size=1.0, ncols=3, nrows=2)
+
+    def test_sample_returns_the_cell_under_each_point(self, surface):
+        """Each point reads the value of the cell that covers it."""
+        values = surface.sample(np.array([0.5, 2.5, 1.5]), np.array([1.5, 1.5, 0.5]))
+
+        assert values.tolist() == [0.0, 2.0, 4.0]
+
+    def test_sample_outside_the_surface_is_nan(self, surface):
+        """A point beyond the covered area has no cell, so it reads NaN, not the nearest edge cell."""
+        values = surface.sample(np.array([-0.1, 1.5, 3.5]), np.array([1.0, 5.0, 1.0]))
+
+        assert np.isnan(values).all()
+
+    def test_sample_on_the_far_edges_reads_the_last_cells(self, surface):
+        """The east and south edges are closed, as in gridding."""
+        values = surface.sample(np.array([3.0, 0.0]), np.array([2.0, 0.0]))
+
+        assert values.tolist() == [2.0, 3.0]
+
+    def test_sample_is_always_float64(self):
+        """An integer surface still samples to floats, so NaN can mark the outside."""
+        surface = Surface(np.array([[1, 2]], dtype=np.int32), (0.0, 1.0, 0.0, 1.0, 0.0, -1.0), None)
+
+        values = surface.sample(np.array([0.5, 9.0]), np.array([0.5, 0.5]))
+
+        assert values.dtype == np.float64
+        assert values[0] == 1.0
+        assert np.isnan(values[1])
+
+    def test_sampling_the_centres_returns_the_array(self, surface):
+        """Sampling at every cell centre reproduces the array, flattened row by row."""
+        assert surface.sample(*surface.geometry.centres()).tolist() == surface.array.ravel().tolist()
+
+
+class TestMesh:
+    """The triangulated result: vertices, faces and a CRS."""
+
+    def test_it_is_a_three_tuple_with_named_fields(self):
+        """Vertices, faces and CRS, in that order."""
+        vertices = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 2.0], [0.0, 1.0, 3.0]])
+        faces = np.array([[0, 1, 2]])
+
+        mesh = Mesh(vertices, faces, None)
+
+        assert isinstance(mesh, tuple)
+        assert mesh.vertices is vertices
+        assert mesh.faces is faces
+        assert mesh.crs is None

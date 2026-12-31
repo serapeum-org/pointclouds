@@ -12,6 +12,7 @@ from importlib.metadata import version as _version
 
 from pointclouds.classify import TreeTops, classify_ground, detect_trees
 from pointclouds.errors import PointCloudError
+from pointclouds.geometry import BBox, GridGeometry, Mesh, Surface
 from pointclouds.points import PointCloud
 
 try:
@@ -19,4 +20,15 @@ try:
 except PackageNotFoundError:  # pragma: no cover
     __version__ = "unknown"
 
-__all__ = ["PointCloud", "PointCloudError", "TreeTops", "__version__", "classify_ground", "detect_trees"]
+__all__ = [
+    "BBox",
+    "GridGeometry",
+    "Mesh",
+    "PointCloud",
+    "PointCloudError",
+    "Surface",
+    "TreeTops",
+    "__version__",
+    "classify_ground",
+    "detect_trees",
+]

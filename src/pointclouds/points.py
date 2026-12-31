@@ -34,6 +34,7 @@ from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
 from pointclouds.errors import MissingDimensionError, UnknownDimensionError
+from pointclouds.geometry import Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
@@ -785,7 +786,7 @@ class PointCloud:
         nodata: float = np.nan,
         rbf_kernel: str = "thin_plate_spline",
         rbf_smoothing: float = 0.0,
-    ) -> tuple[np.ndarray, tuple[float, float, float, float, float, float], CRS | None]:
+    ) -> Surface:
         """Grid the cloud onto a regular raster surface, without GDAL.
 
         The block/window aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to
@@ -809,8 +810,9 @@ class PointCloud:
             rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
 
         Returns:
-            ``(array, transform, crs)``: an ``(nrows, ncols)`` float64 array with row 0 northernmost, a GDAL-style
-            affine 6-tuple ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
+            A :class:`~pointclouds.geometry.Surface`, which unpacks as ``(array, transform, crs)``: an
+            ``(nrows, ncols)`` float64 array with row 0 northernmost, a GDAL-style affine 6-tuple
+            ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
 
         Raises:
             ValueError: on a non-positive ``cell_size``; a non-positive-area extent (a degenerate ``bounds``, or

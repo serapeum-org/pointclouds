@@ -6,6 +6,8 @@ positional arguments. Each one owns its data and the handful of operations that 
 
 - :class:`BBox` - a validated 2-D extent `(xmin, ymin, xmax, ymax)`.
 - :class:`GridGeometry` - a north-up raster grid: where it sits, how big its cells are, and how many it has.
+- :class:`Surface` - a gridded result: the array, its geotransform and its CRS.
+- :class:`Mesh` - a triangulated result: vertices, faces and a CRS.
 
 They are value objects handed across the package and, through :mod:`pointclouds.convert`, to pyramids. They do not
 grow raster or vector operations: raster algebra, resampling and writing belong to pyramids' `Dataset`.
@@ -18,10 +20,14 @@ from __future__ import annotations
 import math
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
-__all__ = ["BBox", "GridGeometry"]
+if TYPE_CHECKING:
+    from pyproj import CRS
+
+__all__ = ["BBox", "GridGeometry", "Mesh", "Surface"]
 
 
 @dataclass(frozen=True)
@@ -301,6 +307,41 @@ class GridGeometry:
             ncols, nrows = max(1, ncols), max(1, nrows)
         return cls(xmin=float(xmin), ymax=float(ymax), cell_size=float(cell_size), ncols=ncols, nrows=nrows)
 
+    @classmethod
+    def from_transform(cls, transform: Sequence[float], shape: tuple[int, int]) -> GridGeometry:
+        """Recover the grid a geotransform and an array shape describe.
+
+        Args:
+            transform: a GDAL-style affine 6-tuple `(x_origin, pixel_width, 0, y_origin, 0, -pixel_height)`.
+            shape: the array's `(nrows, ncols)`.
+
+        Returns:
+            The grid.
+
+        Raises:
+            ValueError: when `transform` does not have six terms, is rotated or sheared, or does not describe
+                north-up square cells - the only kind of raster this class models.
+
+        Examples:
+            - The transform `to_grid` returns turns back into its grid:
+                ```python
+                >>> GridGeometry.from_transform((0.0, 1.0, 0.0, 1.0, 0.0, -1.0), (1, 2))
+                GridGeometry(xmin=0.0, ymax=1.0, cell_size=1.0, ncols=2, nrows=1)
+
+                ```
+        """
+        if len(transform) != 6:
+            raise ValueError(f"a geotransform has 6 terms; got {len(transform)}: {tuple(transform)!r}")
+        x_origin, pixel_width, row_rotation, y_origin, column_rotation, pixel_height = transform
+        if row_rotation != 0 or column_rotation != 0:
+            raise ValueError(f"a rotated or sheared geotransform is not supported; got {tuple(transform)!r}")
+        if pixel_width <= 0 or pixel_height != -pixel_width:
+            raise ValueError(
+                f"a grid has north-up square cells (pixel_height == -pixel_width < 0); got {tuple(transform)!r}"
+            )
+        nrows, ncols = shape
+        return cls(xmin=float(x_origin), ymax=float(y_origin), cell_size=float(pixel_width), ncols=ncols, nrows=nrows)
+
     @property
     def ncells(self) -> int:
         """The number of cells, `nrows * ncols`."""
@@ -412,3 +453,124 @@ class GridGeometry:
         """
         row, col = np.divmod(np.arange(self.ncells), self.ncols)
         return self.cell_centre(row, col)
+
+
+class Surface(NamedTuple):
+    """A cloud gridded to a raster: the array, its geotransform and its CRS.
+
+    This is what :meth:`~pointclouds.points.PointCloud.to_grid` returns. It is a named tuple of exactly the three
+    values that function has always returned, so it still unpacks as `array, transform, crs = cloud.to_grid(...)`
+    and is still a `tuple`; the names and the two methods are additions.
+
+    It is a hand-off type, not a raster class: it carries a finished grid to pyramids (through
+    :mod:`pointclouds.convert`) or back into a point operation (through :meth:`sample`). Raster algebra,
+    resampling and writing belong to pyramids' `Dataset`.
+
+    Attributes:
+        array: the `(nrows, ncols)` grid, row 0 northernmost.
+        transform: the GDAL-style affine 6-tuple `(xmin, cell_size, 0, ymax, 0, -cell_size)`.
+        crs: the CRS the grid is in, as a :class:`pyproj.CRS`, or `None`.
+
+    Examples:
+        - It unpacks like the tuple it replaces, and names its parts:
+            ```python
+            >>> import numpy as np
+            >>> surface = Surface(np.array([[10.0, 20.0]]), (0.0, 1.0, 0.0, 1.0, 0.0, -1.0), None)
+            >>> array, transform, crs = surface
+            >>> array.tolist(), surface.transform[1], surface.crs is None
+            ([[10.0, 20.0]], 1.0, True)
+
+            ```
+        - The value of the surface under a point:
+            ```python
+            >>> import numpy as np
+            >>> surface = Surface(np.array([[10.0, 20.0]]), (0.0, 1.0, 0.0, 1.0, 0.0, -1.0), None)
+            >>> surface.sample(np.array([0.2, 1.7]), np.array([0.5, 0.5])).tolist()
+            [10.0, 20.0]
+
+            ```
+    """
+
+    array: np.ndarray
+    transform: tuple[float, float, float, float, float, float]
+    crs: CRS | None
+
+    @property
+    def geometry(self) -> GridGeometry:
+        """The grid the surface is laid out on, derived from its transform and its array's shape.
+
+        Raises:
+            ValueError: when the transform is rotated, sheared or does not describe north-up square cells.
+
+        Examples:
+            - A 1 x 2 surface at unit cell size:
+                ```python
+                >>> import numpy as np
+                >>> Surface(np.zeros((1, 2)), (0.0, 1.0, 0.0, 1.0, 0.0, -1.0), None).geometry.shape
+                (1, 2)
+
+                ```
+        """
+        nrows, ncols = self.array.shape[-2:]
+        return GridGeometry.from_transform(self.transform, (nrows, ncols))
+
+    def sample(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Return the value of the cell under each point.
+
+        This is what lets a point operation take a raster as input - the height of a terrain model under each
+        point, for instance. It reads the covering cell's value as is; it does not interpolate between cells.
+
+        Args:
+            x: `(N,)` x-coordinates, in the surface's CRS.
+            y: `(N,)` y-coordinates.
+
+        Returns:
+            `(N,)` float64 values. A point outside the area the surface covers gets `NaN`.
+
+        Raises:
+            ValueError: when the transform is rotated, sheared or does not describe north-up square cells.
+
+        Examples:
+            - A point off the surface has no value:
+                ```python
+                >>> import numpy as np
+                >>> surface = Surface(np.array([[10.0, 20.0]]), (0.0, 1.0, 0.0, 1.0, 0.0, -1.0), None)
+                >>> surface.sample(np.array([0.5, 5.0]), np.array([0.5, 0.5])).tolist()
+                [10.0, nan]
+
+                ```
+        """
+        grid = self.geometry
+        x, y = np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+        inside = grid.extent.contains(x, y)
+        row, col = grid.cell_index(x[inside], y[inside])
+        values = np.full(x.shape, np.nan, dtype=np.float64)
+        values[inside] = self.array[row, col]
+        return values
+
+
+class Mesh(NamedTuple):
+    """A triangulated surface: vertex coordinates, the triangles that join them, and a CRS.
+
+    Like :class:`Surface`, this is a hand-off type holding plain arrays. pyramids owns the mesh data model and
+    everything that follows from a topology; this package only produces the arrays.
+
+    Attributes:
+        vertices: `(V, 3)` float64 `x, y, z` of each vertex.
+        faces: `(F, 3)` integer vertex indices, one row per triangle.
+        crs: the CRS the vertices are in, as a :class:`pyproj.CRS`, or `None`.
+
+    Examples:
+        - One triangle:
+            ```python
+            >>> import numpy as np
+            >>> mesh = Mesh(np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 2.0], [0.0, 1.0, 3.0]]), np.array([[0, 1, 2]]), None)
+            >>> mesh.vertices.shape, mesh.faces.tolist()
+            ((3, 3), [[0, 1, 2]])
+
+            ```
+    """
+
+    vertices: np.ndarray
+    faces: np.ndarray
+    crs: CRS | None
