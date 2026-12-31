@@ -1,0 +1,554 @@
+"""What every file format fills in, and the registry that finds the right one.
+
+A format is described by a :class:`Format`: its name, its suffixes, and the classes that read and write it. What those
+classes can do is told by the interface they are built on, so a format never has to fake an ability it lacks:
+
+- :class:`Reader` reads a source whole. Its :attr:`~Reader.header` answers questions without reading a point.
+- :class:`ChunkedReader` also goes through it a number of points at a time.
+- :class:`WindowedReader` also reads only a part: a box, a resolution, an octree level (a :class:`Window`).
+- :class:`Writer` writes a table, and :class:`ChunkedWriter` also takes it in parts, through a :class:`Sink`.
+
+:data:`FORMATS` holds the formats this package reads and writes, and those other packages advertise in the entry-point
+group `pointclouds.formats`. Two formats may share a suffix, as LAS and COPC do: the registry picks by what is needed.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
+from functools import cached_property
+from importlib.metadata import entry_points
+from pathlib import Path
+from types import TracebackType
+from typing import Any, ClassVar, Protocol, Self, TypeVar, runtime_checkable
+
+from pyproj import CRS
+
+from pointclouds.errors import UnsupportedFormatError
+from pointclouds.geometry import BBox
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
+
+__all__ = [
+    "FORMATS",
+    "ChunkedReader",
+    "ChunkedWriter",
+    "Encoding",
+    "Format",
+    "FormatRegistry",
+    "Header",
+    "Reader",
+    "Sink",
+    "Window",
+    "WindowedReader",
+    "Writer",
+]
+
+
+@runtime_checkable
+class Header(Protocol):
+    """What a source says about itself without giving a single point.
+
+    Each format has a class of its own with these attributes and more of its own; nothing has to be inherited.
+
+    Attributes:
+        count: how many points the source holds.
+        bounds: `(xmin, ymin, xmax, ymax)` of them.
+        crs: their CRS, or `None` when the source names none.
+        dimensions: the dimension names as the format spells them.
+        version: the version of the format.
+    """
+
+    @property
+    def count(self) -> int:
+        """How many points the source holds."""
+
+    @property
+    def bounds(self) -> tuple[float, float, float, float]:
+        """The extent of the points, `(xmin, ymin, xmax, ymax)`."""
+
+    @property
+    def crs(self) -> CRS | None:
+        """The CRS the source names, or `None`."""
+
+    @property
+    def dimensions(self) -> tuple[str, ...]:
+        """The dimension names as the format spells them."""
+
+    @property
+    def version(self) -> str:
+        """The version of the format."""
+
+
+@dataclass(frozen=True)
+class Encoding:
+    """How a file stored its points, so that they can be written back the same way.
+
+    Attributes:
+        format: the name of the format it belongs to; another format's writer ignores it.
+        options: what the format's writer needs to know, by the name of its option.
+    """
+
+    format: str
+    options: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Window:
+    """The part of a source to read.
+
+    It is checked when it is built, so a malformed one is refused before anything is opened, which on a remote source
+    is worth having.
+
+    Attributes:
+        bbox: `(xmin, ymin, xmax, ymax)` in the source's CRS, edges included; `None` for the whole extent. All of z is
+            kept.
+        resolution: the point spacing to aim for, in the units of the coordinates; `None` for every point.
+        level: an octree level or a `range` of them, for a caller who would rather name it than a spacing. What a level
+            means is up to the format.
+        dimensions: the attributes to return, in any case; `None` for all there are.
+
+    Examples:
+        - The parts are brought to one form:
+            ```python
+            >>> window = Window((0, 0, 10, 10), dimensions=("Intensity", "intensity"))
+            >>> window.bbox.width, window.dimensions
+            (10.0, ('intensity',))
+
+            ```
+        - A resolution and a level say the same thing, so only one may be given:
+            ```python
+            >>> Window(resolution=0.5, level=3)
+            Traceback (most recent call last):
+                ...
+            ValueError: pass either resolution= or level=, not both; they are two ways to say the same thing
+
+            ```
+    """
+
+    bbox: BBox | Iterable[float] | None = None
+    resolution: float | None = None
+    level: int | range | None = None
+    dimensions: Iterable[str] | None = None
+
+    def __post_init__(self) -> None:
+        """Check every part and bring it to one form.
+
+        Raises:
+            ValueError: when the box is malformed or not finite, the resolution is not a positive, finite number, the
+                level is not a whole number or a range of them from zero up, or both of the last two are given.
+            UnknownDimensionError: when a dimension is not one this package knows. It is also a `KeyError`.
+        """
+        if self.resolution is not None and self.level is not None:
+            raise ValueError("pass either resolution= or level=, not both; they are two ways to say the same thing")
+        if self.resolution is not None:
+            if not math.isfinite(self.resolution) or self.resolution <= 0:
+                raise ValueError(f"resolution must be a positive, finite number; got {self.resolution!r}")
+            object.__setattr__(self, "resolution", float(self.resolution))
+        self._check_level()
+        if self.bbox is not None:
+            object.__setattr__(self, "bbox", BBox.of(self.bbox, finite=True))  # type: ignore[arg-type]
+        if self.dimensions is not None:
+            object.__setattr__(self, "dimensions", STANDARD.resolve(tuple(self.dimensions)))
+
+    def _check_level(self) -> None:
+        """Refuse a level no octree has.
+
+        Raises:
+            ValueError: when it is a `bool` (which Python counts as a number), a fraction, negative, or an empty range.
+        """
+        level = self.level
+        if isinstance(level, range):
+            if level.start < 0:
+                raise ValueError(f"level range must start at a non-negative octree level; got {level!r}")
+            if not level:
+                raise ValueError(f"level range is empty, so it selects nothing; got {level!r}")
+        elif level is not None and (isinstance(level, bool) or not isinstance(level, int) or level < 0):
+            raise ValueError(f"level must be a non-negative int or a range of octree levels; got {level!r}")
+
+
+class Reader(ABC):
+    """Reads one source. It holds no file open: every call opens what it needs and closes it again.
+
+    A subclass answers :meth:`read`, and `_read_header` when the format has a header.
+
+    Attributes:
+        source: what it reads, as it was given.
+    """
+
+    #: How a source is read, for messages: "it cannot be read whole / in chunks / in windows".
+    _way: ClassVar[str] = "whole"
+
+    def __init__(self, source: Any) -> None:
+        """Remember the source; nothing is opened yet.
+
+        Args:
+            source: a path, a URL or a file object, as far as the format takes them.
+        """
+        self.source = source
+
+    def __repr__(self) -> str:
+        """Name the class and the source."""
+        return f"{type(self).__name__}({self.source!r})"
+
+    @cached_property
+    def header(self) -> Header | None:
+        """What the source says about itself, read on first use and kept; `None` for a format without a header."""
+        return self._read_header()
+
+    @property
+    def encoding(self) -> Encoding | None:
+        """How the points are stored, when the format can store them in more ways than one."""
+        return None
+
+    def _read_header(self) -> Header | None:
+        """Read the header. A format that has one overrides this."""
+        return None
+
+    @abstractmethod
+    def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
+        """Read every point.
+
+        Args:
+            dimensions: the attributes to read, in any case; `None` for all there are.
+
+        Returns:
+            The points, in the source's CRS.
+        """
+
+
+class ChunkedReader(Reader):
+    """A reader that can go through a source without holding all of it in memory."""
+
+    _way: ClassVar[str] = "in chunks"
+
+    @abstractmethod
+    def iter_chunks(self, size: int, dimensions: Iterable[str] | None = None) -> Iterator[PointRecords]:
+        """Read the points a number at a time.
+
+        Args:
+            size: how many points each table holds; the last holds what remains.
+            dimensions: the attributes to read, in any case; `None` for all there are.
+
+        Returns:
+            An iterator over the tables, in the order of the source.
+        """
+
+
+class WindowedReader(Reader):
+    """A reader that can read a part of a source without reading the rest.
+
+    The steps are the same for every such format and are written here. A subclass says how to fetch.
+    """
+
+    _way: ClassVar[str] = "in windows"
+
+    def window(self, window: Window) -> PointRecords:
+        """Read the points in a window.
+
+        Args:
+            window: which part to read.
+
+        Returns:
+            The points, clipped exactly to the box, in the source's CRS. A window with nothing in it gives a table with
+            no points.
+
+        Raises:
+            ValueError: when the format has no such level.
+        """
+        self._check_level(window.level)
+        records = self._fetch(window)
+        if isinstance(window.bbox, BBox):
+            records = records.take(window.bbox.contains(records.x, records.y))
+        return records
+
+    def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
+        """Read every point: a window without limits.
+
+        Args:
+            dimensions: the attributes to read, in any case; `None` for all there are.
+
+        Returns:
+            The points, in the source's CRS.
+        """
+        return self.window(Window(dimensions=dimensions))
+
+    def _check_level(self, level: int | range | None) -> None:
+        """Refuse a level this format cannot serve. Any that a :class:`Window` allows is accepted unless overridden."""
+
+    @abstractmethod
+    def _fetch(self, window: Window) -> PointRecords:
+        """Fetch at least the points of a window, opening the source once.
+
+        Args:
+            window: which part to read.
+
+        Returns:
+            The points, with only the attributes asked for. Points outside the box are allowed; they are clipped after.
+        """
+
+
+class Sink(ABC):
+    """Takes a table at a time and writes them to one file.
+
+    Used in a `with` block it finishes the file at the end, or gives it up when the block fails.
+
+    Attributes:
+        path: where it writes.
+    """
+
+    path: Any
+
+    @abstractmethod
+    def write(self, records: PointRecords) -> None:
+        """Add points to the file.
+
+        Args:
+            records: the points; the first table decides which attributes the file has.
+        """
+
+    @abstractmethod
+    def close(self) -> Any:
+        """Finish the file.
+
+        Returns:
+            The path written.
+        """
+
+    @abstractmethod
+    def abandon(self) -> None:
+        """Give the file up after an error, leaving nothing behind that looks complete."""
+
+    def __enter__(self) -> Self:
+        """Start writing."""
+        return self
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None
+    ) -> None:
+        """Finish the file, or give it up when the block raised."""
+        if error is None:
+            self.close()
+        else:
+            self.abandon()
+
+
+class Writer(ABC):
+    """Writes a table to a file. It has no state, so one can write any number of files."""
+
+    @abstractmethod
+    def write(self, records: PointRecords, path: Any, encoding: Encoding | None = None, **options: Any) -> Any:
+        """Write points to a file, replacing it when it exists.
+
+        Args:
+            records: the points, with their CRS.
+            path: the file to write.
+            encoding: how the file the points came from stored them; followed as far as it is this format's own.
+            **options: the format's own options, which win over `encoding`.
+
+        Returns:
+            The path written.
+        """
+
+
+class ChunkedWriter(Writer):
+    """A writer that also takes the points in parts, so that they never have to be in memory together."""
+
+    @abstractmethod
+    def open(self, path: Any, template: PointRecords, encoding: Encoding | None = None, **options: Any) -> Sink:
+        """Start a file.
+
+        Args:
+            path: the file to write.
+            template: a table with the attributes and the CRS the file will have; its points are not written.
+            encoding: see :meth:`Writer.write`.
+            **options: see :meth:`Writer.write`.
+
+        Returns:
+            The sink to write to. Use it in a `with` block, or close it.
+        """
+
+    def write(self, records: PointRecords, path: Any, encoding: Encoding | None = None, **options: Any) -> Any:
+        """Write points to a file: a sink that is given one table.
+
+        Args:
+            records: the points, with their CRS.
+            path: the file to write.
+            encoding: how the file the points came from stored them.
+            **options: the format's own options.
+
+        Returns:
+            The path written.
+        """
+        with self.open(path, records, encoding, **options) as sink:
+            sink.write(records)
+        return sink.path
+
+
+@dataclass(frozen=True)
+class Format:
+    """A file format: how to recognise it, and the classes that read and write it.
+
+    Attributes:
+        name: what it is called, such as `"las"`.
+        suffixes: the file suffixes it uses, in lower case with the dot.
+        reader: the class that reads it, or `None` when it can only be written.
+        writer: the class that writes it, or `None` when it can only be read.
+        claims: tells whether a source is of this format when the suffix does not, such as a directory or an open file.
+            It must answer `False` and not raise for a source it cannot judge.
+    """
+
+    name: str
+    suffixes: frozenset[str]
+    reader: type[Reader] | None = None
+    writer: type[Writer] | None = None
+    claims: Callable[[Any], bool] | None = None
+
+    def recognises(self, source: Any) -> bool:
+        """Whether a source is, or may be, of this format.
+
+        Args:
+            source: a path, a URL or a file object.
+
+        Returns:
+            `True` when its suffix is one of the format's, or the format claims it.
+
+        Examples:
+            - By suffix, in any case:
+                ```python
+                >>> plain = Format("plain", frozenset({".xyz"}))
+                >>> plain.recognises("cloud.XYZ"), plain.recognises("cloud.las")
+                (True, False)
+
+                ```
+        """
+        named = isinstance(source, str | os.PathLike)
+        if named and Path(source).suffix.lower() in self.suffixes:
+            return True
+        return self.claims is not None and self.claims(source)
+
+
+R = TypeVar("R", bound=Reader)
+W = TypeVar("W", bound=Writer)
+
+
+class FormatRegistry:
+    """The formats there are, asked in the order they were registered.
+
+    Examples:
+        - A registry names what it knows when it is asked for something else:
+            ```python
+            >>> class PlainWriter(Writer):
+            ...     def write(self, records, path, encoding=None, **options):
+            ...         return path
+            >>> formats = FormatRegistry([Format("plain", frozenset({".xyz"}), writer=PlainWriter)], plugins=None)
+            >>> formats.writer_for("out.xyz").write(None, "out.xyz")
+            'out.xyz'
+            >>> formats.writer_for("out.las")
+            Traceback (most recent call last):
+                ...
+            pointclouds.errors.UnsupportedFormatError: cannot write 'out.las'; expected one of ['.xyz']
+
+            ```
+    """
+
+    def __init__(self, formats: Iterable[Format] = (), *, plugins: str | None = "pointclouds.formats") -> None:
+        """Start with some formats.
+
+        Args:
+            formats: the formats, in the order to ask them.
+            plugins: the entry-point group other packages advertise a :class:`Format` in, or `None` for none. It is
+                read the first time no registered format will do.
+        """
+        self._formats: dict[str, Format] = {}
+        self._plugins = plugins
+        for fmt in formats:
+            self.register(fmt)
+
+    def __iter__(self) -> Iterator[Format]:
+        """Go through the registered formats, in the order they are asked."""
+        return iter(tuple(self._formats.values()))
+
+    def register(self, fmt: Format) -> None:
+        """Add a format, after the ones there are.
+
+        Args:
+            fmt: the format.
+
+        Raises:
+            ValueError: when a different format has its name.
+        """
+        if self._formats.setdefault(fmt.name, fmt) != fmt:
+            raise ValueError(f"the format name {fmt.name!r} is already taken by {self._formats[fmt.name]}")
+
+    def load_plugins(self) -> None:
+        """Register the formats installed packages advertise. Asking again does nothing."""
+        group, self._plugins = self._plugins, None
+        if group is not None:
+            for plugin in entry_points(group=group):
+                self.register(plugin.load())
+
+    def reader_for(self, source: Any, needs: type[R] = Reader) -> R:  # type: ignore[assignment]
+        """Return a reader for a source.
+
+        Args:
+            source: a path, a URL or a file object.
+            needs: what the reader has to be able to do: :class:`Reader`, :class:`ChunkedReader` or
+                :class:`WindowedReader`.
+
+        Returns:
+            A reader of the first format that recognises the source and can do it. The source is not opened.
+
+        Raises:
+            UnsupportedFormatError: when no format recognises the source, or none of those that do can do what is
+                needed. It is also a `ValueError`.
+        """
+        for _ in range(2):
+            known = [fmt for fmt in self if fmt.reader is not None and fmt.recognises(source)]
+            for fmt in known:
+                if fmt.reader is not None and issubclass(fmt.reader, needs):
+                    return fmt.reader(source)
+            self.load_plugins()
+        what = repr(Path(source).name) if isinstance(source, str | os.PathLike) else "the given file object"
+        able = ", ".join(fmt.name for fmt in self if fmt.reader is not None and issubclass(fmt.reader, needs))
+        if known:
+            raise UnsupportedFormatError(
+                f"{what} is a {known[0].name} file, which cannot be read {needs._way}; formats that can: {able}"
+            )
+        raise UnsupportedFormatError(f"no format reads {what}; expected one of {self._suffixes('reader')}")
+
+    def writer_for(self, path: Any, needs: type[W] = Writer) -> W:  # type: ignore[assignment]
+        """Return a writer for a path.
+
+        Args:
+            path: the file to write; its suffix decides.
+            needs: what the writer has to be able to do: :class:`Writer` or :class:`ChunkedWriter`.
+
+        Returns:
+            A writer of the first format with that suffix that can do it.
+
+        Raises:
+            UnsupportedFormatError: when there is none, listing the suffixes that can be written. It is also a
+                `ValueError`.
+        """
+        suffix = Path(path).suffix.lower()
+        for _ in range(2):
+            for fmt in self:
+                if suffix in fmt.suffixes and fmt.writer is not None and issubclass(fmt.writer, needs):
+                    return fmt.writer()
+            self.load_plugins()
+        raise UnsupportedFormatError(
+            f"cannot write {Path(path).name!r}; expected one of {self._suffixes('writer', needs)}"
+        )
+
+    def _suffixes(self, side: str, needs: type = object) -> list[str]:
+        """Return the suffixes of the formats that have a reader, or a writer, of some kind."""
+        able = [fmt for fmt in self if (cls := getattr(fmt, side)) is not None and issubclass(cls, needs)]
+        return sorted({suffix for fmt in able for suffix in fmt.suffixes})
+
+
+#: The formats this package reads and writes. The modules of `pointclouds.io` register theirs when it is imported.
+FORMATS = FormatRegistry()

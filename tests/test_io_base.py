@@ -1,0 +1,322 @@
+"""The interfaces every file format fills in, tried on a format that lives in memory."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+
+from pointclouds.errors import UnknownDimensionError, UnsupportedFormatError
+from pointclouds.geometry import BBox
+from pointclouds.io import base
+from pointclouds.io.base import (
+    ChunkedReader,
+    ChunkedWriter,
+    Encoding,
+    Format,
+    FormatRegistry,
+    Header,
+    Reader,
+    Sink,
+    Window,
+    WindowedReader,
+    Writer,
+)
+from pointclouds.records import PointRecords
+
+#: The "files" of the fake format, by name.
+DISK: dict[str, PointRecords] = {}
+
+
+@dataclass(frozen=True)
+class MemoryHeader:
+    """What the fake format says about a cloud without giving its points."""
+
+    count: int
+    bounds: tuple[float, float, float, float]
+    crs: object
+    dimensions: tuple[str, ...]
+    version: str = "1"
+
+
+class MemoryReader(ChunkedReader, WindowedReader):
+    """Reads whole, in chunks and in windows, and counts how often it is asked to fetch."""
+
+    fetched = 0
+
+    def _read_header(self):
+        records = DISK[self.source]
+        return MemoryHeader(len(records), tuple(records.bounds), records.crs, records.names)
+
+    def iter_chunks(self, size, dimensions=None):
+        return DISK[self.source].chunks(size)
+
+    def _check_level(self, level):
+        if isinstance(level, range):
+            raise ValueError("the memory format takes one level")
+
+    def _fetch(self, window):
+        type(self).fetched += 1
+        records = DISK[self.source]
+        return records if window.dimensions is None else records.select(window.dimensions)
+
+
+class WholeReader(Reader):
+    """Reads whole, and that is all."""
+
+    def read(self, dimensions=None):
+        return DISK[self.source]
+
+
+class MemorySink(Sink):
+    """Collects tables until it is closed."""
+
+    def __init__(self, path):
+        self.path, self.parts = path, []
+
+    def write(self, records):
+        self.parts.append(records)
+
+    def close(self):
+        DISK[self.path] = PointRecords.concatenate(self.parts)
+        return self.path
+
+    def abandon(self):
+        self.parts.clear()
+
+
+class MemoryWriter(ChunkedWriter):
+    """Writes whole through a sink, as a chunked writer can."""
+
+    def open(self, path, template, encoding=None, **options):
+        return MemorySink(path)
+
+
+MEMORY = Format("memory", frozenset({".mem"}), MemoryReader, MemoryWriter)
+WHOLE = Format("whole", frozenset({".mem", ".whole"}), WholeReader)
+SNIFFED = Format("sniffed", frozenset(), WholeReader, claims=lambda source: str(source).startswith("mem:"))
+
+
+@pytest.fixture
+def table() -> PointRecords:
+    """Ten points on a line with a class each, stored in the fake format under two names."""
+    records = PointRecords(np.arange(10.0), np.zeros(10), np.zeros(10), {"classification": np.arange(10)}, crs=28992)
+    DISK.update({"ten.mem": records, "mem:ten": records, "ten.whole": records})
+    MemoryReader.fetched = 0
+    return records
+
+
+@pytest.fixture
+def formats() -> FormatRegistry:
+    """A registry with the fake formats and no others."""
+    return FormatRegistry([WHOLE, MEMORY, SNIFFED], plugins=None)
+
+
+class TestWindow:
+    """What part of a source to read, checked before the source is touched."""
+
+    def test_the_parts_are_normalised(self):
+        """The box becomes a `BBox`, the names canonical and listed once."""
+        window = Window((0, 0, 1, 2), resolution=3, dimensions=("Z", "Intensity", "z"))
+
+        assert window.bbox == BBox(0, 0, 1, 2)
+        assert window.dimensions == ("z", "intensity")
+        assert window == Window(BBox(0, 0, 1, 2), 3.0, None, ["z", "intensity"])
+
+    @pytest.mark.parametrize(
+        ("options", "error", "message"),
+        [
+            ({"bbox": (0, 0, 1)}, ValueError, "bbox must be"),
+            ({"bbox": (1, 0, 0, 1)}, ValueError, "bbox is inverted"),
+            ({"bbox": (0, 0, float("inf"), 1)}, ValueError, "finite"),
+            ({"resolution": 0}, ValueError, "resolution must be a positive, finite number"),
+            ({"resolution": float("nan")}, ValueError, "resolution must be"),
+            ({"resolution": 1.0, "level": 2}, ValueError, "not both"),
+            ({"level": -1}, ValueError, "level must be a non-negative"),
+            ({"level": True}, ValueError, "level must be a non-negative"),
+            ({"level": 1.5}, ValueError, "level must be a non-negative"),
+            ({"level": range(-1, 2)}, ValueError, "level range must start at"),
+            ({"level": range(2, 2)}, ValueError, "level range is empty"),
+            ({"dimensions": ("elevation",)}, UnknownDimensionError, "elevation"),
+        ],
+        ids=str,
+    )
+    def test_a_malformed_window_is_refused(self, options, error, message):
+        """When it is built, so nothing is opened for it."""
+        with pytest.raises(error, match=message):
+            Window(**options)
+
+
+class TestWindowedReader:
+    """The skeleton every windowed format shares."""
+
+    def test_a_window_is_fetched_once_and_clipped_to_the_box(self, table):
+        """A format may fetch too much, as an octree does; the edge of the box counts as inside."""
+        found = MemoryReader("ten.mem").window(Window((2, -1, 4, 1)))
+
+        assert found.x.tolist() == [2.0, 3.0, 4.0]
+        assert found.crs == table.crs
+        assert MemoryReader.fetched == 1
+
+    def test_the_level_is_checked_before_anything_is_fetched(self, table):
+        """Each format has its own idea of a level."""
+        reader, window = MemoryReader("ten.mem"), Window(level=range(0, 2))
+
+        with pytest.raises(ValueError, match="takes one level"):
+            reader.window(window)
+        assert MemoryReader.fetched == 0
+
+    def test_a_whole_read_is_a_window_without_limits(self, table):
+        """A windowed format need not write it a second time."""
+        everything, some = MemoryReader("ten.mem").read(), MemoryReader("ten.mem").read(("classification",))
+
+        assert len(everything) == len(some) == 10
+        assert some.names == ("x", "y", "z", "classification")
+
+
+class TestReader:
+    """The header, and what a format without one says."""
+
+    def test_the_header_is_read_once(self, table, monkeypatch):
+        """Asking for the count and then the bounds costs one look at the file."""
+        calls, read = [], MemoryReader._read_header
+        monkeypatch.setattr(MemoryReader, "_read_header", lambda reader: calls.append(1) or read(reader))
+        reader = MemoryReader("ten.mem")
+
+        assert (reader.header.count, reader.header.bounds) == (10, (0.0, 0.0, 9.0, 0.0))
+        assert isinstance(reader.header, Header)
+        assert calls == [1]
+
+    def test_a_format_may_have_none(self):
+        """Such a cloud cannot be described without reading it."""
+        assert WholeReader("ten.whole").header is None
+        assert WholeReader("ten.whole").encoding is None
+
+    def test_it_says_what_it_reads(self):
+        """In an error message or an interactive session."""
+        assert repr(MemoryReader("ten.mem")) == "MemoryReader('ten.mem')"
+
+
+class TestChunkedWriter:
+    """Writing whole and writing in parts are one thing."""
+
+    def test_a_whole_write_goes_through_the_sink(self, table):
+        """The format writes the sink; the rest follows."""
+        assert MemoryWriter().write(table, "copy.mem") == "copy.mem"
+        assert DISK["copy.mem"].x.tolist() == table.x.tolist()
+
+    def test_a_sink_closes_itself(self, table):
+        """Leaving the block finishes the file."""
+        with MemoryWriter().open("parts.mem", table) as sink:
+            for chunk in table.chunks(3):
+                sink.write(chunk)
+
+        assert DISK["parts.mem"].x.tolist() == table.x.tolist()
+
+    def test_a_sink_that_failed_is_not_finished(self, table):
+        """An error in the block leaves no file that looks complete."""
+        with pytest.raises(RuntimeError, match="half way"), MemoryWriter().open("half.mem", table) as sink:
+            sink.write(table)
+            raise RuntimeError("half way")
+
+        assert "half.mem" not in DISK
+
+
+class TestFormatRegistry:
+    """Finding who can read or write something."""
+
+    def test_by_suffix_whatever_its_case(self, formats, table):
+        """The first format that claims it reads it."""
+        assert isinstance(formats.reader_for("ten.whole"), WholeReader)
+        assert isinstance(formats.reader_for("TEN.WHOLE"), WholeReader)
+
+    def test_by_what_is_in_it(self, formats, table):
+        """A source without a suffix, such as a directory, is recognised by its format."""
+        assert formats.reader_for("mem:ten").read().x.size == 10
+
+    def test_by_what_is_needed(self, formats, table):
+        """Two formats share a suffix, as LAS and COPC do: the first can only read whole."""
+        assert isinstance(formats.reader_for("ten.mem"), WholeReader)
+        assert isinstance(formats.reader_for("ten.mem", WindowedReader), MemoryReader)
+        assert isinstance(formats.reader_for("ten.mem", ChunkedReader), MemoryReader)
+
+    def test_a_format_that_cannot_do_it_is_told_from_one_that_is_unknown(self, formats):
+        """The message says what the format cannot do and which ones can."""
+        with pytest.raises(UnsupportedFormatError, match="'ten.whole' is a whole file, .*windows.*: memory"):
+            formats.reader_for("ten.whole", WindowedReader)
+        with pytest.raises(UnsupportedFormatError, match=r"'ten.xyz'.*\['.mem', '.whole'\]"):
+            formats.reader_for("ten.xyz")
+
+    def test_a_writer_by_suffix(self, formats):
+        """A format that only reads is passed over."""
+        assert isinstance(formats.writer_for("out.mem"), MemoryWriter)
+        with pytest.raises(UnsupportedFormatError, match=r"cannot write 'out.whole'.*\['.mem'\]"):
+            formats.writer_for("out.whole")
+
+    def test_a_name_belongs_to_one_format(self, formats):
+        """Registering another under it is a mistake; the same one again is not."""
+        formats.register(MEMORY)
+        with pytest.raises(ValueError, match="'memory' is already"):
+            formats.register(Format("memory", frozenset({".other"}), WholeReader))
+
+    def test_the_names_are_listed(self, formats):
+        """In the order they were registered, which is the order they are asked in."""
+        assert [fmt.name for fmt in formats] == ["whole", "memory", "sniffed"]
+
+
+class TestPlugins:
+    """A format another package brings, advertised as an entry point."""
+
+    @pytest.fixture
+    def asked(self, monkeypatch) -> list[str]:
+        """Advertise the in-memory format, and keep track of how often the installed packages are gone through."""
+        groups = []
+
+        class Advertised:
+            """What `importlib.metadata` gives for an entry point."""
+
+            @staticmethod
+            def load():
+                return MEMORY
+
+        def entry_points(*, group):
+            groups.append(group)
+            return [Advertised] if group == "pointclouds.formats" else []
+
+        monkeypatch.setattr(base, "entry_points", entry_points)
+        return groups
+
+    def test_it_is_found_when_no_other_format_will_do(self, asked, table):
+        """Neither side needs to be imported or named by the caller."""
+        formats = FormatRegistry([WHOLE])
+
+        assert isinstance(formats.reader_for("ten.whole"), WholeReader)
+        assert asked == [], "a format that is there already is enough"
+        assert isinstance(formats.reader_for("ten.mem", WindowedReader), MemoryReader)
+        assert isinstance(formats.writer_for("out.mem"), MemoryWriter)
+        assert asked == ["pointclouds.formats"], "the packages are gone through once"
+
+    def test_a_source_nobody_reads_is_still_refused(self, asked):
+        """The message lists the plugin's suffix as well."""
+        formats = FormatRegistry([WHOLE])
+
+        for _ in range(2):
+            with pytest.raises(UnsupportedFormatError, match=r"'ten.xyz'; expected one of \['.mem', '.whole'\]"):
+                formats.reader_for("ten.xyz")
+        assert asked == ["pointclouds.formats"]
+
+
+def test_an_encoding_is_a_value():
+    """What a file was stored with, to write it back the same way."""
+    encoding = Encoding("las", {"scales": (0.001, 0.001, 0.001)})
+
+    assert encoding == Encoding("las", {"scales": (0.001, 0.001, 0.001)})
+    assert encoding.options["scales"][0] == 0.001
+
+
+@pytest.mark.parametrize("interface", [Reader, ChunkedReader, WindowedReader, Writer, ChunkedWriter, Sink])
+def test_an_interface_cannot_be_used_by_itself(interface):
+    """Only a format can."""
+    with pytest.raises(TypeError, match="abstract"):
+        interface("somewhere") if issubclass(interface, Reader) else interface()

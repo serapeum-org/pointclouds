@@ -128,6 +128,14 @@ Which per-point dimensions exist, what each is called, and the dtype it is store
 
 ::: pointclouds.errors
 
+## File formats
+
+What every format fills in, and the registry that finds the right one for a source. A format is added by writing a
+reader or a writer on one of these interfaces; another package advertises it in the entry-point group
+`pointclouds.formats`.
+
+::: pointclouds.io.base
+
 ## LAS / LAZ engine
 
 The laspy-backed reader behind `PointCloud.read_file`. Most callers never need it directly; it is documented
