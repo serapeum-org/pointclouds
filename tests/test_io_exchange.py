@@ -116,6 +116,24 @@ class TestNumberTypes:
             cloud.to_file(tmp_path / "a.ply")
         assert PointCloud.read_file(cloud.to_file(tmp_path / "a.pcd")).attributes["ident"].tolist() == [value]
 
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            (-(2**31), "i4"), (2**31 - 1, "i4"), (2**31, "u4"), (2**32 - 1, "u4"), (2**32, "f8"), (-(2**31) - 1, "f8"),
+            (2**53, "f8"), (-(2**53), "f8"), (2**53 + 1, None), (-(2**53) - 1, None),
+        ],
+    )  # fmt: skip
+    def test_the_first_type_that_holds_it(self, value, expected):
+        """At the ends of what each of them holds. No value fits by being rounded."""
+        column = np.array([0, value])
+
+        if expected is None:
+            with pytest.raises(ValueError, match="'n'"):
+                storable("n", column, ("i4", "u4", "f8"))
+        else:
+            stored = storable("n", column, ("i4", "u4", "f8"))
+            assert (stored.dtype.str[1:], [int(number) for number in stored]) == (expected, [0, value])
+
     def test_a_type_only_one_of_two_can_take_over(self):
         """More digits than double has are refused, not dropped."""
         assert storable("half", np.array([0.5], np.float16), ("f8",)).dtype == np.float64
@@ -177,10 +195,47 @@ class TestPlyFromElsewhere:
             PointCloud.read_file(path)
 
 
+class TestWhatIsWritten:
+    """The files themselves, for the programs that read them."""
+
+    @pytest.fixture
+    def two(self) -> PointCloud:
+        """Two points with an attribute."""
+        return PointCloud(np.array([1.5, 2.0]), np.zeros(2), np.array([0.1, 3.0]), speed=np.array([7, 8], np.int16))
+
+    def test_text(self, two, tmp_path):
+        """Commas and a heading for a spreadsheet; spaces and a comment otherwise, and none for bare coordinates."""
+        bare = PointCloud(two.x, two.y, two.z)
+
+        assert two.to_file(tmp_path / "a.CSV").read_text() == "x,y,z,speed\n1.5,0.0,0.1,7\n2.0,0.0,3.0,8\n"
+        assert two.to_file(tmp_path / "a.txt").read_text() == "# x y z speed\n1.5 0.0 0.1 7\n2.0 0.0 3.0 8\n"
+        assert bare.to_file(tmp_path / "b.csv").read_text().startswith("x,y,z\n")
+        assert bare.to_file(tmp_path / "b.xyz").read_text() == "1.5 0.0 0.1\n2.0 0.0 3.0\n"
+
+    def test_pcd(self, two, tmp_path):
+        """Every entry PCL asks for: one row of points, seen from the origin without a turn."""
+        header = two.to_file(tmp_path / "a.pcd").read_bytes().split(b"DATA binary\n")[0].decode().splitlines()
+
+        assert header[1:] == [
+            "VERSION 0.7", "FIELDS x y z speed", "SIZE 8 8 8 2", "TYPE F F F I", "COUNT 1 1 1 1", "WIDTH 2", "HEIGHT 1",
+            "VIEWPOINT 0 0 0 1 0 0 0", "POINTS 2",
+        ]  # fmt: skip
+
+    def test_ply(self, two, tmp_path):
+        """Binary and little-endian."""
+        content = two.with_crs(28992).to_file(tmp_path / "a.ply").read_bytes()
+
+        assert content.split(b"end_header\n")[0].decode().splitlines() == [
+            "ply", "format binary_little_endian 1.0", "comment crs EPSG:28992", "element vertex 2", "property double x",
+            "property double y", "property double z", "property short speed",
+        ]  # fmt: skip
+        assert len(content.split(b"end_header\n")[1]) == 2 * 26
+
+
 class TestPcdFromElsewhere:
     """Files as PCL writes them."""
 
-    HEADER = "# .PCD v.7 - Point Cloud Data file format\nVERSION .7\n"
+    HEADER = "# .PCD v.7 - Point Cloud Data file format\n\nVERSION .7\n"
 
     def test_a_coloured_cloud(self, tmp_path):
         """Binary, organised in rows with a pixel that saw nothing, padded, the colour packed into a float."""

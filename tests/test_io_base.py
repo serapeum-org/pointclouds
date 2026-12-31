@@ -183,6 +183,12 @@ class TestWindowedReader:
         assert some.names == ("x", "y", "z", "classification")
 
 
+def test_the_first_level_is_a_level():
+    """It is the root, and the coarsest view there is."""
+    assert Window(level=0).level == 0
+    assert Window(level=range(0, 1)).level == range(0, 1)
+
+
 class TestReader:
     """The header, and what a format without one says."""
 

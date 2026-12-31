@@ -95,6 +95,17 @@ class TestLevels:
 
         assert [node.key for node in Octree.around(xyz, STEP).nodes(xyz)] == [(0, 0, 0, 0)]
 
+    @pytest.mark.parametrize(("left", "levels"), [(100, [0]), (101, [0, 1])])
+    def test_a_child_is_made_for_more_than_a_hundred(self, left, levels):
+        """That many of one place, beside the one the root keeps for its cell. No node is empty."""
+        xyz = np.zeros((left + 1, 3))
+
+        nodes = list(Octree((-0.005, -0.005, -0.005), 1.28, 3).nodes(xyz))
+
+        assert [node.key[0] for node in nodes][:2] == levels
+        assert all(len(node.points) for node in nodes)
+        assert sum(len(node.points) for node in nodes) == left + 1
+
     def test_no_point_makes_no_node(self):
         """And the octree still has a size, which the header of a file needs."""
         octree = Octree.around(np.empty((0, 3)), STEP)

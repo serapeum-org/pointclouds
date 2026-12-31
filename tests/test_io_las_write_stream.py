@@ -546,6 +546,19 @@ class TestWritingInParts:
 
         assert header.offsets[0] == pytest.approx(offset)
 
+    def test_the_suffix_decides_whether_it_is_compressed(self, records, tmp_path):
+        """Under the name it has until it is finished, there is no suffix to go by."""
+        for name, compressed in (("a.las", False), ("a.laz", True), ("a.LAZ", True)):
+            with laspy.open(LasWriter().write(records, tmp_path / name)) as file:
+                assert file.header.are_points_compressed is compressed
+
+    def test_an_offset_far_from_zero_is_kept_with_a_fine_step(self, tmp_path):
+        """What counts is how far the points are from it, not from the origin."""
+        stored = LasEncoding((1e-4, 1e-4, 1e-4), (463_000.5, -463_000.5, 0.0))
+        table = PointRecords([463_001.0, 463_100.0], [-463_001.0, -463_100.0], [0.0, 1.0])
+
+        assert LasReader(LasWriter().write(table, tmp_path / "a.laz", stored)).encoding == stored
+
     def test_a_round_coordinate_stays_round(self, tmp_path):
         """Whatever the lowest one is. 1.0 came back as 1.0049."""
         table = PointRecords([0.0049, 1.0, 2.5], np.zeros(3), np.zeros(3))
@@ -724,6 +737,13 @@ class TestThePrecisionTravels:
         assert header.scales == (0.001, 1e-4, 1e-4)
         with pytest.raises(OverflowError):
             merged.to_file(tmp_path / "asked.laz", scales=(1e-4,) * 3)
+
+    def test_an_offset_is_kept_when_both_files_have_it(self):
+        """The same grid on both sides; otherwise the writer chooses one."""
+        one, other = LasEncoding((0.01,) * 3, (5.0, 5.0, 0.0)), LasEncoding((0.001,) * 3, (5.0, 6.0, 0.0))
+
+        assert one.merged_with(LasEncoding((0.001,) * 3, one.offsets)) == LasEncoding((0.001,) * 3, one.offsets)
+        assert one.merged_with(other) == LasEncoding((0.001,) * 3)
 
     def test_an_encoding_of_another_format_is_not_merged(self):
         """There is no telling what it means."""

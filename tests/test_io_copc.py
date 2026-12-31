@@ -9,6 +9,7 @@ chunk, which is the only thing a windowed read is for.
 from __future__ import annotations
 
 import io
+import struct
 import sys
 from contextlib import nullcontext
 from pathlib import Path
@@ -916,6 +917,18 @@ class TestWriter:
         with CopcReader(slope_path)._open() as opened:
             times = slope.column("gps_time")
             assert (opened.copc_info.gps_min, opened.copc_info.gps_max) == (times.min(), times.max())
+
+    def test_the_index_describes_the_chunks(self, slope_path):
+        """They lie one behind the other, and the last ends where the table of chunks begins."""
+        with CopcReader(slope_path)._open() as opened:
+            opened.query(level=range(20))
+            entries = sorted(opened.root_page.entries.values(), key=lambda entry: entry.offset)
+            start = opened.header.offset_to_point_data
+
+        (table,) = struct.unpack_from("<q", slope_path.read_bytes(), start)
+        ends = [entry.offset + entry.byte_size for entry in entries]
+        assert [start + 8, *ends] == [*(entry.offset for entry in entries), table]
+        assert sum(entry.point_count for entry in entries) == 20_000
 
     def test_only_the_nodes_of_a_window_are_read(self, slope_path, monkeypatch):
         """Which is what the file is for."""

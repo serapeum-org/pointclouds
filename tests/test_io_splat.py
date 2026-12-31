@@ -10,6 +10,7 @@ import pytest
 from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError
 from pointclouds.io import splat
+from pointclouds.io.ply import PlyFile
 
 
 def _pack_splat(positions, scales, rgba, rot_bytes) -> bytes:
@@ -427,6 +428,15 @@ class TestSplatErrorPaths:
         path, _ = splat_file
         with pytest.raises(ValueError, match="lazy has no meaning"):
             PointCloud.read_file(path, lazy=True)
+
+    def test_a_splat_that_is_opaque_or_not_there(self, splat_cloud, tmp_path):
+        """Stored as they are, the ends of the scale would be infinite."""
+        ends = splat_cloud.with_attributes(opacity=np.array([0.0, 1.0], np.float32))
+
+        path = ends.to_file(tmp_path / "ends.ply")
+
+        assert np.isfinite(PlyFile(path).vertices()["opacity"]).all()
+        assert PointCloud.read_file(path).opacity.tolist() == pytest.approx([0.0, 1.0], abs=2e-6)
 
     def test_a_ply_is_written_as_what_the_cloud_holds(self, splat_cloud, tmp_path):
         """Splats when it has an attribute of one, and then it needs all four; plain points otherwise."""

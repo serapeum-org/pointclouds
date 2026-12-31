@@ -53,6 +53,13 @@ class TestRoundTrip:
         ]
         assert set(cloud.select(np.zeros(4, bool)).to_pandas()) == set(frame), "no points, the same columns"
 
+    def test_without_a_crs_there_is_none_to_leave(self, pd, cloud):
+        """And none comes back."""
+        frame = cloud.with_crs(None).to_pandas()
+
+        assert "crs" not in frame.attrs
+        assert PointCloud.from_pandas(frame).crs is None
+
     def test_the_frame_is_a_copy(self, pd, cloud):
         """Editing one does not change the other."""
         frame = cloud.to_pandas()

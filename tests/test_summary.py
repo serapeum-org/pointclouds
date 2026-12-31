@@ -75,6 +75,20 @@ class TestDescribe:
         assert rows["classification"] == ["2", "5", "3", "1.414"], "whole numbers stay whole"
         assert rows["z"] == ["1e+20", "1e+20", "1e+20", "0"]
 
+    @pytest.mark.parametrize(
+        ("values", "expected"),
+        [
+            ([0.0, 250_000.5, 1e6], ["0", "1000000", "416667", "424918"]),
+            ([0.0, 1e-9, 4e-9], ["0.000000000", "0.000000004", "0.000000002", "0.000000002"]),
+        ],
+        ids=["wide", "narrow"],
+    )
+    def test_between_none_and_nine_decimals(self, values, expected):
+        """However wide or narrow the spread."""
+        cloud = PointCloud(np.zeros(3), np.zeros(3), np.array(values))
+
+        assert list(cloud.describe()["z"].cells()[2:]) == expected
+
     def test_it_prints_as_a_table(self, cloud):
         """One line per column under a heading, and the same in an interactive session."""
         text = str(cloud.describe())

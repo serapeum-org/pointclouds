@@ -744,3 +744,94 @@ class TestReader:
         assert not ept.FORMAT.claims(sample_copc)
         with open(sample_copc, "rb") as handle:
             assert not ept.FORMAT.claims(handle)
+
+
+class TestDeepOctree:
+    """A dataset of three levels away from the origin, where the sample has two that begin at it."""
+
+    KEYS = {"0-0-0-0": (0, 0, 0), "1-1-0-1": (1, 0, 1), "2-3-1-2": (3, 1, 2), "2-2-0-3": (2, 0, 3)}
+
+    @pytest.fixture
+    def dataset(self, tmp_path) -> Path:
+        """One point to a node, in the middle of the cube the node covers; a cube of 80 at (100, 200, 300), span 4."""
+        root, side = tmp_path / "deep", 80
+        (root / "ept-data").mkdir(parents=True)
+        (root / "ept-hierarchy").mkdir()
+        schema = [{"name": name, "type": "float", "size": 8} for name in "XYZ"]
+        for key, place in self.KEYS.items():
+            cube = side / 2 ** int(key[0])
+            point = np.array([100, 200, 300]) + (np.array(place) + 0.5) * cube
+            (root / "ept-data" / f"{key}.bin").write_bytes(point.astype("<f8").tobytes())
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(self.KEYS, 1)))
+        manifest = {
+            "bounds": [100, 200, 300, 180, 280, 380],
+            "points": 4,
+            "span": 4,
+            "dataType": "binary",
+            "schema": schema,
+        }
+        (root / "ept.json").write_text(json.dumps(manifest))
+        return root
+
+    def test_every_node_is_found(self, dataset):
+        """By its place on all three axes: the children of a node are the eighths of it."""
+        records = ept.EptReader(dataset).read()
+
+        assert sorted(map(tuple, records.stack())) == [
+            (140, 240, 340), (150, 210, 370), (160, 220, 360), (170, 230, 350)
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize(
+        ("box", "expected"), [((165, 225, 175, 235), [170]), ((145, 205, 155, 215), [150]), ((100, 260, 110, 270), [])]
+    )
+    def test_a_window_finds_the_node_it_lies_in(self, dataset, box, expected):
+        """And reads nothing of the others that ends up in it."""
+        assert ept.EptReader(dataset).window(Window(box)).x.tolist() == expected
+
+    @pytest.mark.parametrize(
+        ("resolution", "count"), [(100, 1), (20, 1), (19.9, 2), (10, 2), (9.9, 4), (5, 4), (0.001, 4)]
+    )
+    def test_a_resolution_is_met_by_the_first_level_that_is_fine_enough(self, dataset, resolution, count):
+        """The points of the root are 80 / 4 = 20 apart, and half that a level down."""
+        assert len(ept.EptReader(dataset).window(Window(resolution=resolution))) == count
+
+    def test_without_a_span_the_cube_is_the_spacing(self, dataset):
+        """An old manifest may not have one."""
+        manifest = json.loads((dataset / "ept.json").read_text())
+        del manifest["span"]
+        (dataset / "ept.json").write_text(json.dumps(manifest))
+
+        assert [len(ept.EptReader(dataset).window(Window(resolution=step))) for step in (80, 40, 20)] == [1, 2, 4]
+
+
+class TestManifest:
+    """What is taken from it, and what it may leave out."""
+
+    @pytest.mark.parametrize(
+        ("srs", "code"),
+        [
+            ({"authority": "EPSG", "horizontal": "28992"}, 28992),
+            ({"authority": "EPSG", "horizontal": "4326", "wkt": CRS.from_epsg(28992).to_wkt()}, 28992),
+            ({"authority": "EPSG"}, None),
+            ({"horizontal": "28992"}, None),
+            ({}, None),
+        ],
+        ids=["code", "both", "no code", "no authority", "nothing"],
+    )
+    def test_the_crs(self, srs, code):
+        """The WKT says the most, so it goes first. Half a code is none."""
+        info = ept.EptInfo.from_manifest({"bounds": [0] * 6, "dataType": "binary", "srs": srs})
+
+        assert (info.crs and info.crs.to_epsg()) == code
+        assert (info.count, info.span) == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("stored", "expected"),
+        [({}, 4.0), ({"scale": 0.5}, 2.0), ({"offset": 10}, 14.0), ({"scale": 0.5, "offset": 10}, 12.0)],
+    )
+    def test_a_scale_and_an_offset_may_come_alone(self, stored, expected):
+        """One that is left out changes nothing."""
+        schema = [{"name": name, "type": "signed", "size": 4, **stored} for name in "XYZ"]
+        node = np.array([4, 4, 4], "<i4").tobytes()
+
+        assert ept.NodeCodec.of("binary", schema).decode(node, Window(), None).stack().tolist() == [[expected] * 3]
