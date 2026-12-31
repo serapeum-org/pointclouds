@@ -507,6 +507,12 @@ class TestWritingInParts:
         assert LasReader(parts).header == LasReader(whole).header
         np.testing.assert_array_equal(LasReader(parts).read().to_structured(), LasReader(whole).read().to_structured())
 
+    def test_a_file_can_be_read_a_point_at_a_time(self, records, tmp_path):
+        """The smallest part there is."""
+        reader = LasReader(LasWriter().write(records.take(slice(3)), tmp_path / "three.laz"))
+
+        assert [len(chunk) for chunk in reader.iter_chunks(1)] == [1, 1, 1]
+
     def test_a_file_is_copied_through_without_being_held(self, records, tmp_path):
         """From `iter_chunks` into a sink; stored as the original was, the copy equals it to the last digit."""
         original, copy = LasReader(LasWriter().write(records, tmp_path / "original.laz")), tmp_path / "copy.laz"

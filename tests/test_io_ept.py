@@ -749,7 +749,14 @@ class TestReader:
 class TestDeepOctree:
     """A dataset of three levels away from the origin, where the sample has two that begin at it."""
 
-    KEYS = {"0-0-0-0": (0, 0, 0), "1-1-0-1": (1, 0, 1), "2-3-1-2": (3, 1, 2), "2-2-0-3": (2, 0, 3)}
+    KEYS = {
+        "0-0-0-0": (0, 0, 0),
+        "1-1-0-1": (1, 0, 1),
+        "2-3-1-2": (3, 1, 2),
+        "2-2-0-3": (2, 0, 3),
+        "1-0-1-0": (0, 1, 0),
+        "2-1-3-0": (1, 3, 0),
+    }
 
     @pytest.fixture
     def dataset(self, tmp_path) -> Path:
@@ -765,7 +772,7 @@ class TestDeepOctree:
         (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(self.KEYS, 1)))
         manifest = {
             "bounds": [100, 200, 300, 180, 280, 380],
-            "points": 4,
+            "points": 6,
             "span": 4,
             "dataType": "binary",
             "schema": schema,
@@ -778,18 +785,24 @@ class TestDeepOctree:
         records = ept.EptReader(dataset).read()
 
         assert sorted(map(tuple, records.stack())) == [
-            (140, 240, 340), (150, 210, 370), (160, 220, 360), (170, 230, 350)
+            (120, 260, 320), (130, 270, 310), (140, 240, 340), (150, 210, 370), (160, 220, 360), (170, 230, 350),
         ]  # fmt: skip
 
     @pytest.mark.parametrize(
-        ("box", "expected"), [((165, 225, 175, 235), [170]), ((145, 205, 155, 215), [150]), ((100, 260, 110, 270), [])]
+        ("box", "expected"),
+        [
+            ((165, 225, 175, 235), [170]),
+            ((145, 205, 155, 215), [150]),
+            ((125, 265, 135, 275), [130]),
+            ((100, 265, 110, 275), []),
+        ],
     )
     def test_a_window_finds_the_node_it_lies_in(self, dataset, box, expected):
         """And reads nothing of the others that ends up in it."""
         assert ept.EptReader(dataset).window(Window(box)).x.tolist() == expected
 
     @pytest.mark.parametrize(
-        ("resolution", "count"), [(100, 1), (20, 1), (19.9, 2), (10, 2), (9.9, 4), (5, 4), (0.001, 4)]
+        ("resolution", "count"), [(100, 1), (20, 1), (19.9, 3), (10, 3), (9.9, 6), (5, 6), (0.001, 6)]
     )
     def test_a_resolution_is_met_by_the_first_level_that_is_fine_enough(self, dataset, resolution, count):
         """The points of the root are 80 / 4 = 20 apart, and half that a level down."""
@@ -801,7 +814,7 @@ class TestDeepOctree:
         del manifest["span"]
         (dataset / "ept.json").write_text(json.dumps(manifest))
 
-        assert [len(ept.EptReader(dataset).window(Window(resolution=step))) for step in (80, 40, 20)] == [1, 2, 4]
+        assert [len(ept.EptReader(dataset).window(Window(resolution=step))) for step in (80, 40, 20)] == [1, 3, 6]
 
 
 class TestManifest:

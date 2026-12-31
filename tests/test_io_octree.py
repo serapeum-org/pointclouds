@@ -106,6 +106,16 @@ class TestLevels:
         assert all(len(node.points) for node in nodes)
         assert sum(len(node.points) for node in nodes) == left + 1
 
+    def test_a_child_that_is_not_made_leaves_no_empty_node(self):
+        """Exactly a hundred points in one child, which stay with the root, beside one with more, which is made."""
+        few, many = np.zeros((101, 3)), np.full((102, 3), 0.7)
+        xyz = np.concatenate([few, many])
+
+        nodes = list(Octree((-0.005, -0.005, -0.005), 1.28, 3).nodes(xyz))
+
+        assert [(node.key, len(node.points) > 0) for node in nodes][:2] == [((0, 0, 0, 0), True), ((1, 1, 1, 1), True)]
+        assert (len(nodes[0].points), all(len(node.points) for node in nodes)) == (102, True)
+
     def test_no_point_makes_no_node(self):
         """And the octree still has a size, which the header of a file needs."""
         octree = Octree.around(np.empty((0, 3)), STEP)
