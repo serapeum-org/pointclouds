@@ -1,8 +1,8 @@
 """Grid a cloud to a raster surface (``to_grid``). (Phase 2 - T-11).
 
-NumPy binning plus a SciPy KD-tree for the radius window, no GDAL. The aggregation names follow PDAL's
-``writers.gdal`` vocabulary - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``, ``idw`` and ``p<n>`` -
-so a reader arriving from PDAL meets the same words.
+NumPy binning plus a k-d tree (:class:`~pointclouds.index.SpatialIndex`) for the radius window, no GDAL. The
+aggregation names follow PDAL's ``writers.gdal`` vocabulary - ``min``, ``max``, ``mean``, ``count``, ``stdev``,
+``median``, ``idw`` and ``p<n>`` - so a reader arriving from PDAL meets the same words.
 
 Alongside those block/window reductions there are three **spatial interpolators** - ``nn`` (nearest neighbour),
 ``tin`` (barycentric interpolation on the Delaunay triangulation) and ``rbf`` (radial basis function) - ported
@@ -33,9 +33,9 @@ import re
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from pointclouds.geometry import GridGeometry, Surface
+from pointclouds.index import SpatialIndex
 
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
@@ -199,8 +199,8 @@ def _radius_contributions(
     ncells = grid.ncells
     centre_x, centre_y = grid.centres()
 
-    tree = cKDTree(np.column_stack([x, y]))
-    neighbours = tree.query_ball_point(np.column_stack([centre_x, centre_y]), r=radius)
+    index = SpatialIndex(np.column_stack([x, y]))
+    neighbours = index.within(np.column_stack([centre_x, centre_y]), radius)
 
     counts = np.fromiter((len(n) for n in neighbours), dtype=np.int64, count=ncells)
     cell = np.repeat(np.arange(ncells), counts)
@@ -334,7 +334,7 @@ def _interpolate(
     target = np.column_stack(grid.centres())
 
     if aggregate == "nn":
-        _, nearest = cKDTree(points).query(target, k=1)
+        _, nearest = SpatialIndex(points).nearest(target)
         return z[nearest].astype(np.float64, copy=False)
 
     if aggregate == "tin":
