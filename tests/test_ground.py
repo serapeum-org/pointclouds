@@ -203,9 +203,25 @@ class TestPmf:
         """Doubling alone would stop at 17 of 30, and a hall 25 wide would stay ground."""
         assert PmfGroundClassifier(cell_size=cell_size, max_window=max_window).windows == windows
 
-    @pytest.mark.parametrize(("height", "code"), [(0.45, 2), (0.55, 1)])
+    @pytest.mark.parametrize("cell_size", [1.0, 2.0])
+    @pytest.mark.parametrize("toward", [0, 45, 90])
+    def test_terrain_as_steep_as_the_slope_setting_is_kept(self, cell_size, toward):
+        """Even ground of 60 percent. Within one cell it rises as well, and that is no reason to lose its upper half.
+
+        Along the uphill edge, half a window wide, there is no ground beyond to hold the opened grid up.
+        """
+        x, y = np.random.default_rng(toward).uniform(0, 60, (2, 14_400))
+        along = np.cos(np.radians(toward)) * x + np.sin(np.radians(toward)) * y
+        classifier = PmfGroundClassifier(cell_size, max_window=9.0, slope=0.6)
+
+        codes = PointCloud(x, y, 0.6 * along).classify_ground(method=classifier)
+
+        inside = (x < 60 - 4.5 - cell_size) & (y < 60 - 4.5 - cell_size)
+        assert (codes[inside] == 2).all()
+
+    @pytest.mark.parametrize(("height", "code"), [(0.6, 2), (0.68, 1)])
     def test_the_threshold_grows_by_the_slope_across_the_wider_window(self, height, code):
-        """A ledge 4 wide goes at window 5, where the threshold is 0.3 + 0.1 * (5 - 3) = 0.5."""
+        """A ledge 4 wide goes at window 5, where the threshold is 0.3 + 0.1 * 1.41 + 0.1 * (5 - 3) = 0.64."""
         gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(20.0), np.arange(20.0)))
         ledge = (gx >= 8) & (gx < 12)
         filter_ = PmfGroundClassifier(max_window=5, slope=0.1, initial_distance=0.3)
