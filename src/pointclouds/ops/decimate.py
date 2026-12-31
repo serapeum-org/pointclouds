@@ -1,107 +1,157 @@
-"""Choose which points survive a decimation: random thinning and voxel thinning. (Phase 2 - T-9).
+"""Thin a cloud: keep a random share of its points, or one per cube of space.
 
-Both entry points return an integer index array into the cloud's points; :meth:`PointCloud._take` does the
-actual subsetting, so neither function constructs a cloud. Random thinning is reproducible under a seed; voxel
-thinning keeps one point per cube and is deterministic. Pure numpy - no GDAL, no pyramids.
+Each method is a :class:`Sampler`, a selector that answers with indices in point order, so the thinned cloud keeps the
+order of the original. :meth:`Sampler.parse` picks the class for the keywords
+:meth:`~pointclouds.points.PointCloud.decimate` takes. Pure NumPy.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from pointclouds.points import PointCloud
+from pointclouds.ops.base import Selector
+from pointclouds.records import PointRecords
 
-__all__ = ["select_indices"]
+__all__ = ["RandomSample", "Sampler", "VoxelSample"]
 
 
-def select_indices(
-    cloud: PointCloud,
-    *,
-    target: int | None = None,
-    fraction: float | None = None,
-    method: str = "random",
-    voxel_size: float | None = None,
-    seed: int | None = None,
-) -> np.ndarray:
-    """Return the indices of the points to keep under the requested decimation.
+class Sampler(Selector):
+    """A selector that thins a cloud. What it keeps depends on the whole cloud, so it cannot run chunk by chunk."""
 
-    Args:
-        cloud: the cloud to thin; its records are loaded if they are not in memory yet.
-        target: for ``method="random"``, the number of points to keep. Never more than the cloud holds.
-        fraction: for ``method="random"``, the share of points to keep, in ``(0, 1]``. A positive fraction over a
-            non-empty cloud keeps at least one point (it never rounds down to zero).
-        method: ``"random"`` for a uniform sample without replacement, ``"voxel"`` for one point per cube.
-        voxel_size: for ``method="voxel"``, the cube edge length in CRS units.
-        seed: seeds the random sample so a run is reproducible; ignored by ``"voxel"``.
+    @staticmethod
+    def parse(
+        method: str = "random",
+        *,
+        target: int | None = None,
+        fraction: float | None = None,
+        voxel_size: float | None = None,
+        seed: int | None = None,
+    ) -> Sampler:
+        """Build the sampler a caller described by keyword.
 
-    Returns:
-        A sorted ``(k,)`` int array of indices into the cloud's points, so ``_take`` preserves point order.
+        Args:
+            method: `"random"` for :class:`RandomSample`, `"voxel"` for :class:`VoxelSample`.
+            target: how many points to keep; for `"random"`.
+            fraction: the share of points to keep; for `"random"`.
+            voxel_size: the cube's edge length; for `"voxel"`.
+            seed: makes a random sample reproducible; for `"random"`.
 
-    Raises:
-        ValueError: when the arguments for the chosen method are missing, ambiguous, or out of range, or when
-            ``method`` is neither ``"random"`` nor ``"voxel"``.
+        Returns:
+            The sampler.
+
+        Raises:
+            ValueError: when the method is not known, or its own arguments are missing, ambiguous or out of range.
+
+        Examples:
+            - The method decides the class:
+                ```python
+                >>> Sampler.parse("voxel", voxel_size=0.5)
+                VoxelSample(size=0.5)
+
+                ```
+        """
+        if method == "random":
+            return RandomSample(target=target, fraction=fraction, seed=seed)
+        if method == "voxel":
+            return VoxelSample(voxel_size)
+        raise ValueError(f"unknown decimation method {method!r}; expected 'random' or 'voxel'")
+
+
+@dataclass(frozen=True)
+class RandomSample(Sampler, kind="sample.random"):
+    """Keeps a uniform random sample, drawn without replacement.
+
+    Give exactly one of `target` and `fraction`.
+
+    Attributes:
+        target: how many points to keep; a cloud with fewer keeps all it has.
+        fraction: the share of points to keep, in `(0, 1]`. A cloud with any points keeps at least one.
+        seed: makes the sample reproducible. `None` draws a different one every time.
 
     Examples:
-        >>> import numpy as np
-        >>> from pointclouds import PointCloud
-        >>> cloud = PointCloud(x=np.arange(10.0), y=np.zeros(10), z=np.zeros(10))
-        >>> len(select_indices(cloud, target=3, seed=0))
-        3
-        >>> line = PointCloud(x=np.array([0.0, 0.5, 1.0, 1.5]), y=np.zeros(4), z=np.zeros(4))
-        >>> select_indices(line, method="voxel", voxel_size=1.0).tolist()
-        [0, 2]
+        - The same seed gives the same points, in their original order:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.arange(100.0), np.zeros(100), np.zeros(100))
+            >>> kept = RandomSample(target=5, seed=1).select(records)
+            >>> len(kept), kept.tolist() == sorted(kept.tolist())
+            (5, True)
+            >>> (kept == RandomSample(target=5, seed=1).select(records)).all()
+            np.True_
+
+            ```
     """
-    n = cloud.x.shape[0]  # forces a lazy cloud to load
 
-    if method == "random":
-        return _random_indices(n, target=target, fraction=fraction, seed=seed)
-    if method == "voxel":
-        return _voxel_indices(cloud, voxel_size=voxel_size)
-    raise ValueError(f"unknown decimation method {method!r}; expected 'random' or 'voxel'")
+    target: int | None = None
+    fraction: float | None = None
+    seed: int | None = None
+
+    def __post_init__(self) -> None:
+        """Check the size asked for.
+
+        Raises:
+            ValueError: when neither or both of `target` and `fraction` are given, or the one given is out of range.
+        """
+        if (self.target is None) == (self.fraction is None):
+            raise ValueError("random decimation needs exactly one of target or fraction")
+        if self.target is not None and self.target < 0:
+            raise ValueError(f"target must be non-negative; got {self.target}")
+        if self.fraction is not None and not 0.0 < self.fraction <= 1.0:
+            raise ValueError(f"fraction must be in (0, 1]; got {self.fraction}")
+
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the sorted indices of the sample."""
+        n = len(records)
+        if self.fraction is None:
+            keep = min(int(self.target or 0), n)
+        else:
+            # Rounding a small share down to nothing would turn "keep some" into "keep none".
+            keep = min(n, max(1, int(round(self.fraction * n))))
+        chosen = np.random.default_rng(self.seed).choice(n, size=keep, replace=False)
+        chosen.sort()
+        return chosen
 
 
-def _random_indices(n: int, *, target: int | None, fraction: float | None, seed: int | None) -> np.ndarray:
-    """Return a sorted uniform sample of ``n`` indices, sized by ``target`` or ``fraction``."""
-    if (target is None) == (fraction is None):
-        raise ValueError("random decimation needs exactly one of target or fraction")
-    if target is not None:
-        if target < 0:
-            raise ValueError(f"target must be non-negative; got {target}")
-        keep = min(int(target), n)
-    else:
-        assert fraction is not None  # noqa: S101 - guaranteed by the exactly-one check above
-        if not 0.0 < fraction <= 1.0:
-            raise ValueError(f"fraction must be in (0, 1]; got {fraction}")
-        # A positive fraction over a non-empty cloud keeps at least one point: rounding a small share down to
-        # zero would turn "keep some" into "keep none", which no caller asking for a fraction means.
-        keep = min(n, max(1, int(round(fraction * n)))) if n else 0
+@dataclass(frozen=True)
+class VoxelSample(Sampler, kind="sample.voxel"):
+    """Keeps the first point in each occupied cube of a regular 3-D grid.
 
-    rng = np.random.default_rng(seed)
-    chosen = rng.choice(n, size=keep, replace=False)
-    chosen.sort()
-    return chosen
+    The grid starts at the cloud's own lowest corner.
 
+    Attributes:
+        size: the cube's edge length, in CRS units.
 
-def _voxel_indices(cloud: PointCloud, *, voxel_size: float | None) -> np.ndarray:
-    """Return the index of the first point in each occupied ``voxel_size`` cube, in point order."""
-    if voxel_size is None or voxel_size <= 0:
-        raise ValueError(f"voxel decimation needs a positive voxel_size; got {voxel_size}")
+    Examples:
+        - Points half a unit apart, thinned to one per unit:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.array([0.0, 0.5, 1.0, 1.5]), np.zeros(4), np.zeros(4))
+            >>> VoxelSample(1.0).select(records).tolist()
+            [0, 2]
 
-    x, y, z = cloud.x, cloud.y, cloud.z
-    if x.size == 0:
-        return np.empty(0, dtype=np.intp)
+            ```
+    """
 
-    keys = np.stack(
-        [
-            np.floor((x - x.min()) / voxel_size).astype(np.int64),
-            np.floor((y - y.min()) / voxel_size).astype(np.int64),
-            np.floor((z - z.min()) / voxel_size).astype(np.int64),
-        ],
-        axis=1,
-    )
-    _, first = np.unique(keys, axis=0, return_index=True)
-    first.sort()
-    return first
+    size: float | None
+
+    def __post_init__(self) -> None:
+        """Check the cube size.
+
+        Raises:
+            ValueError: when it is missing or not positive.
+        """
+        if self.size is None or not (np.isfinite(self.size) and self.size > 0):
+            raise ValueError(f"voxel decimation needs a positive voxel_size; got {self.size}")
+        object.__setattr__(self, "size", float(self.size))
+
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the sorted indices of the first point in each occupied cube."""
+        if not len(records):
+            return np.empty(0, dtype=np.intp)
+        xyz = records.stack()
+        cube = np.floor((xyz - xyz.min(axis=0)) / self.size).astype(np.int64)
+        _, first = np.unique(cube, axis=0, return_index=True)
+        first.sort()
+        return first

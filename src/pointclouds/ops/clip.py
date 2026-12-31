@@ -1,99 +1,140 @@
-"""Clip a cloud to an extent or a polygon. (Phase 2 - T-9).
+"""Clip a cloud to a region: a box or a polygon.
 
-ADR - clip stays in the pure-numpy core (the §9 open question, settled here).
-    The core's selling point is a pure-PyPI wheel that installs anywhere numpy runs, so adding shapely to
-    ``[project.dependencies]`` was rejected. Both clip forms are therefore pure numpy:
+Each region is a :class:`~pointclouds.ops.base.Selector`, so it can be combined with others, stored in a pipeline and
+applied chunk by chunk. :meth:`Region.parse` picks the class for the keywords
+:meth:`~pointclouds.points.PointCloud.clip` takes.
 
-    - ``bbox`` is a vectorised coordinate comparison (:func:`pointclouds.ops.filter.bbox_mask`).
-    - ``polygon`` is a vectorised even-odd ray-casting point-in-polygon test over a single ring.
-
-    So the core dependency set is unchanged. Out of scope for the core, and left to the ``[gis]`` vector path
-    (pyramids ``FeatureCollection``): polygons with holes, multipart polygons, and shapely/OGR geometry objects.
-
-:func:`clip_mask` returns a boolean mask; :meth:`PointCloud._take` does the subsetting.
+Clipping stays in the pure-NumPy core: the package installs anywhere NumPy runs, so shapely is not a dependency. Left
+to the `[gis]` vector path (a pyramids `FeatureCollection`) are polygons with holes, multipart polygons, and shapely
+or OGR geometry objects.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-from pointclouds.ops.filter import bbox_mask
+from pointclouds.geometry import BBox
+from pointclouds.ops.base import Scope, Selector
+from pointclouds.records import PointRecords
 
-if TYPE_CHECKING:
-    from pointclouds.points import PointCloud
-
-__all__ = ["clip_mask"]
+__all__ = ["InBBox", "InPolygon", "Region"]
 
 
-def clip_mask(
-    cloud: PointCloud,
-    *,
-    bbox: tuple[float, float, float, float] | None = None,
-    polygon: np.ndarray | None = None,
-) -> np.ndarray:
-    """Return the mask of points kept by a bbox or polygon clip.
+class Region(Selector, scope=Scope.POINT):
+    """A selector that keeps the points inside an area."""
 
-    Args:
-        cloud: the cloud to clip; its records are loaded if they are not in memory yet.
-        bbox: ``(xmin, ymin, xmax, ymax)`` extent, edges included.
-        polygon: an ``(M, 2)`` array of ``(x, y)`` vertices forming a single ring (closed or open).
+    @staticmethod
+    def parse(*, bbox: Any = None, polygon: Any = None) -> Region:
+        """Build the region a caller described by keyword.
 
-    Returns:
-        ``(N,)`` boolean mask over the cloud's points.
+        Args:
+            bbox: `(xmin, ymin, xmax, ymax)`; see :class:`InBBox`.
+            polygon: an `(M, 2)` array of vertices; see :class:`InPolygon`.
 
-    Raises:
-        ValueError: when neither or both of ``bbox`` and ``polygon`` are given, or when ``polygon`` is not an
-            ``(M, 2)`` array of at least three vertices.
+        Returns:
+            The region.
+
+        Raises:
+            ValueError: when none or several of the keywords are given, or the one given is malformed.
+
+        Examples:
+            - The keyword decides the class:
+                ```python
+                >>> Region.parse(bbox=(0, 0, 1, 1))
+                InBBox(bbox=BBox(xmin=0.0, ymin=0.0, xmax=1.0, ymax=1.0))
+
+                ```
+        """
+        if (bbox is None) == (polygon is None):
+            raise ValueError("clip needs exactly one of bbox or polygon")
+        return InPolygon(polygon) if bbox is None else InBBox(bbox)
+
+
+@dataclass(frozen=True)
+class InBBox(Region, kind="crop.bbox"):
+    """Keeps the points inside an axis-aligned box, edges included.
+
+    Attributes:
+        bbox: the extent, as a :class:`~pointclouds.geometry.BBox` or `(xmin, ymin, xmax, ymax)`. An infinite edge
+            leaves that side open.
 
     Examples:
-        >>> import numpy as np
-        >>> from pointclouds import PointCloud
-        >>> cloud = PointCloud(x=np.array([0.0, 2.0]), y=np.array([0.0, 2.0]), z=np.zeros(2))
-        >>> clip_mask(cloud, bbox=(1.0, 1.0, 3.0, 3.0)).tolist()
-        [False, True]
-        >>> ring = np.array([[1.0, 1.0], [1.0, 3.0], [3.0, 3.0], [3.0, 1.0]])
-        >>> clip_mask(cloud, polygon=ring).tolist()
-        [False, True]
+        - A point on an edge counts as inside:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.array([0.0, 5.0, 10.0]), np.zeros(3), np.zeros(3))
+            >>> InBBox((5, -1, 10, 1)).select(records).tolist()
+            [False, True, True]
+
+            ```
     """
-    if (bbox is None) == (polygon is None):
-        raise ValueError("clip needs exactly one of bbox or polygon")
-    if bbox is not None:
-        return bbox_mask(cloud.x, cloud.y, bbox)
-    return _points_in_polygon(cloud.x, cloud.y, np.asarray(polygon, dtype=np.float64))
+
+    bbox: BBox | Sequence[float]
+
+    def __post_init__(self) -> None:
+        """Hold the box as a `BBox`.
+
+        Raises:
+            ValueError: when it is not four numbers, none of them `NaN`, with `xmin <= xmax` and `ymin <= ymax`.
+        """
+        object.__setattr__(self, "bbox", BBox.of(self.bbox))
+
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the mask of points inside the box."""
+        return BBox.of(self.bbox).contains(records.x, records.y)
 
 
-def _points_in_polygon(x: np.ndarray, y: np.ndarray, ring: np.ndarray) -> np.ndarray:
-    """Return the mask of points inside a single polygon ring by even-odd ray casting.
+@dataclass(frozen=True)
+class InPolygon(Region, kind="crop.polygon"):
+    """Keeps the points inside a polygon given as a single ring.
 
-    The test is vectorised over all points and loops only over the ring's edges, so its cost is
-    ``O(points * edges)``. A point on the boundary is reported inconsistently, as the even-odd rule always does;
-    that is acceptable for clipping a dense cloud.
+    Points are tested by even-odd ray casting, one pass over the points per edge of the ring. A point exactly on the
+    boundary may fall on either side, as it always does under that rule.
 
-    Args:
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        ring: ``(M, 2)`` vertices; the ring is treated as closed, so the first vertex need not be repeated.
+    Attributes:
+        ring: `(x, y)` vertices, as an `(M, 2)` array or a sequence of pairs. The ring closes itself, so the first
+            vertex need not be repeated.
 
-    Returns:
-        ``(N,)`` boolean mask, ``True`` for points inside the ring.
+    Examples:
+        - A triangle keeps the point inside it:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.array([1.0, 3.0]), np.array([1.0, 3.0]), np.zeros(2))
+            >>> InPolygon([(0, 0), (4, 0), (0, 4)]).select(records).tolist()
+            [True, False]
 
-    Raises:
-        ValueError: when ``ring`` is not an ``(M, 2)`` array of at least three vertices.
+            ```
     """
-    if ring.ndim != 2 or ring.shape[1] != 2 or ring.shape[0] < 3:
-        raise ValueError(f"polygon must be an (M, 2) array of at least 3 vertices; got shape {ring.shape}")
 
-    px, py = ring[:, 0], ring[:, 1]
-    inside = np.zeros(x.shape[0], dtype=bool)
-    # Walk each edge (j -> i); a horizontal edge never flips the ray parity, and the (yi > y) != (yj > y)
-    # guard makes it harmless, so the divide/invalid warnings it would raise are suppressed rather than hit.
-    with np.errstate(divide="ignore", invalid="ignore"):
-        j = len(px) - 1
-        for i in range(len(px)):
-            crosses = (py[i] > y) != (py[j] > y)
-            x_at_edge = (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i]
-            inside ^= crosses & (x < x_at_edge)
-            j = i
-    return inside
+    ring: Any
+
+    def __post_init__(self) -> None:
+        """Hold the ring as a tuple of vertices.
+
+        Raises:
+            ValueError: when it is not an `(M, 2)` array of at least three vertices.
+        """
+        ring = np.asarray(self.ring, dtype=np.float64)
+        if ring.ndim != 2 or ring.shape[1] != 2 or ring.shape[0] < 3:
+            raise ValueError(f"polygon must be an (M, 2) array of at least 3 vertices; got shape {ring.shape}")
+        object.__setattr__(self, "ring", tuple(map(tuple, ring.tolist())))
+
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the mask of points inside the ring."""
+        x, y = records.x, records.y
+        px, py = np.asarray(self.ring).T
+        inside = np.zeros(len(records), dtype=bool)
+        # Walk each edge (j -> i). A horizontal edge never flips the parity, since the crossing test rules it out,
+        # so the division by zero it causes is silenced and its result unused.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            j = len(px) - 1
+            for i in range(len(px)):
+                crosses = (py[i] > y) != (py[j] > y)
+                x_at_edge = (px[j] - px[i]) * (y - py[i]) / (py[j] - py[i]) + px[i]
+                inside ^= crosses & (x < x_at_edge)
+                j = i
+        return inside

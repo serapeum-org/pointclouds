@@ -19,6 +19,25 @@ The value types passed around instead of loose tuples: an extent, a raster grid,
 
 ::: pointclouds.geometry
 
+## Operations
+
+Every step that turns one cloud into another is an object: `PointCloud.filter`, `clip` and `decimate` build one, and
+`PointCloud.apply` runs any of them. An operation can be stored, combined with others, and written to JSON.
+
+::: pointclouds.ops.base
+
+### Select by attribute
+
+::: pointclouds.ops.filter
+
+### Select by region
+
+::: pointclouds.ops.clip
+
+### Thin
+
+::: pointclouds.ops.decimate
+
 ## Triangulation and outline
 
 ::: pointclouds.ops.triangulate

@@ -1,0 +1,162 @@
+"""What every operation the package registers has to hold to, whatever it does.
+
+One example of each is listed in `EXAMPLES`; the first test fails when an operation is added without one. The scope an
+operation declares is checked by running it that way: a `POINT` operation chunk by chunk, a `LOCAL` one on tiles
+widened by its halo. A scope that promises too much gives a different answer at the edges, and fails here.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+from pointclouds import PointCloud
+from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
+from pointclouds.ops.clip import InBBox, InPolygon
+from pointclouds.ops.decimate import RandomSample, VoxelSample
+from pointclouds.ops.filter import AttributeIn
+from pointclouds.records import PointRecords
+
+RING = [(10, 10), (90, 20), (50, 90)]
+
+EXAMPLES: list[Operation] = [
+    AllOf((InBBox((10, 10, 80, 80)), AttributeIn("classification", [2, 5]))),
+    Not(InBBox((10, 10, 80, 80))),
+    AttributeIn("classification", [2, 5]),
+    InBBox((20, 0, float("inf"), 70)),
+    InPolygon(RING),
+    RandomSample(fraction=0.5, seed=3),
+    VoxelSample(15.0),
+]
+
+
+def name(operation: Operation) -> str:
+    """Label a test case with the operation's kind."""
+    return operation.kind
+
+
+@pytest.fixture(scope="module")
+def table() -> PointRecords:
+    """600 points over 100 x 100 units, with a class, an intensity and an extra dimension."""
+    rng = np.random.default_rng(42)
+    x, y = rng.uniform(0, 100, 600), rng.uniform(0, 100, 600)
+    return PointRecords(
+        x,
+        y,
+        0.05 * x + rng.uniform(0, 8, 600) * (rng.random(600) < 0.3),
+        {
+            "intensity": rng.integers(0, 900, 600),
+            "classification": rng.choice([1, 2, 5, 6], 600),
+            "amplitude": rng.uniform(0, 1, 600),
+        },
+        crs="EPSG:28992",
+    )
+
+
+def assert_same(ours: PointRecords, theirs: PointRecords) -> None:
+    """The two tables hold the same points in the same order, column for column."""
+    assert ours.names == theirs.names
+    assert ours.crs == theirs.crs
+    for column in theirs.names:
+        a, b = ours.column(column), theirs.column(column)
+        assert a.dtype == b.dtype, column
+        np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-9, err_msg=column)
+
+
+def test_every_registered_operation_has_an_example():
+    """A new operation is added to `EXAMPLES`, and so to every check below."""
+    ours = {kind for kind, cls in Operation._registry.items() if cls.__module__.startswith("pointclouds.")}
+
+    assert ours == {operation.kind for operation in EXAMPLES}
+
+
+@pytest.mark.parametrize("operation", EXAMPLES, ids=name)
+class TestEveryOperation:
+    """The contract of `Operation`, checked on each one."""
+
+    def test_it_can_be_written_down_and_read_back(self, operation):
+        """The spec is plain JSON, and gives back an equal operation of the same class."""
+        text = json.dumps(operation.to_spec(), allow_nan=False)
+
+        assert Operation.from_spec(json.loads(text)) == operation
+
+    def test_it_leaves_its_input_alone(self, operation, table):
+        """No array of the input changes, and the result is a table of its own."""
+        before = table.copy()
+
+        out = operation.apply(table)
+
+        assert out is not table
+        assert_same(table, before)
+
+    def test_a_cloud_with_no_points_stays_one(self, operation, table):
+        """A window or a filter that found nothing must not break the step after it."""
+        nothing = table.take(np.zeros(len(table), dtype=bool))
+
+        out = operation.apply(nothing)
+
+        assert len(out) == 0
+        assert set(nothing.names) <= set(out.names)
+
+    def test_it_does_what_its_family_does(self, operation, table):
+        """A selector returns points of the input, an annotator returns all of them with a column more or replaced."""
+        out = operation.apply(table)
+
+        if isinstance(operation, Selector):
+            assert_same(out, table.take(operation.mask(table)))
+        elif isinstance(operation, Annotator):
+            np.testing.assert_array_equal(out.stack(), table.stack())
+            assert set(operation.compute(table)) <= set(out.names)
+        elif not isinstance(operation, Resampler):
+            assert len(out) <= len(table)
+
+    def test_the_facade_runs_it(self, operation, table):
+        """`cloud.apply` gives the same points, in arrays the caller may edit freely."""
+        cloud = PointCloud._from_records(table)
+
+        out = cloud.apply(operation)
+
+        assert_same(out.records, operation.apply(table))
+        assert not any(
+            np.shares_memory(out.records.column(n), table.column(n)) for n in set(out.records.names) & set(table.names)
+        )
+
+    def test_its_scope_is_true(self, operation, table):
+        """Run in pieces as its scope allows, it gives what it gives on the whole cloud."""
+        whole = operation.apply(table)
+        if operation.scope is Scope.POINT:
+            assert_same(PointRecords.concatenate([operation.apply(chunk) for chunk in table.chunks(47)]), whole)
+        elif operation.scope is Scope.LOCAL:
+            assert operation.halo > 0
+            assert_same(_run_tiled(operation, table, tile=25.0), _in_tile_order(whole, tile=25.0))
+        else:
+            assert operation.halo == 0
+
+
+def _tiles(tile: float) -> list[tuple[float, float]]:
+    """The lower-left corners of the tiles covering the test table."""
+    return [(x, y) for x in np.arange(0, 100, tile) for y in np.arange(0, 100, tile)]
+
+
+def _inside(records: PointRecords, corner: tuple[float, float], tile: float, halo: float = 0.0) -> np.ndarray:
+    """The mask of points in a tile, or in the tile widened by a halo."""
+    (left, bottom), x, y = corner, records.x, records.y
+    if halo:
+        return InBBox((left - halo, bottom - halo, left + tile + halo, bottom + tile + halo)).select(records)
+    return (x >= left) & (x < left + tile) & (y >= bottom) & (y < bottom + tile)
+
+
+def _run_tiled(operation: Operation, table: PointRecords, tile: float) -> PointRecords:
+    """Apply a `LOCAL` operation tile by tile, each widened by the halo and trimmed afterwards."""
+    parts = []
+    for corner in _tiles(tile):
+        out = operation.apply(table.take(_inside(table, corner, tile, operation.halo)))
+        parts.append(out.take(_inside(out, corner, tile)))
+    return PointRecords.concatenate(parts)
+
+
+def _in_tile_order(records: PointRecords, tile: float) -> PointRecords:
+    """The same points, tile by tile, to compare with a tiled run."""
+    return PointRecords.concatenate([records.take(_inside(records, corner, tile)) for corner in _tiles(tile)])

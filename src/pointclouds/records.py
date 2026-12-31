@@ -471,6 +471,40 @@ class PointRecords:
         attributes = {name: values.copy() for name, values in self._attributes.items()}
         return PointRecords._trusted(self._x.copy(), self._y.copy(), self._z.copy(), attributes, self._crs)
 
+    def detached_from(self, source: PointRecords) -> PointRecords:
+        """Return a table that shares no array with another, copying only the arrays that are shared.
+
+        Methods that change some columns hand the others on without copying them. A caller about to give the result
+        to someone who may edit it in place uses this to keep such an edit from reaching back into `source`.
+
+        Args:
+            source: the table this one was made from.
+
+        Returns:
+            This table, with every array that is also one of `source`'s replaced by a copy.
+
+        Examples:
+            - The coordinates were passed on, so they are copied; the new column was not, so it is not:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2))
+                >>> labelled = records.with_columns(classification=[2, 5])
+                >>> labelled.x is records.x
+                True
+                >>> own = labelled.detached_from(records)
+                >>> own.x is records.x, own.column("classification") is labelled.column("classification")
+                (False, True)
+
+                ```
+        """
+        theirs = {id(values) for values in (source._x, source._y, source._z, *source._attributes.values())}
+
+        def own(values: np.ndarray) -> np.ndarray:
+            return values.copy() if id(values) in theirs else values
+
+        attributes = {name: own(values) for name, values in self._attributes.items()}
+        return PointRecords._trusted(own(self._x), own(self._y), own(self._z), attributes, self._crs)
+
     def chunks(self, size: int) -> Iterator[PointRecords]:
         """Iterate over the table in consecutive pieces of at most `size` points.
 

@@ -12,6 +12,7 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.geometry import Surface
+from pointclouds.ops.filter import AttributeIn
 from pointclouds.ops.merge import merge_arrays
 
 
@@ -136,6 +137,34 @@ class TestFilter:
         attributed_cloud.filter(classification=2)
 
         assert len(attributed_cloud) == 4
+
+
+class TestApplyAndSelect:
+    """The two ways to hand the cloud something other than keywords."""
+
+    def test_select_takes_a_mask_or_indices(self, attributed_cloud):
+        """Any NumPy condition selects; indices also decide the order."""
+        assert attributed_cloud.select(attributed_cloud.z > 1.0).intensity.tolist() == [300, 400]
+        assert attributed_cloud.select(np.array([3, 0])).intensity.tolist() == [400, 100]
+        assert attributed_cloud.select([True, False, False, False]).x.tolist() == [0.0]
+
+    def test_a_mask_of_another_length_is_refused(self, attributed_cloud):
+        """A mask made for a different cloud cannot be applied by accident."""
+        with pytest.raises(IndexError):
+            attributed_cloud.select(np.ones(3, dtype=bool))
+
+    def test_apply_runs_operations_only(self, attributed_cloud):
+        """A mask given to `apply` is a mistake for `select`."""
+        with pytest.raises(TypeError, match="apply needs an operation; got 'filter'"):
+            attributed_cloud.apply("filter")
+
+    def test_a_filter_on_several_values_per_point_is_refused(self):
+        """A quaternion is not in or out of a set of numbers."""
+        cloud = PointCloud(np.zeros(2), np.zeros(2), np.zeros(2), rotation=np.zeros((2, 4)))
+        flat = AttributeIn("rotation", 0)
+
+        with pytest.raises(ValueError, match="cannot filter on 'rotation'"):
+            cloud.select(flat)
 
 
 class TestDecimate:

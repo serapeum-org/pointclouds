@@ -38,11 +38,12 @@ from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
 from pointclouds.io import splat as _splat
-from pointclouds.ops import clip as _clip
-from pointclouds.ops import decimate as _decimate
-from pointclouds.ops import filter as _filter
 from pointclouds.ops import grid as _grid
+from pointclouds.ops.base import Operation, Selector
 from pointclouds.ops.boundary import ConcaveHull
+from pointclouds.ops.clip import Region
+from pointclouds.ops.decimate import Sampler
+from pointclouds.ops.filter import AttributeSelector
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -655,6 +656,76 @@ class PointCloud:
         """
         return self.records.stack(dimensions)
 
+    def apply(self, operation: Operation) -> PointCloud:
+        """Run an operation on the cloud, returning a new cloud.
+
+        Every step the package offers is an :class:`~pointclouds.ops.base.Operation`: a small object holding its
+        parameters. The named methods (:meth:`filter`, :meth:`clip`, :meth:`decimate`, :meth:`to_crs`) build one and
+        run it here; this method takes one that was built elsewhere, read from a file, or written by you.
+
+        Args:
+            operation: what to do.
+
+        Returns:
+            A new cloud of the same class as this one, sharing no array with it. The original is untouched.
+
+        Raises:
+            TypeError: when `operation` is not an operation.
+
+        Examples:
+            - The same crop as `cloud.clip(bbox=...)`, as an object:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.clip import InBBox
+                >>> cloud = PointCloud(x=np.array([0.0, 5.0, 9.0]), y=np.zeros(3), z=np.zeros(3))
+                >>> cloud.apply(InBBox((4, -1, 10, 1))).x.tolist()
+                [5.0, 9.0]
+
+                ```
+        """
+        if not isinstance(operation, Operation):
+            raise TypeError(f"apply needs an operation; got {operation!r}")
+        return self._from_records(operation.apply(self.records).detached_from(self.records))
+
+    def select(self, points: Selector | np.ndarray) -> PointCloud:
+        """Keep the chosen points, returning a new cloud.
+
+        Args:
+            points: which points to keep: a :class:`~pointclouds.ops.base.Selector`, a boolean mask with one entry
+                per point, or an array of indices into the points, in the order to keep them.
+
+        Returns:
+            A new cloud of the same class as this one, holding the chosen points with every array subset in step.
+            Choosing none gives a cloud with zero rows and every attribute it had, each still typed and shaped as
+            before.
+
+        Raises:
+            IndexError: when a mask does not have one entry per point, or an index is out of range.
+
+        Examples:
+            - Selectors combine, with `&` for "and" and `~` for "not":
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.clip import InBBox
+                >>> from pointclouds.ops.filter import AttributeIn
+                >>> cloud = PointCloud(np.arange(4.0), np.zeros(4), np.zeros(4), classification=[2, 7, 2, 5])
+                >>> cloud.select(InBBox((1, -1, 9, 1)) & ~AttributeIn("classification", 7)).x.tolist()
+                [2.0, 3.0]
+
+                ```
+            - Any condition NumPy can express:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(4.0), y=np.zeros(4), z=np.array([1.0, 9.0, 2.0, 8.0]))
+                >>> cloud.select(cloud.z > 5).x.tolist()
+                [1.0, 3.0]
+
+                ```
+        """
+        if isinstance(points, Selector):
+            return self.apply(points)
+        return self._from_records(self.records.take(np.asarray(points)))
+
     def filter(
         self,
         *,
@@ -691,10 +762,8 @@ class PointCloud:
             >>> len(cloud.filter(classification=2))
             2
         """
-        mask = _filter.build_mask(
-            self, classification=classification, return_number=return_number, intensity=intensity, bbox=bbox
-        )
-        return self._take(mask)
+        criteria = {"classification": classification, "return_number": return_number, "intensity": intensity}
+        return self.select(AttributeSelector.matching(criteria, bbox))
 
     def decimate(
         self,
@@ -728,10 +797,7 @@ class PointCloud:
             >>> len(cloud.decimate(target=3, seed=0))
             3
         """
-        indices = _decimate.select_indices(
-            self, target=target, fraction=fraction, method=method, voxel_size=voxel_size, seed=seed
-        )
-        return self._take(indices)
+        return self.select(Sampler.parse(method, target=target, fraction=fraction, voxel_size=voxel_size, seed=seed))
 
     def clip(
         self,
@@ -760,8 +826,7 @@ class PointCloud:
             >>> len(cloud.clip(bbox=(4.0, -1.0, 10.0, 1.0)))
             2
         """
-        mask = _clip.clip_mask(self, bbox=bbox, polygon=polygon)
-        return self._take(mask)
+        return self.select(Region.parse(bbox=bbox, polygon=polygon))
 
     @classmethod
     def merge(cls, clouds: Sequence[PointCloud]) -> PointCloud:
@@ -1088,18 +1153,6 @@ class PointCloud:
                 ```
         """
         return ConcaveHull(max_edge=max_edge).ring(self.records)
-
-    def _take(self, selector: np.ndarray) -> PointCloud:
-        """Return a new cloud holding the selected points, every coordinate and attribute subset in step.
-
-        Args:
-            selector: a boolean mask of length `len(self)`, or an integer index array into the points.
-
-        Returns:
-            A new, eager cloud of the same class as this one. Selecting no points gives a cloud with zero
-            rows and every attribute it had, each still typed and shaped as before.
-        """
-        return self._from_records(self.records.take(selector))
 
     def to_crs(
         self,

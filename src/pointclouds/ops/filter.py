@@ -1,118 +1,123 @@
-"""Build the boolean masks that subset a cloud by attribute or extent. (Phase 2 - T-9).
+"""Keep the points whose attributes match.
 
-This is the one mask-building helper the four public operations share. :func:`build_mask` turns the
-``filter`` criteria into a boolean mask over the points; :func:`bbox_mask` is the extent test that both
-:meth:`~pointclouds.points.PointCloud.filter` and :mod:`pointclouds.ops.clip` reuse. Nothing here constructs a
-cloud or indexes its arrays - that is :meth:`PointCloud._take`'s job, so the alignment invariant lives in one
-place. Everything imports with the core dependency set alone (numpy); no GDAL, no pyramids, no shapely.
+:class:`AttributeIn` is one condition; several are joined by :class:`~pointclouds.ops.base.AllOf`.
+:meth:`AttributeSelector.matching` builds the whole condition from the keywords
+:meth:`~pointclouds.points.PointCloud.filter` takes.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError
-from pointclouds.geometry import BBox
+from pointclouds.ops.base import AllOf, Scope, Selector
+from pointclouds.ops.clip import InBBox
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
-if TYPE_CHECKING:
-    from pointclouds.points import PointCloud
-
-__all__ = ["bbox_mask", "build_mask"]
-
-#: The attribute dimensions :func:`build_mask` can filter on, each a membership test against the given value(s).
-#: These are the subset that makes sense as a discrete membership filter; the full attribute table lives in
-#: :data:`pointclouds.schema.STANDARD`.
-_ATTRIBUTE_CRITERIA = ("intensity", "classification", "return_number")
+__all__ = ["AttributeIn", "AttributeSelector"]
 
 
-def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, float]) -> np.ndarray:
-    """Return the mask of points inside an axis-aligned bounding box, edges included.
+class AttributeSelector(Selector, scope=Scope.POINT):
+    """A selector that decides by the values of one column."""
 
-    Args:
-        x: `(N,)` x-coordinates.
-        y: `(N,)` y-coordinates.
-        bbox: `(xmin, ymin, xmax, ymax)`; a point on an edge counts as inside, and an infinite edge
-            leaves that side open.
+    name: str
 
-    Returns:
-        `(N,)` boolean mask, `True` where the point falls within `bbox`.
+    @staticmethod
+    def matching(criteria: Mapping[str, Any], bbox: Any = None) -> AllOf:
+        """Build the condition that every given criterion holds.
 
-    Raises:
-        ValueError: when `bbox` is not four numbers, none of them `NaN`, with `xmin <= xmax` and `ymin <= ymax`.
+        Args:
+            criteria: dimension name to the value, or the values, to keep. One that is `None` is ignored.
+            bbox: an extent the points must also be in, or `None`.
+
+        Returns:
+            The conjunction. With nothing given it keeps every point.
+
+        Raises:
+            ValueError: when `bbox` is malformed.
+
+        Examples:
+            - One criterion that is given and one that is not:
+                ```python
+                >>> AttributeSelector.matching({"classification": 2, "intensity": None}).parts
+                (AttributeIn(name='classification', values=(2,)),)
+
+                ```
+        """
+        parts: list[Selector] = [AttributeIn(name, wanted) for name, wanted in criteria.items() if wanted is not None]
+        if bbox is not None:
+            parts.append(InBBox(bbox))
+        return AllOf(tuple(parts))
+
+    def _values(self, records: PointRecords) -> np.ndarray | None:
+        """Return the column to test, or `None` when there is nothing to decide.
+
+        A cloud with no points is never refused: it may have lost a column it once had, and a selection that
+        matched nothing must not become an error for the next filter in line.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            The `(N,)` column, or `None` for a table with no points.
+
+        Raises:
+            MissingDimensionError: when the points do not carry this standard dimension.
+            UnknownDimensionError: when the name is neither a column nor a standard dimension.
+            ValueError: when the column holds several values per point.
+        """
+        if not len(records):
+            return None
+        if self.name not in records and self.name in STANDARD:
+            raise MissingDimensionError(f"cannot filter on {self.name!r}: this cloud carries no {self.name} data")
+        values = records.column(self.name)
+        if values.ndim != 1:
+            raise ValueError(f"cannot filter on {self.name!r}: it holds {values.shape[1:]} values per point, not one")
+        return values
+
+
+@dataclass(frozen=True)
+class AttributeIn(AttributeSelector, kind="filter.in"):
+    """Keeps the points whose value is one of those given.
+
+    Attributes:
+        name: the column to test, in any case.
+        values: a value, or any iterable of them; held as a sorted tuple without repeats.
 
     Examples:
-        >>> import numpy as np
-        >>> x = np.array([0.0, 5.0, 9.0])
-        >>> y = np.array([0.0, 0.0, 0.0])
-        >>> bbox_mask(x, y, (4.0, -1.0, 10.0, 1.0)).tolist()
-        [False, True, True]
+        - Ground and buildings:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.arange(4.0), np.zeros(4), np.zeros(4), {"classification": [2, 5, 2, 6]})
+            >>> AttributeIn("classification", {2, 6}).select(records).tolist()
+            [True, False, True, True]
+
+            ```
+        - How the values were listed makes no difference:
+            ```python
+            >>> AttributeIn("Classification", [6, 2, 2]) == AttributeIn("classification", (2, 6))
+            True
+
+            ```
     """
-    return BBox.of(bbox).contains(x, y)
 
+    name: str
+    values: Any
 
-def build_mask(
-    cloud: PointCloud,
-    *,
-    classification: int | Iterable[int] | None = None,
-    return_number: int | Iterable[int] | None = None,
-    intensity: int | Iterable[int] | None = None,
-    bbox: tuple[float, float, float, float] | None = None,
-) -> np.ndarray:
-    """Combine the given criteria into one boolean mask, ANDing every criterion together.
+    def __post_init__(self) -> None:
+        """Hold the name in lower case and the values as a sorted tuple."""
+        wanted = self.values
+        if isinstance(wanted, Iterable) and not isinstance(wanted, np.ndarray):
+            wanted = list(wanted)  # NumPy takes a set or a generator for one object, not for its values
+        object.__setattr__(self, "name", self.name.lower())
+        object.__setattr__(self, "values", tuple(np.unique(np.asarray(wanted)).tolist()))
 
-    Each attribute criterion is a membership test: a scalar keeps points equal to it, an iterable keeps points
-    whose value is in the set. `bbox` keeps points inside the extent. A criterion left `None` is ignored; with
-    no criteria at all the mask keeps everything.
-
-    Args:
-        cloud: the cloud to test; its record arrays are loaded if they are not in memory yet.
-        classification: an ASPRS class code, or an iterable of them, to keep.
-        return_number: a return number, or an iterable of them, to keep.
-        intensity: an intensity value, or an iterable of them, to keep.
-        bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included.
-
-    Returns:
-        `(N,)` boolean mask over the cloud's points.
-
-    Raises:
-        MissingDimensionError: when a criterion names an attribute a non-empty cloud does not carry. A cloud with
-            no points is never refused: filtering it gives an empty mask.
-        ValueError: when `bbox` is malformed.
-
-    Examples:
-        >>> import numpy as np
-        >>> from pointclouds import PointCloud
-        >>> cloud = PointCloud(
-        ...     x=np.arange(4.0), y=np.zeros(4), z=np.zeros(4),
-        ...     classification=np.array([2, 5, 2, 6], dtype=np.uint8),
-        ... )
-        >>> build_mask(cloud, classification=2).tolist()
-        [True, False, True, False]
-        >>> build_mask(cloud, classification=[2, 6], bbox=(1.0, -1.0, 3.0, 1.0)).tolist()
-        [False, False, True, True]
-    """
-    n = cloud.x.shape[0]  # also forces a lazy cloud to load, so every array below is populated
-    mask = np.ones(n, dtype=bool)
-
-    for name, criterion in zip(_ATTRIBUTE_CRITERIA, (intensity, classification, return_number), strict=True):
-        if criterion is None:
-            continue
-        values = getattr(cloud, name)
-        if values.size == 0:
-            if n == 0:
-                # A cloud with no points has nothing to keep or drop. Its attribute arrays are zero-length whether
-                # or not it ever carried the attribute, so "absent" cannot be told from "empty" here, and raising
-                # would turn every selection that matched nothing into an error for the next filter in line.
-                continue
-            raise MissingDimensionError(f"cannot filter on {name!r}: this cloud carries no {name} data")
-        if isinstance(criterion, Iterable) and not isinstance(criterion, np.ndarray):
-            criterion = list(criterion)  # NumPy takes a set or a generator for one object, not for its values
-        mask &= np.isin(values, np.atleast_1d(np.asarray(criterion)))
-
-    if bbox is not None:
-        mask &= bbox_mask(cloud.x, cloud.y, bbox)
-
-    return mask
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the mask of points whose value is wanted."""
+        values = self._values(records)
+        return np.zeros(0, dtype=bool) if values is None else np.isin(values, np.asarray(self.values))
