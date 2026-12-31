@@ -944,12 +944,12 @@ class PointCloud:
             selector: a boolean mask of length ``len(self)``, or an integer index array into the points.
 
         Returns:
-            A new, eager cloud. An attribute the cloud does not carry (an empty array) stays empty rather than
-            being indexed, so the empty-means-absent convention is preserved.
+            A new, eager cloud of the same class as this one. An attribute the cloud does not carry (an empty
+            array) stays empty rather than being indexed, so the empty-means-absent convention is preserved.
         """
         self.load()
         attributes = {name: values[selector] if values.size else values for name, values in self._attributes.items()}
-        return PointCloud(x=self._x[selector], y=self._y[selector], z=self._z[selector], crs=self._crs, **attributes)
+        return type(self)(x=self._x[selector], y=self._y[selector], z=self._z[selector], crs=self._crs, **attributes)
 
     def to_crs(
         self,
@@ -998,9 +998,9 @@ class PointCloud:
                 ``"drop"`` (remove them and their attribute rows).
 
         Returns:
-            A new, loaded :class:`PointCloud` in ``crs``, with x/y (and z when ``vertical``) transformed. With
-            ``on_invalid="drop"`` it holds only the points that reprojected; otherwise it has the same count as
-            ``self``.
+            A new, loaded cloud of the same class as this one, in ``crs``, with x/y (and z when ``vertical``)
+            transformed. With ``on_invalid="drop"`` it holds only the points that reprojected; otherwise it has
+            the same count as ``self``.
 
         Raises:
             ValueError: when ``on_invalid`` is not one of ``"raise"``/``"mask"``/``"drop"``; when :attr:`crs` is
@@ -1083,7 +1083,7 @@ class PointCloud:
             else:  # "drop" - remove the unreprojectable points and their attributes, keeping alignment
                 x, y, z = x[valid], y[valid], z[valid]
                 attributes = {name: (values[valid] if values.size else values) for name, values in attributes.items()}
-        return PointCloud(x=x, y=y, z=z, crs=target, **attributes)
+        return type(self)(x=x, y=y, z=z, crs=target, **attributes)
 
     def __len__(self) -> int:
         """Return how many points are in memory, loading the records first if needed.

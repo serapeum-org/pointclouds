@@ -91,6 +91,41 @@ class TestConstruction:
         assert tiny_cloud.dimensions == ("X", "Y", "Z", "classification")
 
 
+class _TaggedCloud(PointCloud):
+    """A trivial subclass, to check that operations give back the caller's own type."""
+
+
+class TestSubclassIsPreserved:
+    """An operation on a subclass returns that subclass, not the base class."""
+
+    @pytest.fixture
+    def tagged(self) -> _TaggedCloud:
+        """A small subclass instance carrying one attribute and a CRS."""
+        return _TaggedCloud(
+            x=155000.0 + np.arange(6.0),
+            y=463000.0 + np.zeros(6),
+            z=np.arange(6.0),
+            classification=np.array([2, 2, 5, 5, 2, 6], dtype=np.uint8),
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            lambda cloud: cloud.filter(classification=2),
+            lambda cloud: cloud.decimate(target=3, seed=0),
+            lambda cloud: cloud.clip(bbox=(155000.0, 462999.0, 155003.0, 463001.0)),
+            lambda cloud: cloud.to_crs("EPSG:32631"),
+            lambda cloud: cloud.to_crs("EPSG:32631", on_invalid="drop"),
+            lambda cloud: type(cloud).merge([cloud, cloud]),
+        ],
+        ids=["filter", "decimate", "clip", "to_crs", "to_crs-drop", "merge"],
+    )
+    def test_the_result_has_the_callers_type(self, tagged, operation):
+        """Every operation that builds a new cloud builds one of the same class."""
+        assert type(operation(tagged)) is _TaggedCloud
+
+
 class TestHeaderFirstRead:
     """read_file is header-first: metadata now, records when asked."""
 
