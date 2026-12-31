@@ -295,6 +295,7 @@ class TestGridGeometryFromTransform:
             ((0.0, 1.0, 0.0, 5.0, 0.0, 1.0), "north-up square cells"),
             ((0.0, 2.0, 0.0, 5.0, 0.0, -1.0), "north-up square cells"),
             ((0.0, -1.0, 0.0, 5.0, 0.0, 1.0), "north-up square cells"),
+            ((0.0, 0.0, 0.0, 5.0, 0.0, 0.0), "north-up square cells"),
         ],
     )
     def test_a_transform_this_grid_cannot_model_is_refused(self, transform, match):

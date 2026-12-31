@@ -7,6 +7,7 @@ sources, which is the point: the contract is about shapes and dtypes, not about 
 
 from __future__ import annotations
 
+import laspy
 import numpy as np
 import pytest
 
@@ -325,3 +326,28 @@ class TestClipToBoxVectorAlignment:
         arrays = {"x": np.array([0.0, 9.0]), "y": np.array([0.0, 9.0]), "nir": np.empty(0, dtype=np.uint16)}
 
         assert _records.clip_to_box(arrays, (-1.0, -1.0, 1.0, 1.0))["nir"].size == 0
+
+
+class TestExtractExtra:
+    """The extra dimensions of a laspy source, as a plain mapping."""
+
+    def test_a_format_that_lists_no_extras_gives_nothing(self):
+        """A source whose format has no `extra_dimension_names` at all is one without extras."""
+        source = _Source(_PointFormat("X", "Y", "Z"), x=np.zeros(1), y=np.zeros(1), z=np.zeros(1))
+
+        assert _records.extra_dimension_names(source) == ()
+        assert _records.extract_extra(source) == {}
+
+    def test_an_extra_is_an_owning_copy_of_its_own_dtype(self):
+        """Editing the result does not reach the source."""
+        header = laspy.LasHeader(version="1.4", point_format=6)
+        header.add_extra_dim(laspy.ExtraBytesParams(name="amplitude", type="f4"))
+        las = laspy.LasData(header)
+        las.x = np.zeros(2)
+        las.amplitude = np.array([1.5, 2.5], dtype=np.float32)
+
+        extras = _records.extract_extra(las)
+        extras["amplitude"][0] = 9.0
+
+        assert extras["amplitude"].dtype == np.float32
+        assert np.asarray(las.amplitude).tolist() == [1.5, 2.5]

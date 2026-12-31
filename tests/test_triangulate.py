@@ -11,7 +11,7 @@ import pytest
 from scipy.spatial import ConvexHull
 
 from pointclouds import Mesh, PointCloud
-from pointclouds.ops.boundary import ConcaveHull, _loops
+from pointclouds.ops.boundary import ConcaveHull, _loops, _outer_edges, _signed_area
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -94,6 +94,13 @@ class TestTriangulator:
         assert longest(limited).max() <= 6.0
         assert len(limited.faces) == int((longest(full) <= 6.0).sum())
 
+    def test_an_edge_exactly_at_the_limit_is_kept(self):
+        """The limit is inclusive: a 9-12-15 triangle survives `max_edge=15` and not a hair less."""
+        records = _records([0, 12, 0], [0, 0, 9])
+
+        assert len(Triangulator(max_edge=15.0).triangulate(records).faces) == 1
+        assert len(Triangulator(max_edge=14.999).triangulate(records).faces) == 0
+
     def test_a_point_repeated_in_xy_stays_a_vertex_but_joins_no_face(self):
         """A 2.5-D surface has one height per location; the point count is still the cloud's."""
         records = _records([0, 1, 0, 0], [0, 0, 1, 0], np.array([1.0, 2.0, 3.0, 9.0]))
@@ -174,6 +181,27 @@ class TestConcaveHull:
 
         assert _ring_area(ring) == pytest.approx(100.0)
 
+    def test_outer_edges_are_those_of_exactly_one_face(self):
+        """Compared with a count over plain Python pairs, on a triangulation with gaps in it."""
+        rng = np.random.default_rng(5)
+        mesh = Triangulator(max_edge=9.0).triangulate(_records(rng.uniform(0, 50, 120), rng.uniform(0, 50, 120)))
+        directed = [(f[i], f[(i + 1) % 3]) for f in mesh.faces.tolist() for i in range(3)]
+
+        expected = {(a, b) for a, b in directed if (b, a) not in set(directed)}
+
+        assert {tuple(edge) for edge in _outer_edges(mesh.faces).tolist()} == expected
+
+    def test_all_three_edges_of_a_lone_triangle_are_outer(self):
+        """The smallest mesh there is: nothing is shared, and the direction of each edge is kept."""
+        assert _outer_edges(np.array([[0, 1, 2]])).tolist() == [[0, 1], [1, 2], [2, 0]]
+
+    def test_signed_area_is_positive_counter_clockwise(self):
+        """A 3 x 2 rectangle with an extra vertex on one side: 6 one way round, -6 the other."""
+        ring = np.array([[0.0, 0.0], [1.0, 0.0], [3.0, 0.0], [3.0, 2.0], [0.0, 2.0]])
+
+        assert _signed_area(ring) == pytest.approx(6.0)
+        assert _signed_area(ring[::-1]) == pytest.approx(-6.0)
+
     def test_parts_touching_at_one_point_come_out_as_separate_loops(self):
         """A figure of eight splits at the shared vertex, so no loop crosses itself."""
         edges = np.array([[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]])
@@ -182,10 +210,32 @@ class TestConcaveHull:
 
         assert sorted(sorted(loop) for loop in loops) == [[0, 1, 2], [2, 3, 4]]
 
+    def test_loops_sharing_two_vertices_are_each_walked_whole(self):
+        """Vertices 0 and 1 are both on two loops; closing the first must not disturb the walk of the second."""
+        edges = np.array([[0, 3], [0, 1], [1, 4], [1, 2], [2, 0], [3, 1], [4, 0]])
+
+        loops = _loops(edges)
+
+        walked = sorted((loop[i], loop[(i + 1) % len(loop)]) for loop in loops for i in range(len(loop)))
+        assert walked == sorted(map(tuple, edges.tolist())), "every edge is used exactly once"
+        assert sorted(len(loop) for loop in loops) == [3, 4]
+
     def test_a_limit_below_the_point_spacing_is_refused(self):
         """With nothing joined there is nothing to outline."""
         with pytest.raises(ValueError, match="smaller than the spacing"):
             ConcaveHull(max_edge=0.5).ring(_records(*_grid(0, 0, 4, 4)))
+
+
+class TestSettingsAreValues:
+    """The two classes are immutable settings: equal when their limits are, and safe to share."""
+
+    @pytest.mark.parametrize("tool", [Triangulator, ConcaveHull])
+    def test_equal_by_limit_hashable_and_frozen(self, tool):
+        """A limit cannot be changed under a caller that shares the object."""
+        assert tool(max_edge=2.0) == tool(max_edge=2.0) != tool()
+        assert len({tool(max_edge=2.0), tool(max_edge=2.0)}) == 1
+        with pytest.raises(AttributeError):
+            tool().max_edge = 5.0
 
 
 class TestPointCloudMethods:

@@ -94,9 +94,7 @@ class Triangulator:
 
         a, b, c = (xy[faces[:, corner]] for corner in range(3))
         doubled_area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
-        clockwise = doubled_area < 0
-        faces[clockwise] = faces[clockwise][:, [0, 2, 1]]
-        keep = doubled_area != 0
+        keep = doubled_area > 0  # SciPy orients 2-D simplices counter-clockwise; this drops the zero-area slivers
         if self.max_edge is not None:
             edges = np.stack([np.linalg.norm(p - q, axis=1) for p, q in ((a, b), (b, c), (c, a))])
             keep &= edges.max(axis=0) <= self.max_edge
