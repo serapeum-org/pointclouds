@@ -198,6 +198,7 @@ class TreeSegmenter(Annotator, kind="segment.trees"):
         Raises:
             MissingDimensionError: when `dimension` is a standard dimension the points do not carry.
             UnknownDimensionError: when the points have no such column.
+            ValueError: when a point of the canopy has an x or y that is not finite.
         """
         trees = np.zeros(len(records), dtype=np.int32)
         if len(records):

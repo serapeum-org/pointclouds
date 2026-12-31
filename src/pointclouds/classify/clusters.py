@@ -60,6 +60,9 @@ class Dbscan(Annotator, kind="cluster.dbscan"):
 
         Returns:
             The new columns by name, one value per point.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         n = len(records)
         if not n:
@@ -130,5 +133,8 @@ class ConnectedComponents(Annotator, kind="cluster.connected"):
 
         Returns:
             The new columns by name, one value per point.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         return Dbscan(self.radius, min_points=1).compute(records)

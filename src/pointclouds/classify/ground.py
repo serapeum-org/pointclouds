@@ -294,12 +294,13 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
 class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"):
     """Progressive densification of a triangulated surface (after Axelsson 2000).
 
-    The lowest point of each large cell is taken for ground, unless it stands out above those around it, and the surface
-    through them is triangulated. Then the lowest points of cells half as large are compared with it, and those that fit
-    join it: a point fits when it is close to the triangle over or under it and is seen from the triangle's corners at a
-    low angle. A point level with a corner may fit by its mirror image about that corner, which is how the ground is
-    followed to the edge of a cliff. The cells are halved again until they reach `resolution`, and at the end every
-    point that fits the surface is ground.
+    The lowest point of each large cell is taken for ground, and the surface through those is triangulated. Where the
+    edge of the cloud cuts a cell off, all that is left of it can be a roof; a lowest point there that stands out above
+    the others around it is not taken. Then the lowest points of cells half as large are compared with the surface, and
+    those that fit join it: a point fits when it is close to the triangle over or under it and is seen from the
+    triangle's corners at a low angle. A point level with a corner may fit by its mirror image about that corner, which
+    is how the ground is followed to the edge of a cliff. The cells are halved again until they reach `resolution`, and
+    at the end every point that fits the surface is ground.
 
     Two things to know about terrain that bends. On hills steeper than `max_angle` ground is lost at the crests; a
     larger angle, 20 for slopes of 30 degrees, brings part of it back. And a roof exactly as high as the top of a cliff
@@ -410,7 +411,15 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
         return seeds
 
     def _cut_off(self, xyz: np.ndarray, records: PointRecords) -> np.ndarray:
-        """Return the mask of points in a first cell that the cloud covers only in part."""
+        """Find the points in a first cell that the cloud covers only in part.
+
+        Args:
+            xyz: the points as `(N, 3)`, counted from the lower left corner of the cloud.
+            records: the same points; the cells are counted from the origin of their coordinates.
+
+        Returns:
+            `(N,)` boolean array: `True` where the points of the cell span less than 95 percent of its area.
+        """
         col, row = (np.floor(axis / self.seed_size).astype(np.int64) for axis in (records.x, records.y))
         cell = (row - np.min(row)) * (np.ptp(col) + 1) + col - np.min(col)
         covered = np.ones(int(np.max(cell)) + 1)

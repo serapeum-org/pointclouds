@@ -969,8 +969,9 @@ class PointCloud:
         Raises:
             ValueError: on a non-positive `cell_size`; a non-positive-area extent (a degenerate `bounds`, or
                 the default extent of a flat cloud whose points share a single x or a single y); an unknown
-                `mode`; a `radius` that is not positive with `mode="radius"`; an unrecognised `aggregate`; or a
-                `dimension` with several values per point.
+                `mode`; a `radius` that is not positive with `mode="radius"`; an unrecognised `aggregate`; a
+                `dimension` with several values per point; or a point whose x or y is not finite, unless `bounds` is
+                given and the aggregate only counts the points in each cell.
             MissingDimensionError: when `dimension` is a standard dimension this cloud does not carry. It is also a
                 `ValueError`.
             UnknownDimensionError: when `dimension` is neither a column of this cloud nor a standard dimension. It is

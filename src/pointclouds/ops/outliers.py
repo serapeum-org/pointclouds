@@ -70,6 +70,9 @@ class RadiusOutlier(Selector, kind="outlier.radius", scope=Scope.LOCAL):
 
         Returns:
             `(N,)` boolean mask of the points to keep.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         if not len(records):
             return np.zeros(0, dtype=bool)
@@ -123,6 +126,9 @@ class StatisticalOutlier(Selector, kind="outlier.statistical"):
 
         Returns:
             `(N,)` boolean mask of the points to keep.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         others = min(self.k, len(records) - 1)
         if others < 1:

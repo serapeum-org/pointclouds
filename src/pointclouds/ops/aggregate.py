@@ -703,6 +703,9 @@ class Interpolator(Aggregator):
         Returns:
             `(ncells,)` float64 array, row by row.
 
+        Raises:
+            ValueError: when a point has an x or y that is not finite; a surface through every point needs them all.
+
         Examples:
             - A cell no point lands in has a value too:
                 ```python

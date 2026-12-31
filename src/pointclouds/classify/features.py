@@ -139,6 +139,9 @@ class Normals(_LocalShape, kind="shape.normals"):
 
         Returns:
             The new columns by name, one value per point.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         _, vectors = self._spread(records)
         normal = vectors[:, :, 0]
@@ -178,6 +181,9 @@ class EigenFeatures(_LocalShape, kind="shape.features"):
 
         Returns:
             The new columns by name, one value per point.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         values, _ = self._spread(records)
         least, middle, most = values.T
