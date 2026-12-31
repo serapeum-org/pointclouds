@@ -237,7 +237,9 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
     Raises:
         UnsupportedFormatError: when the file is not a PLY, has a `face` element (a mesh, not a splat set), is
             missing the required 3DGS vertex fields, is ASCII, or declares a vertex property type this reader
-            does not know.Examples:
+            does not know.
+
+    Examples:
         - The stored log-scale and logit opacity come back in plain units:
             ```python
             >>> import tempfile
