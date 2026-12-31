@@ -14,6 +14,7 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.classify.ground import ZhangGroundClassifier
+from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
 from pointclouds.ops.clip import InBBox, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
@@ -25,6 +26,7 @@ from pointclouds.records import PointRecords
 RING = [(10, 10), (90, 20), (50, 90)]
 
 EXAMPLES: list[Operation] = [
+    AffineTransform([[0, -1, 0, 10], [1, 0, 0, -5], [0, 0, 2, 0], [0, 0, 0, 1]]),
     AllOf((InBBox((10, 10, 80, 80)), AttributeIn("classification", [2, 5]))),
     Not(InBBox((10, 10, 80, 80))),
     AttributeIn("classification", [2, 5]),

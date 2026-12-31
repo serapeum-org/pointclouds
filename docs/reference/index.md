@@ -42,6 +42,10 @@ Every step that turns one cloud into another is an object: `PointCloud.filter`, 
 
 ::: pointclouds.ops.reproject
 
+### Move, turn and scale
+
+::: pointclouds.ops.affine
+
 ### Pipelines
 
 ::: pointclouds.ops.pipeline
