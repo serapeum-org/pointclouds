@@ -7,11 +7,11 @@ Entry points, deliberately separate, because the split is the point of the desig
 - :func:`read_points` decompresses the record arrays whole, optionally only the dimensions asked for.
 - :func:`read_points_chunked` streams the record arrays a fixed number of points at a time, for a plain (not
   COPC/EPT-indexed) tile too large to materialise at once.
-- :func:`write` writes a cloud back out as ``.las`` / ``.laz``, round-tripping the attribute table and CRS.
+- :func:`write` writes a cloud back out as `.las` / `.laz`, round-tripping the attribute table and CRS.
 
 Everything here imports with the core dependency set (numpy, laspy, pyproj). Spatially-indexed windowed reads
-live in :mod:`pointclouds.io.copc` (COPC) and :mod:`pointclouds.io.ept` (EPT). The record-array contract every
-reader shares is in :mod:`pointclouds.io._records`.
+live in :mod:`pointclouds.io.copc` (COPC) and :mod:`pointclouds.io.ept` (EPT). Every reader builds the same point
+table, :class:`pointclouds.records.PointRecords`, so they agree on names, dtypes and what an absent dimension is.
 """
 
 from __future__ import annotations

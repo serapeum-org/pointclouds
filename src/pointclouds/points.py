@@ -1038,7 +1038,8 @@ class PointCloud:
 
         Returns:
             A :class:`~pointclouds.geometry.Mesh` in the cloud's CRS, whose vertex `i` is the cloud's point `i`.
-            The same points in another order give the same triangles.
+            Where several points share an x/y the surface passes through the lowest. The same points in another
+            order give the same triangles.
 
         Raises:
             ValueError: when the points cannot be triangulated (fewer than three, all on one line, or not

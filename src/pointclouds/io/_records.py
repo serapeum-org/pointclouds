@@ -1,12 +1,10 @@
-"""The record-array contract shared by every reader in :mod:`pointclouds.io`.
+"""The record contract as plain functions over a mapping of dimension name to array.
 
-Every engine - the whole-file one in :mod:`pointclouds.io.las` and the windowed ones in
-:mod:`pointclouds.io.copc` (COPC) and :mod:`pointclouds.io.ept` (EPT) - hands
-:class:`~pointclouds.points.PointCloud` the same thing: a mapping of lower-case dimension name to array, with
-one entry per requested dimension and no missing keys. That contract lives here rather than in any engine, so
-they cannot drift: a dimension added below is readable through every path, and a window read maps onto
-``PointCloud`` exactly as a full read does. The exact-box clip the two windowed engines share lives here too,
-for the same reason.
+The readers no longer go through this module. They build a :class:`~pointclouds.records.PointRecords`, which owns the
+rules, and :data:`pointclouds.schema.STANDARD` is where the dimensions and their dtypes are defined: a dimension is
+added there, not here. The functions below express the same contract - lower-case names, one entry per requested
+dimension, a zero-length array for one the source does not declare - for code written against the mapping. `CANONICAL`
+is a copy of the standard schema made at import, so changing it changes no read.
 
 Private to the package. Callers use the engines, not this module.
 """

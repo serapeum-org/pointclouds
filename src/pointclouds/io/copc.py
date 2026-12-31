@@ -8,24 +8,24 @@ decompresses every record first, which is the cost COPC exists to avoid.
 
 Two entry points, mirroring :mod:`pointclouds.io.las`:
 
-- :func:`read_header` answers ``count`` / ``bounds`` / ``crs`` plus the octree's root ``spacing``, touching no
+- :func:`read_header` answers `count` / `bounds` / `crs` plus the octree's root `spacing`, touching no
   point record - the same header-first contract the LAS engine keeps.
-- :func:`read_window` runs the query and returns record arrays, under the record contract in
-  :mod:`pointclouds.io._records`, so a window maps onto :class:`~pointclouds.points.PointCloud` exactly as a
-  full read does.
+- :func:`read_window` runs the query and returns record arrays, taken from the point table every reader builds
+  (:class:`pointclouds.records.PointRecords`), so a window maps onto :class:`~pointclouds.points.PointCloud`
+  exactly as a full read does.
 
-``laspy`` provides the octree traversal (:class:`laspy.CopcReader`) and ``lazrs`` the per-chunk decompression;
+`laspy` provides the octree traversal (:class:`laspy.CopcReader`) and `lazrs` the per-chunk decompression;
 both are already core dependencies, so nothing here needs an extra. Everything imports with the core set
 (numpy, laspy, pyproj) and never touches GDAL.
 
-A COPC source may be a local path or a file object exposing ``read`` / ``seek`` / ``tell`` (the
+A COPC source may be a local path or a file object exposing `read` / `seek` / `tell` (the
 :class:`FileObject` protocol), which is how a remote cloud is read without this package taking on an HTTP
-client: open the object with ``fsspec`` (the ``[cloud]`` extra) and pass it in. The handle must be seekable -
+client: open the object with `fsspec` (the `[cloud]` extra) and pass it in. The handle must be seekable -
 COPC is a random-access format - and it stays the caller's to close.
 
 **EPT lives in its sibling** :mod:`pointclouds.io.ept`. An Entwine tileset is a directory of files behind an
-``ept.json`` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
-back the same windowed-read surface and share the record contract in :mod:`pointclouds.io._records`.
+`ept.json` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
+back the same windowed-read surface and build the same point table.
 
 **A corrupt octree reads short, silently.** laspy skips hierarchy entries it cannot parse, so a truncated or
 partially-transferred COPC - one whose hierarchy EVLR is damaged but whose header still parses - reads back as a
@@ -473,7 +473,7 @@ def _validate_window(
         dimensions: see :func:`read_window`.
 
     Returns:
-        The resolved, lower-cased, de-duplicated dimension names (see :func:`pointclouds.io._records.resolve`).
+        The resolved, lower-cased, de-duplicated dimension names (see :meth:`pointclouds.schema.Schema.resolve`).
 
     Raises:
         ValueError: on a bad bbox, resolution, level, or both resolution and level.

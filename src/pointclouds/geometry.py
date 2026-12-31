@@ -2,7 +2,8 @@
 
 These are the small, immutable types the rest of the package passes around instead of loose tuples and runs of
 positional arguments. Each one owns its data and the handful of operations that follow from it, so a rule such as
-"a bounding box is four finite numbers with min <= max" or "row 0 is the northernmost" lives in one place.
+"a bounding box is four numbers with min <= max, none of them `NaN`" or "row 0 is the northernmost" lives in one
+place.
 
 - :class:`BBox` - a validated 2-D extent `(xmin, ymin, xmax, ymax)`.
 - :class:`GridGeometry` - a north-up raster grid: where it sits, how big its cells are, and how many it has.

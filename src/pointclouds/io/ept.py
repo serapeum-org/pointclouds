@@ -1,27 +1,27 @@
 """EPT (Entwine Point Tile) spatially-indexed windowed reads: a bounding box, or a coarser level of detail.
 
 Where COPC packs an octree into a single LAZ file (:mod:`pointclouds.io.copc`), EPT spreads the same idea across
-a **directory tree**: an ``ept.json`` manifest, a ``ept-hierarchy/`` of octree index pages, and a ``ept-data/``
+a **directory tree**: an `ept.json` manifest, a `ept-hierarchy/` of octree index pages, and a `ept-data/`
 of one file per node. That shape is what a windowed read exploits - given a bounding box, only the nodes whose
 octree cube overlaps it are fetched; given a target resolution, only the shallow octree depths are visited. The
 alternative, reading every node and masking, defeats the point of the tiling.
 
-``laspy`` has no EPT reader, so this module walks the tree itself:
+`laspy` has no EPT reader, so this module walks the tree itself:
 
-- :func:`read_header` reads ``ept.json`` alone - ``count`` / ``bounds`` / ``crs`` / ``span`` - touching no node
+- :func:`read_header` reads `ept.json` alone - `count` / `bounds` / `crs` / `span` - touching no node
   data, the same header-first contract the LAS and COPC engines keep.
-- :func:`read_window` selects nodes from the hierarchy, fetches and decodes each, and returns record arrays
-  under the contract in :mod:`pointclouds.io._records`, so an EPT window maps onto
+- :func:`read_window` selects nodes from the hierarchy, fetches and decodes each, and returns record arrays taken
+  from the point table every reader builds (:class:`pointclouds.records.PointRecords`), so an EPT window maps onto
   :class:`~pointclouds.points.PointCloud` exactly as every other read does.
 
-**Data types.** EPT stores each node as ``laszip`` (a standalone LAZ, read with ``laspy``), ``binary`` (the
-schema's dimensions packed little-endian, read with ``numpy``), or ``zstandard`` (binary under zstd framing).
-The first two are supported; ``zstandard`` raises a clear error naming what is missing, rather than returning
+**Data types.** EPT stores each node as `laszip` (a standalone LAZ, read with `laspy`), `binary` (the
+schema's dimensions packed little-endian, read with `numpy`), or `zstandard` (binary under zstd framing).
+The first two are supported; `zstandard` raises a clear error naming what is missing, rather than returning
 wrong data.
 
-**Local and remote.** A source may be a path to an ``ept.json`` or to the directory holding it, or an
-``http(s)://`` / ``s3://`` URL to either. Remote access goes through ``fsspec`` behind the ``[cloud]`` extra;
-the core imports with ``numpy`` / ``laspy`` / ``pyproj`` alone and never touches GDAL. A node's data is fetched
+**Local and remote.** A source may be a path to an `ept.json` or to the directory holding it, or an
+`http(s)://` / `s3://` URL to either. Remote access goes through `fsspec` behind the `[cloud]` extra;
+the core imports with `numpy` / `laspy` / `pyproj` alone and never touches GDAL. A node's data is fetched
 through one indirection (:class:`_Store`), so the local and remote paths differ only in how bytes are read.
 """
 

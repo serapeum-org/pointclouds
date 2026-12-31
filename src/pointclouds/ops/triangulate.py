@@ -91,6 +91,16 @@ class Triangulator:
                 ([5.0, 6.0, 7.0], [0, 1, 2])
 
                 ```
+            - Of two points at one place the surface takes the lower, here point 3 and not point 0:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.records import PointRecords
+                >>> x, y = np.array([0.0, 1, 0, 0]), np.array([0.0, 0, 1, 0])
+                >>> records = PointRecords(x, y, np.array([8.0, 6, 7, 5]))
+                >>> sorted(Triangulator().triangulate(records).faces[0].tolist())
+                [1, 2, 3]
+
+                ```
         """
         xy = np.column_stack([records.x, records.y])
         if not np.isfinite(xy).all():
