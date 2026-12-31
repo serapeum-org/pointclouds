@@ -24,6 +24,7 @@ _CORE_MODULES = [
     "pointclouds.schema",
     "pointclouds.geometry",
     "pointclouds.index",
+    "pointclouds.records",
     "pointclouds.points",
     "pointclouds.io.las",
     "pointclouds.io.copc",
