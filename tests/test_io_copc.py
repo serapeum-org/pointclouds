@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import sys
 from contextlib import nullcontext
+from pathlib import Path
 from types import SimpleNamespace
 
 import laspy
@@ -19,9 +20,13 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
+from pointclouds.errors import UnsupportedFormatError
+from pointclouds.geometry import BBox
 from pointclouds.io import _records, copc, las
 from pointclouds.io.base import Window
-from pointclouds.io.copc import CopcReader
+from pointclouds.io.copc import CopcReader, CopcWriter
+from pointclouds.io.las import LasReader, LasWriter
+from pointclouds.records import PointRecords
 
 #: The fixture is a 40 x 40 grid at 2 m spacing - see examples/data/make_copc_sample.py.
 EXPECTED_COUNT = 1600
@@ -829,3 +834,126 @@ class TestWholeRead:
     def test_it_streams(self, sample_copc):
         """And in chunks as well."""
         assert [len(chunk) for chunk in PointCloud.iter_chunks(sample_copc, 700)] == [700, 700, 200]
+
+
+@pytest.fixture(scope="module")
+def slope() -> PointRecords:
+    """A slope of 20,000 points with a clump in a corner, and an attribute of every kind."""
+    rng = np.random.default_rng(8)
+    x, y = rng.uniform(0, 400, (2, 20_000))
+    x[:5000], y[:5000] = x[:5000] / 50, y[:5000] / 50
+    given = {
+        "intensity": np.arange(20_000),
+        "gps_time": rng.uniform(100, 200, 20_000),
+        "red": rng.integers(0, 65_536, 20_000),
+        "amplitude": rng.uniform(0, 1, 20_000),
+        "normal": rng.uniform(-1, 1, (20_000, 3)).astype(np.float32),
+    }
+    return PointRecords(x + 155_000, y + 463_000, 0.1 * x - 40, given, crs="EPSG:28992")
+
+
+@pytest.fixture(scope="module")
+def slope_path(slope, tmp_path_factory) -> Path:
+    """It, written."""
+    return CopcWriter().write(slope, tmp_path_factory.mktemp("written") / "slope.copc.laz")
+
+
+class TestWriter:
+    """`CopcWriter` writes a file that is read by window, by level and whole."""
+
+    @staticmethod
+    def _sorted(records: PointRecords) -> np.ndarray:
+        """The rows in the order the points had before they were written."""
+        rows = records.to_structured()
+        return rows[np.argsort(rows["intensity"])]
+
+    def test_any_laz_reader_reads_all_of_it(self, slope, slope_path):
+        """Every point with every attribute, as a plain LAZ file would have held them."""
+        plain = LasReader(LasWriter().write(slope, slope_path.with_name("plain.laz"))).read()
+
+        assert copc.is_copc(slope_path)
+        np.testing.assert_array_equal(self._sorted(LasReader(slope_path).read()), plain.to_structured())
+        np.testing.assert_array_equal(self._sorted(CopcReader(slope_path).read()), plain.to_structured())
+
+    def test_a_window_holds_what_a_filter_would_leave(self, slope, slope_path):
+        """For boxes with corners on points, between them, and on the planes between the nodes."""
+        reader, whole = CopcReader(slope_path), LasReader(slope_path).read()
+        with reader._open() as opened:
+            low, side = opened.copc_info.center - opened.copc_info.halfsize, 2 * opened.copc_info.halfsize
+        rng = np.random.default_rng(1)
+        for number in range(60):
+            if number % 3 == 0:
+                corners = whole.stack(("x", "y"))[rng.integers(0, len(whole), 2)]
+            elif number % 3 == 1:
+                corners = low[:2] + side * rng.integers(0, 33, (2, 2)) / 32
+            else:
+                corners = (155_000, 463_000) + rng.uniform(-10, 410, (2, 2))
+            box = BBox(*corners.min(axis=0), *corners.max(axis=0))
+
+            window = reader.window(Window(box))
+
+            np.testing.assert_array_equal(
+                self._sorted(window), self._sorted(whole.take(box.contains(whole.x, whole.y)))
+            )
+
+    def test_the_levels_add_up_to_the_whole(self, slope_path):
+        """Each of them is a further part of it, the first an even view of the extent."""
+        reader = CopcReader(slope_path)
+        levels = [reader.window(Window(level=level)) for level in range(8)]
+
+        assert sum(map(len, levels)) == 20_000
+        assert np.ptp(levels[0].x) > 395
+        assert len(reader.window(Window(resolution=reader.header.spacing))) == len(levels[0])
+
+    def test_the_header_says_what_is_in_it(self, slope, slope_path):
+        """Count, extent and CRS, and the times in the block of the format."""
+        header = CopcReader(slope_path).header
+
+        assert (header.count, header.crs.to_epsg(), header.point_format) == (20_000, 28992, 7)
+        extent = slope.stack(("x", "y"))
+        assert header.bounds == pytest.approx((*extent.min(axis=0), *extent.max(axis=0)), abs=0.01)
+        with CopcReader(slope_path)._open() as opened:
+            times = slope.column("gps_time")
+            assert (opened.copc_info.gps_min, opened.copc_info.gps_max) == (times.min(), times.max())
+
+    def test_only_the_nodes_of_a_window_are_read(self, slope_path, monkeypatch):
+        """Which is what the file is for."""
+        reader, nodes_visited = CopcReader(slope_path), _count_queried_nodes(monkeypatch)
+        reader.window(Window())
+        reader.window(Window((155_390, 463_390, 155_400, 463_400)))
+
+        assert nodes_visited[1] < nodes_visited[0] / 4
+
+    @pytest.mark.parametrize("count", [0, 1, 2])
+    def test_hardly_any_points(self, tmp_path, count):
+        """A file with none is valid, and has nothing in any window."""
+        few = PointRecords(np.arange(count) + 5e5, np.zeros(count), np.zeros(count), {"intensity": np.arange(count)})
+        reader = CopcReader(CopcWriter().write(few, tmp_path / "few.copc.laz"))
+
+        assert reader.header.count == len(reader.read()) == count
+        assert reader.window(Window((5e5, 0, 5e5, 0))).x.tolist() == [5e5][:count]
+        assert len(LasReader(reader.source).read()) == count
+
+    def test_a_cloud_is_written_as_copc_by_its_name(self, sample_las, tmp_path):
+        """It used to become a LAZ file without an octree, under the name of one with. `.laz` still is one."""
+        cloud = PointCloud.read_file(sample_las)
+
+        assert copc.is_copc(cloud.to_file(tmp_path / "tile.COPC.laz"))
+        assert not copc.is_copc(cloud.to_file(tmp_path / "tile.laz"))
+        window = PointCloud.read_window(tmp_path / "tile.COPC.laz", bbox=cloud.bounds)
+        assert np.sort(window.x).tolist() == np.sort(cloud.x).tolist(), "and keeps the precision of its source"
+
+    def test_what_cannot_be_written_leaves_the_file_that_was_there(self, slope, tmp_path):
+        """A point without a place, and a name that cannot be that of a COPC file."""
+        path = CopcWriter().write(slope.take(slice(5)), tmp_path / "keep.copc.laz")
+        nowhere = slope.with_coordinates(np.full(len(slope), np.nan), slope.y, slope.z)
+        writer = CopcWriter()
+
+        with pytest.raises(ValueError, match="no finite place"):
+            writer.write(nowhere, path)
+        with pytest.raises(UnsupportedFormatError, match="'keep.las' is not a COPC file"):
+            writer.write(slope, tmp_path / "keep.las")
+        with pytest.raises(TypeError, match=r"no option\(s\) \['level'\]; it takes \['offsets', 'scales'\]"):
+            writer.write(slope, path, level=3)
+        assert [file.name for file in tmp_path.iterdir()] == ["keep.copc.laz"]
+        assert CopcReader(path).header.count == 5

@@ -178,7 +178,11 @@ The spatially-indexed reader behind `PointCloud.read_window`. This is the path a
 through: a bounding box or a target resolution prunes the file's octree, so only the chunks that matter are
 fetched and decompressed.
 
+`cloud.to_file("tile.copc.laz")` writes one: any LAZ reader reads it whole, and those that know the index read a part.
+
 ::: pointclouds.io.copc
+
+::: pointclouds.io.octree
 
 ## EPT engine (windowed reads)
 

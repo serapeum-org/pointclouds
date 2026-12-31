@@ -548,7 +548,7 @@ class TestWritingInParts:
         sink = LasWriter().open(tmp_path / "out.laz", records)
         without = records.select(("intensity",))
 
-        with pytest.raises(MissingDimensionError, match=r"'out.laz' needs the attributes .*'red'.*this one has"):
+        with pytest.raises(MissingDimensionError, match=r"one file needs the attributes .*'red'.*this one has"):
             sink.write(without)
         sink.abandon()
 

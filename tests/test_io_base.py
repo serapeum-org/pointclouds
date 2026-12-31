@@ -21,13 +21,14 @@ from pointclouds.io.base import (
     Header,
     Reader,
     Sink,
+    Unfinished,
     Window,
     WindowedReader,
     Writer,
 )
-from pointclouds.io.copc import CopcReader
+from pointclouds.io.copc import CopcReader, CopcWriter
 from pointclouds.io.ept import EptReader
-from pointclouds.io.las import LasReader
+from pointclouds.io.las import LasReader, LasWriter
 from pointclouds.io.splat import SplatReader
 from pointclouds.records import PointRecords
 
@@ -261,6 +262,11 @@ class TestFormatRegistry:
         with pytest.raises(UnsupportedFormatError, match=r"cannot write 'out.whole'.*\['.mem'\]"):
             formats.writer_for("out.whole")
 
+    def test_the_format_a_name_says_most_about_writes_it(self):
+        """`.copc.laz` ends in `.laz` too, which is LAZ however many formats read it."""
+        assert type(FORMATS.writer_for("tile.copc.laz")) is CopcWriter
+        assert type(FORMATS.writer_for("tile.laz")) is type(FORMATS.writer_for("a.b.LAZ")) is LasWriter
+
     def test_a_name_belongs_to_one_format(self, formats):
         """Registering another under it is a mistake; the same one again is not."""
         formats.register(MEMORY)
@@ -388,6 +394,34 @@ class TestOpen:
             FORMATS.open("survey.xyz")
         with pytest.raises(TypeError, match="must be a path or a file object"):
             FORMATS.open(5)
+
+
+class TestUnfinished:
+    """A file takes its place when it is whole."""
+
+    def test_it_replaces_what_was_there(self, tmp_path):
+        """At the end, and not before."""
+        path = tmp_path / "notes.txt"
+        path.write_text("old")
+
+        with Unfinished(path) as part:
+            part.write_text("new")
+            assert path.read_text() == "old"
+
+        assert [file.name for file in tmp_path.iterdir()] == ["notes.txt"]
+        assert path.read_text() == "new"
+
+    def test_a_failure_leaves_it(self, tmp_path):
+        """And nothing beside it."""
+        path = tmp_path / "notes.txt"
+        path.write_text("old")
+
+        with pytest.raises(OSError, match="disk full"), Unfinished(path) as part:
+            part.write_text("ne")
+            raise OSError("disk full")
+
+        assert [file.name for file in tmp_path.iterdir()] == ["notes.txt"]
+        assert path.read_text() == "old"
 
 
 class TestOnAServer:

@@ -44,6 +44,7 @@ __all__ = [
     "Header",
     "Reader",
     "Sink",
+    "Unfinished",
     "Window",
     "WindowedReader",
     "Writer",
@@ -401,6 +402,70 @@ class WindowedReader(Reader):
         """
 
 
+class Unfinished:
+    """A file that takes its place when it is whole.
+
+    It grows beside its destination, under the same name with `.part` added. A file that is there already is therefore
+    replaced by a whole one or not at all, and it can be the one being read. As a context manager it is finished at the
+    end of the block, and discarded when the block fails.
+
+    Attributes:
+        path: the destination.
+        part: where to write until then.
+
+    Examples:
+        - A failure leaves what was there:
+            ```python
+            >>> import tempfile
+            >>> path = Path(tempfile.mkdtemp()) / "notes.txt"
+            >>> _ = path.write_text("old")
+            >>> with Unfinished(path) as part:
+            ...     _ = part.write_text("new")
+            ...     raise OSError("disk full")
+            Traceback (most recent call last):
+                ...
+            OSError: disk full
+            >>> path.read_text(), len(list(path.parent.iterdir()))
+            ('old', 1)
+
+            ```
+    """
+
+    def __init__(self, path: str | os.PathLike[str]) -> None:
+        """Choose where to write; nothing is created yet.
+
+        Args:
+            path: the destination.
+        """
+        self.path = Path(path)
+        self.part = self.path.with_name(self.path.name + ".part")
+
+    def finish(self) -> Path:
+        """Move the file to its destination.
+
+        Returns:
+            The destination.
+        """
+        return self.part.replace(self.path)
+
+    def discard(self) -> None:
+        """Remove what was written."""
+        self.part.unlink(missing_ok=True)
+
+    def __enter__(self) -> Path:
+        """Return where to write."""
+        return self.part
+
+    def __exit__(
+        self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None
+    ) -> None:
+        """Finish the file, or discard it when the block raised."""
+        if error is None:
+            self.finish()
+        else:
+            self.discard()
+
+
 class Sink(ABC):
     """Takes a table at a time and writes them to one file.
 
@@ -544,6 +609,29 @@ class Format:
     writer: type[Writer] | None = None
     claims: Callable[[Any], bool] | None = None
 
+    def suffix_of(self, source: str | os.PathLike[str]) -> str:
+        """Return the suffix by which a path or URL is one of this format.
+
+        Args:
+            source: the path or the URL.
+
+        Returns:
+            The longest suffix of the format that the name ends in, in any case; empty when there is none.
+
+        Examples:
+            - The more of the name a format accounts for, the better it fits:
+                ```python
+                >>> indexed = Format("indexed", frozenset({".laz", ".copc.laz"}))
+                >>> indexed.suffix_of("tile.copc.LAZ"), indexed.suffix_of("tile.laz"), indexed.suffix_of("tile.las")
+                ('.copc.laz', '.laz', '')
+
+                ```
+        """
+        name = _name_of(source).lower()
+        return max(
+            (suffix for suffix in self.suffixes if name.endswith(suffix) and name != suffix), key=len, default=""
+        )
+
     def recognises(self, source: Any) -> bool:
         """Whether a source is, or may be, of this format.
 
@@ -562,7 +650,7 @@ class Format:
 
                 ```
         """
-        if isinstance(source, str | os.PathLike) and Path(_name_of(source)).suffix.lower() in self.suffixes:
+        if isinstance(source, str | os.PathLike) and self.suffix_of(source):
             return True
         return self.claims is not None and self.claims(source)
 
@@ -735,17 +823,19 @@ class FormatRegistry:
             needs: what the writer has to be able to do: :class:`Writer` or :class:`ChunkedWriter`.
 
         Returns:
-            A writer of the first format with that suffix that can do it.
+            A writer of the format with the longest suffix the name ends in, and of the first one of those: `.copc.laz`
+            is written as COPC, and `.laz` as LAZ although COPC reads it too.
 
         Raises:
             UnsupportedFormatError: when there is none, listing the suffixes that can be written. It is also a
                 `ValueError`.
         """
-        suffix = Path(path).suffix.lower()
         for _ in range(2):
-            for fmt in self:
-                if suffix in fmt.suffixes and fmt.writer is not None and issubclass(fmt.writer, needs):
-                    return fmt.writer()
+            fitting = [fmt for fmt in self._able("writer", needs) if fmt.suffix_of(path)]
+            if fitting:
+                writer = max(fitting, key=lambda fmt: len(fmt.suffix_of(path))).writer
+                assert writer is not None  # noqa: S101 - `_able` returns formats that have one
+                return writer()
             self.load_plugins()
         raise UnsupportedFormatError(
             f"cannot write {Path(path).name!r}; expected one of {self._suffixes('writer', needs)}"

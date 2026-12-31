@@ -37,25 +37,40 @@ transfer out of band.
 from __future__ import annotations
 
 import os
+import struct
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, BinaryIO, ClassVar
 
 import laspy
+import lazrs
 import numpy as np
 from laspy.copc import Bounds
 from laspy.errors import LaspyException, LazError
+from laspy.vlrs.known import LasZipVlr
+from laspy.vlrs.vlrlist import VLRList
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io.base import FileObject, Format, Window, WindowedReader
-from pointclouds.io.las import LasEncoding, LasHeaderInfo
+from pointclouds.io.base import Encoding, FileObject, Format, Unfinished, Window, WindowedReader, Writer
+from pointclouds.io.las import LasEncoding, LasHeaderInfo, LasPacker, LasWriter
+from pointclouds.io.octree import Octree
 from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
 
-__all__ = ["FORMAT", "CopcHeaderInfo", "CopcReader", "FileObject", "Source", "is_copc", "read_header", "read_window"]
+__all__ = [
+    "FORMAT",
+    "CopcHeaderInfo",
+    "CopcReader",
+    "CopcWriter",
+    "FileObject",
+    "Source",
+    "is_copc",
+    "read_header",
+    "read_window",
+]
 
 #: A COPC file is LAZ-compressed by definition (the octree is a chunk layout, and chunks only exist in LAZ), so
 #: an uncompressed `.las` can never be one.
@@ -127,15 +142,21 @@ def _resolve(source: Source) -> Path | FileObject:
         return source
     if not isinstance(source, (str, os.PathLike)):
         raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
-    resolved = Path(source)
-    if resolved.suffix.lower() not in _SUFFIXES:
-        raise UnsupportedFormatError(
-            f"{resolved.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
-            f"'.laz' (conventionally '.copc.laz')"
-        )
+    resolved = _named(source)
     if not resolved.is_file():
         raise FileNotFoundError(f"no such point cloud file: {resolved}")
     return resolved
+
+
+def _named(path: str | os.PathLike[str]) -> Path:
+    """Return a path whose name can be that of a COPC file, and refuse any other."""
+    named = Path(path)
+    if named.suffix.lower() not in _SUFFIXES:
+        raise UnsupportedFormatError(
+            f"{named.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
+            f"'.laz' (conventionally '.copc.laz')"
+        )
+    return named
 
 
 class CopcReader(WindowedReader):
@@ -189,7 +210,9 @@ class CopcReader(WindowedReader):
         with self._open() as reader:
             # The source is open and its header parsed, so keep it: asking for it later costs nothing more.
             self.__dict__.setdefault("header", self._describe(reader))
-            bounds = None if window.bbox is None else self._bounds(window.bbox, reader.header)
+            # An empty file has no extent to clamp a box to, and nothing to look for in it.
+            box = window.bbox if reader.header.point_count else None
+            bounds = None if box is None else self._bounds(box, reader.header)
             points = reader.query(bounds=bounds, resolution=window.resolution, level=window.level)
             crs = self.header.crs if self.header is not None else None
             return PointRecords.from_laspy(points, window.standard, extras=window.dimensions is None, crs=crs)
@@ -291,8 +314,130 @@ class CopcReader(WindowedReader):
         )
 
 
-#: COPC, as the registry knows it. It shares `.laz` with plain LAZ, and is asked for when a window is.
-FORMAT = Format("copc", frozenset(_SUFFIXES), CopcReader, claims=_is_file_object)
+class CopcWriter(Writer):
+    """Writes a `.copc.laz` file: a LAZ file whose points are ordered by the nodes of an octree, with an index.
+
+    Any LAZ reader reads it whole. One that knows the index reads a box or a coarse view of it alone, which
+    :class:`CopcReader` does. The points are written in another order than they had; which of them the first levels hold
+    is up to :class:`~pointclouds.io.octree.Octree`.
+
+    The points have to be in memory together. The index is one page, which a reader fetches whole: 32 bytes a node.
+
+    Examples:
+        - A coarse view of what was written, and all of it:
+            ```python
+            >>> import tempfile
+            >>> import numpy as np
+            >>> x, y = (axis.ravel() for axis in np.mgrid[0:200, 0:200] * 0.5)
+            >>> path = Path(tempfile.mkdtemp()) / "plane.copc.laz"
+            >>> reader = CopcReader(CopcWriter().write(PointRecords(x, y, x + y), path))
+            >>> reader.header.count, reader.header.spacing
+            (40000, 2.56)
+            >>> len(reader.window(Window(level=0))), len(reader.window(Window((10, 10, 12, 12))))
+            (3042, 25)
+
+            ```
+    """
+
+    options: ClassVar[frozenset[str]] = LasWriter.options
+
+    #: The start of the file's first VLR is fixed by the format, and so is its content: the info below, padded.
+    _INFO_SIZE: ClassVar[int] = 160
+
+    def write(
+        self,
+        records: PointRecords,
+        path: str | Path,
+        encoding: Encoding | None = None,
+        *,
+        scales: tuple[float, float, float] | None = None,
+        offsets: tuple[float, float, float] | None = None,
+        **options: Any,
+    ) -> Path:
+        """Write points to a file, replacing it by a whole one or not at all.
+
+        Args:
+            records: the points, with their CRS.
+            path: the file to write, by custom ending in `.copc.laz`.
+            encoding: how the file the points came from stored them; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            scales: the step coordinates are rounded to, per axis; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            offsets: what is subtracted from each axis; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            **options: none are known.
+
+        Returns:
+            The path written.
+
+        Raises:
+            UnsupportedFormatError: when the suffix is not `.laz`.
+            ValueError: when a point has no place, or an extra dimension has more than two axes.
+            OverflowError: when a value does not fit the stored representation.
+            TypeError: when an option is not known.
+        """
+        self._refuse(options)
+        packer = LasPacker(records, encoding, scales=scales, offsets=offsets)
+        points = packer.pack(records)
+        # The octree is built on the coordinates as they are stored: rounding can take a point across a plane.
+        places = np.column_stack([np.asarray(axis) for axis in (points.x, points.y, points.z)])
+        octree = Octree.around(places, step=float(min(packer.header.scales[:2])))
+        header = packer.header
+        header.update(points)
+        header.are_points_compressed = True
+        header.number_of_evlrs = 1
+        with Unfinished(_named(path)) as part, open(part, "wb") as handle:
+            self._write(handle, header, points.array, octree, places, records.get("gps_time"))
+        return Path(path)
+
+    def _write(
+        self,
+        handle: BinaryIO,
+        header: laspy.LasHeader,
+        points: np.ndarray,
+        octree: Octree,
+        places: np.ndarray,
+        times: np.ndarray,
+    ) -> None:
+        """Write the header, a compressed chunk per node, and the index; then the header again, now it is known.
+
+        Args:
+            handle: the file, empty.
+            header: the header, with the count and the extent of the points.
+            points: the packed records.
+            octree: the octree to spread them over.
+            places: the coordinates as they are stored.
+            times: the GPS time of each point, or an empty array.
+        """
+        info = laspy.VLR("copc", 1, "COPC info", bytes(self._INFO_SIZE))
+        header.vlrs.insert(0, info)
+        # Both the header and the compressor describe the chunks, so they are given the same object.
+        chunks = lazrs.LazVlr.new_for_compression(header.point_format.id, header.point_format.num_extra_bytes, True)
+        header.vlrs.append(LasZipVlr(chunks.record_data()))
+        header.write_to(handle)
+
+        compressor = lazrs.LasZipCompressor(handle, chunks)
+        compressor.reserve_offset_to_chunk_table()
+        entries = bytearray()
+        for node in octree.nodes(places):
+            start = handle.tell()
+            compressor.compress_many(points[node.points].tobytes())
+            compressor.finish_current_chunk()
+            entries += struct.pack("<4iQ2i", *node.key, start, handle.tell() - start, len(node.points))
+        compressor.done()
+
+        header.start_of_first_evlr = handle.tell()
+        index = laspy.VLR("copc", 1000, "COPC hierarchy", bytes(entries))
+        VLRList([index]).write_to(handle, as_extended=True)
+        first, last = (float(times.min()), float(times.max())) if len(times) else (0.0, 0.0)
+        info.record_data = struct.pack(
+            "<5d2Q2d", *octree.middle, octree.halfsize, octree.spacing, handle.tell() - len(entries), len(entries),
+            first, last,
+        ).ljust(self._INFO_SIZE, b"\0")  # fmt: skip
+        handle.seek(0)
+        header.write_to(handle, ensure_same_size=True)
+
+
+#: COPC, as the registry knows it. It shares `.laz` with plain LAZ: a file is taken for COPC when a window is asked
+#: for, and written as COPC when its name says so.
+FORMAT = Format("copc", frozenset({*_SUFFIXES, ".copc.laz"}), CopcReader, CopcWriter, claims=_is_file_object)
 
 
 def is_copc(source: Source) -> bool:

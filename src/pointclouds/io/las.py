@@ -29,13 +29,15 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
-from pointclouds.io.base import ChunkedReader, ChunkedWriter, Encoding, Format, Sink
+from pointclouds.io.base import ChunkedReader, ChunkedWriter, Encoding, Format, Sink, Unfinished
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
 __all__ = [
     "FORMAT",
+    "LasEncoding",
     "LasHeaderInfo",
+    "LasPacker",
     "LasReader",
     "LasSink",
     "LasWriter",
@@ -277,142 +279,42 @@ class LasReader(ChunkedReader):
         return None if self.header is None else self.header.crs
 
 
-class LasSink(Sink):
-    """Writes point tables to one `.las` or `.laz` file, one after another.
+class LasPacker:
+    """Turns point tables into the records of one LAS file.
 
-    Built by :meth:`LasWriter.open`. The file has the attributes of the table it was opened with, and every table
-    written has to carry the same ones.
+    It decides what the header says - the point format, the extra dimensions, and the grid the coordinates are stored
+    on - and packs every table to match. That is the same whether the records are then written one after another or by
+    the node of an octree.
 
-    It grows beside its destination, under the same name with `.part` added, and takes its place when it is finished. A
-    file that is there already is therefore replaced by a whole one or not at all, and can be the one being read.
+    Attributes:
+        header: the header, complete but for the point count and the extent.
+        attributes: the names of the attributes the file has.
     """
-
-    def __init__(self, path: Path, header: laspy.LasHeader, attributes: tuple[str, ...]) -> None:
-        """Create the file.
-
-        Args:
-            path: the file to write.
-            header: its header, with the extra dimensions declared.
-            attributes: the attributes every table has to carry.
-        """
-        self.path = path
-        self._attributes = attributes
-        self._part = path.with_name(path.name + ".part")
-        self._file = laspy.open(str(self._part), mode="w", header=header, do_compress=path.suffix.lower() == ".laz")
-
-    def write(self, records: PointRecords) -> None:
-        """Add points to the file.
-
-        Args:
-            records: the points, with the attributes the file was opened for.
-
-        Raises:
-            MissingDimensionError: when an attribute of the file is missing, or there is one the file does not have. It
-                is also a `ValueError`.
-            ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite.
-            OverflowError: when a value does not fit the stored representation; see :meth:`LasWriter.open`.
-        """
-        if set(records.attributes) != set(self._attributes):
-            raise MissingDimensionError(
-                f"every table written to {self.path.name!r} needs the attributes {sorted(self._attributes)}; this one "
-                f"has {sorted(records.attributes)}"
-            )
-        records.require_finite()
-        points = laspy.ScaleAwarePointRecord.zeros(len(records), header=self._file.header)
-        points.x, points.y, points.z = records.x, records.y, records.z
-        for name, values in records.attributes.items():
-            points[name] = values
-        self._file.write_points(points)
-
-    def close(self) -> Path:
-        """Finish the file: the header gets the point count and the extent.
-
-        Returns:
-            The path written.
-        """
-        self._file.close()
-        return self._part.replace(self.path)
-
-    def abandon(self) -> None:
-        """Remove the unfinished file."""
-        self._file.close()
-        self._part.unlink(missing_ok=True)
-
-
-class LasWriter(ChunkedWriter):
-    """Writes a `.las` or `.laz` file, whole or in parts.
-
-    The suffix picks the container: `.laz` is LAZ-compressed (via the core `lazrs` backend), `.las` is not. The output
-    is always LAS 1.4, in the smallest point format that holds the attributes present, so a cloud with RGB or NIR keeps
-    it. A standard dimension goes to its LAS field; any other attribute is written as an `ExtraBytes` dimension of its
-    own dtype.
-
-    **A written file carries every dimension its point format declares.** All of 6, 7 and 8 mandate `gps_time` (7 and 8
-    add RGB, 8 adds NIR). One the cloud does not carry is written zero-filled, so reading the file back shows it as
-    present.
-
-    Examples:
-        - A file written in parts, none of which knows of the others:
-            ```python
-            >>> import tempfile
-            >>> from pathlib import Path
-            >>> import numpy as np
-            >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5), {"intensity": np.arange(5)})
-            >>> path = Path(tempfile.mkdtemp()) / "parts.laz"
-            >>> with LasWriter().open(path, records) as sink:
-            ...     for chunk in records.chunks(2):
-            ...         sink.write(chunk)
-            >>> LasReader(path).read().column("intensity").tolist()
-            [0, 1, 2, 3, 4]
-
-            ```
-    """
-
-    options: ClassVar[frozenset[str]] = frozenset({"scales", "offsets"})
 
     #: How many steps from the offset a coordinate can lie, either way: it is stored in 32 bits.
     _REACH: ClassVar[int] = 2**31 - 1
 
-    def open(
+    def __init__(
         self,
-        path: str | Path,
         template: PointRecords,
         encoding: Encoding | None = None,
         *,
-        scales: tuple[float, float, float] | None = None,
-        offsets: tuple[float, float, float] | None = None,
-        **options: Any,
-    ) -> LasSink:
-        """Start a file.
+        scales: Sequence[float] | None = None,
+        offsets: Sequence[float] | None = None,
+    ) -> None:
+        """Build the header.
 
         Args:
-            path: the file to write; its suffix decides whether it is compressed.
-            template: a table with the attributes and the CRS the file will have. Its points are not written, but where
-                they lie decides the offsets when none are given.
-            encoding: the scales and offsets of the LAS file the points came from. With the same ones every coordinate
-                is stored as the whole number it was. An offset the points have moved too far away from is not used.
-            scales: the step coordinates are rounded to, per axis; `None` means those of `encoding`, or else a
-                centimetre (1e-7 degrees for longitude and latitude). Points too far apart for the step get a larger
-                one, unless it is given here.
-            offsets: the number subtracted from each axis before it is stored; `None` means those of `encoding`, or the
-                lowest coordinate of `template`, which keeps the stored integers in range.
-            **options: none are known.
-
-        Returns:
-            The sink to write to.
+            template: a table with the attributes and the CRS of the file, and where its points lie.
+            encoding: see :meth:`LasWriter.open`.
+            scales: see :meth:`LasWriter.open`.
+            offsets: see :meth:`LasWriter.open`.
 
         Raises:
-            UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
             ValueError: when an extra dimension has more than two axes.
-            TypeError: when an option is not known.
         """
-        self._refuse(options)
-        resolved = Path(path)
-        if resolved.suffix.lower() not in _SUFFIXES:
-            raise UnsupportedFormatError(
-                f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}"
-            )
-        header = laspy.LasHeader(version="1.4", point_format=self._point_format_for(template))
+        self.attributes = tuple(template.attributes)
+        self.header = header = laspy.LasHeader(version="1.4", point_format=self._point_format_for(template))
         stored = encoding if isinstance(encoding, LasEncoding) else LasEncoding.default_for(template.crs)
         steps = self._scales_for(template, stored.scales) if scales is None else scales
         header.scales = np.asarray(steps, dtype=np.float64)
@@ -421,7 +323,33 @@ class LasWriter(ChunkedWriter):
         if template.crs is not None:
             header.add_crs(template.crs)
         self._declare_extras(header, template)
-        return LasSink(resolved, header, tuple(template.attributes))
+
+    def pack(self, records: PointRecords) -> laspy.ScaleAwarePointRecord:
+        """Turn a table into records.
+
+        Args:
+            records: the points, with the attributes the file has.
+
+        Returns:
+            The records, one per point and in the same order.
+
+        Raises:
+            MissingDimensionError: when an attribute of the file is missing, or there is one the file does not have. It
+                is also a `ValueError`.
+            ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite.
+            OverflowError: when a value does not fit the stored representation.
+        """
+        if set(records.attributes) != set(self.attributes):
+            raise MissingDimensionError(
+                f"every table written to one file needs the attributes {sorted(self.attributes)}; this one has "
+                f"{sorted(records.attributes)}"
+            )
+        records.require_finite()
+        points = laspy.ScaleAwarePointRecord.zeros(len(records), header=self.header)
+        points.x, points.y, points.z = records.x, records.y, records.z
+        for name, values in records.attributes.items():
+            points[name] = values
+        return points
 
     @staticmethod
     def _point_format_for(records: PointRecords) -> int:
@@ -512,6 +440,126 @@ class LasWriter(ChunkedWriter):
             # A vector (N, k) extra is declared as a k-element field; a scalar (N,) extra as its plain dtype.
             extra_type = np.dtype((values.dtype, values.shape[1])) if values.ndim > 1 else values.dtype
             header.add_extra_dim(laspy.ExtraBytesParams(name=name, type=extra_type))
+
+
+class LasSink(Sink):
+    """Writes point tables to one `.las` or `.laz` file, one after another.
+
+    Built by :meth:`LasWriter.open`. The file has the attributes of the table it was opened with, and every table
+    written has to carry the same ones. It is an :class:`~pointclouds.io.base.Unfinished` file until it is closed.
+    """
+
+    def __init__(self, path: Path, packer: LasPacker) -> None:
+        """Create the file.
+
+        Args:
+            path: the file to write.
+            packer: what turns the tables into its records.
+        """
+        self.path = path
+        self._packer = packer
+        self._unfinished = Unfinished(path)
+        compress = path.suffix.lower() == ".laz"
+        self._file = laspy.open(str(self._unfinished.part), mode="w", header=packer.header, do_compress=compress)
+
+    def write(self, records: PointRecords) -> None:
+        """Add points to the file.
+
+        Args:
+            records: the points, with the attributes the file was opened for.
+
+        Raises:
+            ValueError: when the attributes are other ones, or a point has no place; see :meth:`LasPacker.pack`.
+            OverflowError: when a value does not fit the stored representation; see :meth:`LasWriter.open`.
+        """
+        self._file.write_points(self._packer.pack(records))
+
+    def close(self) -> Path:
+        """Finish the file: the header gets the point count and the extent.
+
+        Returns:
+            The path written.
+        """
+        self._file.close()
+        return self._unfinished.finish()
+
+    def abandon(self) -> None:
+        """Remove the unfinished file."""
+        self._file.close()
+        self._unfinished.discard()
+
+
+class LasWriter(ChunkedWriter):
+    """Writes a `.las` or `.laz` file, whole or in parts.
+
+    The suffix picks the container: `.laz` is LAZ-compressed (via the core `lazrs` backend), `.las` is not. The output
+    is always LAS 1.4, in the smallest point format that holds the attributes present, so a cloud with RGB or NIR keeps
+    it. A standard dimension goes to its LAS field; any other attribute is written as an `ExtraBytes` dimension of its
+    own dtype.
+
+    **A written file carries every dimension its point format declares.** All of 6, 7 and 8 mandate `gps_time` (7 and 8
+    add RGB, 8 adds NIR). One the cloud does not carry is written zero-filled, so reading the file back shows it as
+    present.
+
+    Examples:
+        - A file written in parts, none of which knows of the others:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5), {"intensity": np.arange(5)})
+            >>> path = Path(tempfile.mkdtemp()) / "parts.laz"
+            >>> with LasWriter().open(path, records) as sink:
+            ...     for chunk in records.chunks(2):
+            ...         sink.write(chunk)
+            >>> LasReader(path).read().column("intensity").tolist()
+            [0, 1, 2, 3, 4]
+
+            ```
+    """
+
+    options: ClassVar[frozenset[str]] = frozenset({"scales", "offsets"})
+
+    def open(
+        self,
+        path: str | Path,
+        template: PointRecords,
+        encoding: Encoding | None = None,
+        *,
+        scales: tuple[float, float, float] | None = None,
+        offsets: tuple[float, float, float] | None = None,
+        **options: Any,
+    ) -> LasSink:
+        """Start a file.
+
+        Args:
+            path: the file to write; its suffix decides whether it is compressed.
+            template: a table with the attributes and the CRS the file will have. Its points are not written, but where
+                they lie decides the offsets when none are given.
+            encoding: the scales and offsets of the LAS file the points came from. With the same ones every coordinate
+                is stored as the whole number it was. An offset the points have moved too far away from is not used.
+            scales: the step coordinates are rounded to, per axis; `None` means those of `encoding`, or else a
+                centimetre (1e-7 degrees for longitude and latitude). Points too far apart for the step get a larger
+                one, unless it is given here.
+            offsets: the number subtracted from each axis before it is stored; `None` means those of `encoding`, or the
+                lowest coordinate of `template`, which keeps the stored integers in range.
+            **options: none are known.
+
+        Returns:
+            The sink to write to.
+
+        Raises:
+            UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
+            ValueError: when an extra dimension has more than two axes.
+            TypeError: when an option is not known.
+        """
+        self._refuse(options)
+        resolved = Path(path)
+        if resolved.suffix.lower() not in _SUFFIXES:
+            raise UnsupportedFormatError(
+                f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}"
+            )
+        return LasSink(resolved, LasPacker(template, encoding, scales=scales, offsets=offsets))
 
 
 #: LAS and LAZ, as the registry knows them.
