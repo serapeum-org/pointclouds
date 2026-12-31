@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import builtins
 import importlib
+import sys
 from pathlib import Path
 
 import pytest
@@ -36,8 +37,29 @@ _CORE_MODULES = [
 ]
 
 
+@pytest.fixture
+def fresh_package():
+    """Import the package from scratch inside the test, then put the session's own modules back.
+
+    The check below has to *execute* each module's imports with pyramids blocked, which means importing it anew.
+    Reloading the live modules would do that too, but a reload rebuilds every class in place: the suite would then
+    hold two `PointCloud` classes, two copies of each exception, and so on, and any later `isinstance` or
+    `pytest.raises` comparing one against the other fails for a reason that has nothing to do with the test. So
+    the live modules are set aside, the test imports fresh copies, and the originals are restored afterwards.
+    """
+    saved = {name: module for name, module in sys.modules.items() if name.split(".")[0] == "pointclouds"}
+    for name in saved:
+        del sys.modules[name]
+    try:
+        yield
+    finally:
+        for name in [name for name in sys.modules if name.split(".")[0] == "pointclouds"]:
+            del sys.modules[name]
+        sys.modules.update(saved)
+
+
 @pytest.mark.parametrize("name", _CORE_MODULES)
-def test_core_module_imports_without_gis(name, monkeypatch):
+def test_core_module_imports_without_gis(name, monkeypatch, fresh_package):
     """Each core module imports even when pyramids/osgeo are unavailable."""
     real_import = builtins.__import__
 
@@ -48,7 +70,17 @@ def test_core_module_imports_without_gis(name, monkeypatch):
         return real_import(mod, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", _blocked)
-    importlib.reload(importlib.import_module(name))
+    module = importlib.import_module(name)
+
+    assert module.__name__ == name
+
+
+def test_the_fresh_import_does_not_replace_the_session_modules():
+    """After the import checks, the classes the suite imported at collection are still the live ones."""
+    from pointclouds import points
+
+    assert points.PointCloud is pointclouds.PointCloud
+    assert sys.modules["pointclouds"] is pointclouds
 
 
 #: The engine packages. They sit below the `PointCloud` facade, so they may not import it: the facade imports
