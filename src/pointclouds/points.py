@@ -341,29 +341,9 @@ class PointCloud:
             >>> PointCloud.read_file(out).classification.tolist()  # doctest: +SKIP
             [2, 2, 5]
         """
-        records = self.records
         if Path(path).suffix.lower() in _splat.SUFFIXES:
-            return _splat.write(
-                path,
-                x=records.x,
-                y=records.y,
-                z=records.z,
-                scale=self.scale,
-                rotation=self.rotation,
-                opacity=self.opacity,
-                color=self.color,
-            )
-        _las.write(
-            path,
-            records.x,
-            records.y,
-            records.z,
-            attributes=dict(records.attributes),
-            crs=records.crs,
-            scales=scales,
-            offsets=offsets,
-        )
-        return Path(path)
+            return _splat._write_records(path, self.records)
+        return _las._write_records(path, self.records, scales=scales, offsets=offsets)
 
     def load(self) -> PointCloud:
         """Read this cloud's record arrays if they are not in memory yet.

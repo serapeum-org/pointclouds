@@ -168,6 +168,20 @@ class TestStreaming:
         assert [c["x"].size for c in chunks] == [20, 20, 10]
         np.testing.assert_allclose(np.concatenate([c["x"] for c in chunks]), cloud.x)
 
+    def test_an_empty_coloured_cloud_keeps_a_format_with_colour(self, tmp_path):
+        """A zero-point result that has RGB columns is written to point format 7, so the columns survive."""
+        cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), red=[1], green=[2], blue=[3])
+        nothing = cloud.clip(bbox=(5.0, 5.0, 6.0, 6.0))
+
+        header = las.read_header(nothing.to_file(tmp_path / "nothing.laz"))
+
+        assert (header.count, header.point_format) == (0, 7)
+
+    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path):
+        """`las.write` hands values over uncast: 257 in the 4-bit return field is an error, not a wrapped 1."""
+        with pytest.raises(OverflowError):
+            las.write(tmp_path / "a.las", np.zeros(1), np.zeros(1), np.zeros(1), attributes={"return_number": [257]})
+
     def test_iter_chunks_yields_clouds_with_the_crs(self, tmp_path):
         """`PointCloud.iter_chunks` yields eager clouds carrying the file's CRS."""
         out = _rich_cloud(50).to_file(tmp_path / "stream.laz")

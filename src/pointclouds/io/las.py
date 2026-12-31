@@ -205,21 +205,20 @@ def _iter_records(
             yield PointRecords.from_laspy(chunk, requested, crs=crs)
 
 
-def _point_format_for(attributes: dict[str, np.ndarray]) -> int:
+def _point_format_for(records: PointRecords) -> int:
     """Pick the smallest LAS 1.4 point format that carries the attributes present.
 
     Args:
-        attributes: the non-coordinate arrays to write; an empty array counts as absent.
+        records: the points to be written.
 
     Returns:
         A point format id: ``8`` when ``nir`` is present, ``7`` when RGB is present, else ``6``. All three are
         the LAS 1.4 formats with ``gps_time`` and the wide (16-bit) class/return fields, so the canonical
         attribute table round-trips without truncation.
     """
-    present = {name for name, values in attributes.items() if getattr(values, "size", 0)}
-    if "nir" in present:
+    if "nir" in records:
         return 8
-    if {"red", "green", "blue"} & present:
+    if any(channel in records for channel in ("red", "green", "blue")):
         return 7
     return 6
 
@@ -268,91 +267,89 @@ def write(
             bit width (e.g. ``return_number`` above 15 on a point format with a 4-bit return field). The write
             path does no range clamping; pick ``scales`` / ``offsets`` (or values) that fit.
     """
+    # cast=False: the values go to the file as given. laspy range-checks the bit-packed fields and raises
+    # OverflowError; casting to the canonical uint8 first would wrap 257 to a valid-looking 1 and hide it.
+    records = PointRecords(x, y, z, attributes, crs=crs, cast=False)
+    _write_records(path, records, scales=scales, offsets=offsets)
+
+
+def _write_records(
+    path: str | Path,
+    records: PointRecords,
+    *,
+    scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
+    offsets: tuple[float, float, float] | None = None,
+) -> Path:
+    """Write a point table to `path` as ``.las`` / ``.laz``.
+
+    The table is already validated - its columns line up and only carry what is there - so this checks only what
+    is specific to the format.
+
+    Args:
+        path: destination file; the suffix decides compression.
+        records: the points to write, with their CRS.
+        scales: see :func:`write`.
+        offsets: see :func:`write`.
+
+    Returns:
+        The path written.
+
+    Raises:
+        UnsupportedFormatError: when the suffix is neither ``.las`` nor ``.laz``.
+        ValueError: when an extra dimension has more than two axes.
+    """
     resolved = Path(path)
     if resolved.suffix.lower() not in _SUFFIXES:
         raise UnsupportedFormatError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    z = np.asarray(z, dtype=np.float64)
-    n = x.shape[0]
-    attributes = _validated_write_attributes(attributes, n)
 
-    header = laspy.LasHeader(version="1.4", point_format=_point_format_for(attributes))
+    header = laspy.LasHeader(version="1.4", point_format=_point_format_for(records))
     header.scales = np.asarray(scales, dtype=np.float64)
-    header.offsets = np.asarray(offsets if offsets is not None else _default_offsets(x, y, z, n), dtype=np.float64)
-    if crs is not None:
-        header.add_crs(crs)
-    extra = _declare_extra_dims(header, attributes)
+    header.offsets = np.asarray(offsets if offsets is not None else _default_offsets(records), dtype=np.float64)
+    if records.crs is not None:
+        header.add_crs(records.crs)
+    _declare_extra_dims(header, records)
 
     las = laspy.LasData(header)
-    las.x, las.y, las.z = x, y, z
-    _assign_attributes(las, attributes, extra)
+    las.x, las.y, las.z = records.x, records.y, records.z
+    # write targets point formats 6-8, which declare every canonical dimension by its canonical name, so each
+    # standard name is the right field here; the extras were declared above under their own names.
+    for name, values in records.attributes.items():
+        setattr(las, name, values)
     las.write(str(resolved))
+    return resolved
 
 
-def _validated_write_attributes(attributes: dict[str, np.ndarray] | None, n: int) -> dict[str, np.ndarray]:
-    """Lower-case the attribute names and check each array's length against the point count.
-
-    Args:
-        attributes: the caller's attribute mapping, or ``None``.
-        n: the point count ``len(x)``.
-
-    Returns:
-        The attributes as arrays keyed by lower-case name.
-
-    Raises:
-        ValueError: when an attribute's point-axis length is neither 0 (absent) nor ``n``.
-    """
-    normalised = {name.lower(): np.asarray(values) for name, values in (attributes or {}).items()}
-    for name, values in normalised.items():
-        # Point-axis count: the first axis for a 1-D/vector array, 1 for a 0-d scalar - so a vector (N, k) extra
-        # is validated on N (not N*k) and a scalar gives a clean ValueError, not len()'s TypeError.
-        count = values.shape[0] if values.ndim else 1
-        if values.size and count != n:
-            raise ValueError(f"{name} has length {count}, expected 0 or {n}")
-    return normalised
-
-
-def _default_offsets(x: np.ndarray, y: np.ndarray, z: np.ndarray, n: int) -> tuple[float, float, float]:
-    """Default header offsets: each axis's own minimum (0.0 for an empty cloud).
+def _default_offsets(records: PointRecords) -> tuple[float, float, float]:
+    """Default header offsets: each axis's own minimum (0.0 for a table with no points).
 
     z is offset by its own minimum like x and y, so a large-magnitude band is representable on every axis alike
     (a hard-coded z offset of 0.0 would overflow the scaled int32 for a large z while x/y, offset by their min,
     would not).
 
     Args:
-        x: x-coordinates.
-        y: y-coordinates.
-        z: z-coordinates.
-        n: the point count; ``0`` gives ``(0.0, 0.0, 0.0)`` since there is no minimum.
+        records: the points to be written.
 
     Returns:
         The ``(x, y, z)`` offsets.
     """
-    return (_axis_offset(x, n), _axis_offset(y, n), _axis_offset(z, n))
+    if len(records) == 0:
+        return (0.0, 0.0, 0.0)
+    return (float(records.x.min()), float(records.y.min()), float(records.z.min()))
 
 
-def _axis_offset(values: np.ndarray, n: int) -> float:
-    """One axis's default offset: its minimum, or ``0.0`` for an empty cloud."""
-    return float(values.min()) if n else 0.0
-
-
-def _declare_extra_dims(header: laspy.LasHeader, attributes: dict[str, np.ndarray]) -> set[str]:
-    """Declare every non-canonical attribute on ``header`` as an ``ExtraBytes`` dimension and return their names.
+def _declare_extra_dims(header: laspy.LasHeader, records: PointRecords) -> None:
+    """Declare every non-standard attribute on ``header`` as an ``ExtraBytes`` dimension.
 
     Args:
         header: the header to add the extra dimensions to.
-        attributes: the validated attribute mapping.
-
-    Returns:
-        The set of extra (non-canonical) attribute names.
+        records: the points to be written.
 
     Raises:
         ValueError: when an extra array has more than two axes (write supports scalar or vector extras only).
     """
-    extra = {name for name in attributes if name not in STANDARD}
-    for name in extra:
-        values = attributes[name]
+    for name, values in records.attributes.items():
+        if name in STANDARD:
+            continue
         if values.ndim > 2:
             raise ValueError(
                 f"{name!r} extra dimension has {values.ndim} axes; write supports a scalar (N,) or vector "
@@ -361,19 +358,3 @@ def _declare_extra_dims(header: laspy.LasHeader, attributes: dict[str, np.ndarra
         # A vector (N, k) extra is declared as a k-element field; a scalar (N,) extra as its plain dtype.
         extra_type = np.dtype((values.dtype, values.shape[1])) if values.ndim > 1 else values.dtype
         header.add_extra_dim(laspy.ExtraBytesParams(name=name, type=extra_type))
-    return extra
-
-
-def _assign_attributes(las: laspy.LasData, attributes: dict[str, np.ndarray], extra: set[str]) -> None:
-    """Write each attribute array onto its LAS field (standard dims) or ExtraBytes dimension.
-
-    Args:
-        las: the in-memory cloud to populate.
-        attributes: the validated attribute mapping.
-        extra: the extra (non-canonical) names, from :func:`_declare_extra_dims`.
-    """
-    for name, values in attributes.items():
-        # A present-but-empty standard dim is skipped (absent); write targets point formats 6-8, which declare
-        # every canonical dimension by its canonical name, so each standard name is the right field here.
-        if name in extra or values.size:
-            setattr(las, name, values)

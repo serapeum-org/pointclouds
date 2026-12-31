@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
+from pointclouds.records import PointRecords
 from pointclouds.schema import SPLAT
 
 __all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat", "write", "write_3dgs_ply", "write_splat"]
@@ -296,24 +297,94 @@ def write(
     Raises:
         ValueError: when the suffix is not a splat container, or an attribute array is absent (empty).
     """
-    suffix = Path(path).suffix.lower()
-    writers = {_SPLAT_SUFFIX: write_splat, _PLY_SUFFIX: write_3dgs_ply}
-    if suffix not in writers:
-        raise UnsupportedFormatError(
-            f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}"
-        )
-    return writers[suffix](path, x=x, y=y, z=z, scale=scale, rotation=rotation, opacity=opacity, color=color)
+    records = PointRecords(
+        x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False
+    )
+    return _write_records(path, records)
 
 
-def _require_splat_attributes(scale: np.ndarray, rotation: np.ndarray, opacity: np.ndarray, color: np.ndarray) -> None:
-    """Raise a clear error naming any splat attribute the cloud does not carry (an empty array)."""
-    given = dict(zip(SPLAT.names, (scale, rotation, opacity, color), strict=True))
-    missing = [name for name, array in given.items() if np.asarray(array).size == 0]
+def _splat_columns(records: PointRecords) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return the `scale`, `rotation`, `opacity` and `color` columns, or name the ones that are missing.
+
+    Args:
+        records: the points to be written.
+
+    Returns:
+        The four splat columns, in :data:`~pointclouds.schema.SPLAT` order.
+
+    Raises:
+        MissingDimensionError: when the table does not carry all four.
+    """
+    missing = [name for name in SPLAT if name not in records]
     if missing:
         raise MissingDimensionError(
             f"cannot write a Gaussian splat file: the cloud carries no {missing} "
             f"(a splat set needs scale, rotation, opacity and color)"
         )
+    scale, rotation, opacity, color = (records.column(name) for name in SPLAT)
+    return scale, rotation, opacity, color
+
+
+def _write_records(path: str | Path, records: PointRecords) -> Path:
+    """Write a splat table to `path`, the suffix picking the `.splat` or 3DGS `.ply` container.
+
+    Args:
+        path: destination; the suffix decides the container.
+        records: the points to write; must carry the four splat attributes.
+
+    Returns:
+        The path written.
+
+    Raises:
+        UnsupportedFormatError: when the suffix is not a splat container.
+        MissingDimensionError: when the table lacks a splat attribute.
+    """
+    writers = {_SPLAT_SUFFIX: _write_splat_records, _PLY_SUFFIX: _write_ply_records}
+    suffix = Path(path).suffix.lower()
+    if suffix not in writers:
+        raise UnsupportedFormatError(
+            f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}"
+        )
+    return writers[suffix](path, records)
+
+
+def _write_splat_records(path: str | Path, records: PointRecords) -> Path:
+    """Write a splat table as a `.splat` file. See :func:`write_splat` for the encoding."""
+    scale, rotation, opacity, color = _splat_columns(records)
+    packed = np.zeros(len(records), dtype=_SPLAT_DTYPE)
+    packed["position"] = records.stack().astype(np.float32)
+    packed["scale"] = scale.astype(np.float32)
+    packed["rgba"][:, :3] = np.clip(np.rint(color * 255.0), 0, 255).astype(np.uint8)
+    packed["rgba"][:, 3] = np.clip(np.rint(opacity * 255.0), 0, 255).astype(np.uint8)
+    packed["rotation"] = np.clip(np.rint(rotation * 128.0 + 128.0), 0, 255).astype(np.uint8)
+    Path(path).write_bytes(packed.tobytes())
+    return Path(path)
+
+
+def _write_ply_records(path: str | Path, records: PointRecords) -> Path:
+    """Write a splat table as a 3DGS `.ply` file. See :func:`write_3dgs_ply` for the encoding."""
+    scale, rotation, opacity, color = _splat_columns(records)
+    scale_log = np.log(scale.astype(np.float64))
+    clamped = np.clip(opacity.astype(np.float64), 1e-6, 1.0 - 1e-6)
+    f_dc = (color.astype(np.float64) - 0.5) / _SH_C0
+    rotation = rotation.astype(np.float32)
+
+    table = np.zeros(len(records), dtype=np.dtype([(field, "<f4") for field in _PLY_WRITE_FIELDS]))
+    table["x"], table["y"], table["z"] = records.x, records.y, records.z
+    for axis in range(3):
+        table[f"scale_{axis}"] = scale_log[:, axis]
+        table[f"f_dc_{axis}"] = f_dc[:, axis]
+    for axis in range(4):
+        table[f"rot_{axis}"] = rotation[:, axis]
+    table["opacity"] = np.log(clamped / (1.0 - clamped))
+
+    header = ["ply", "format binary_little_endian 1.0", f"element vertex {len(records)}"]
+    header += [f"property float {field}" for field in _PLY_WRITE_FIELDS]
+    header += ["end_header", ""]
+    with open(path, "wb") as handle:
+        handle.write("\n".join(header).encode("ascii"))
+        handle.write(table.tobytes())
+    return Path(path)
 
 
 def write_splat(
@@ -349,15 +420,10 @@ def write_splat(
     Raises:
         ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
     """
-    _require_splat_attributes(scale, rotation, opacity, color)
-    records = np.zeros(len(x), dtype=_SPLAT_DTYPE)
-    records["position"] = np.stack([x, y, z], axis=1).astype(np.float32)
-    records["scale"] = np.asarray(scale, dtype=np.float32)
-    records["rgba"][:, :3] = np.clip(np.rint(np.asarray(color) * 255.0), 0, 255).astype(np.uint8)
-    records["rgba"][:, 3] = np.clip(np.rint(np.asarray(opacity) * 255.0), 0, 255).astype(np.uint8)
-    records["rotation"] = np.clip(np.rint(np.asarray(rotation) * 128.0 + 128.0), 0, 255).astype(np.uint8)
-    Path(path).write_bytes(records.tobytes())
-    return Path(path)
+    records = PointRecords(
+        x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False
+    )
+    return _write_splat_records(path, records)
 
 
 def write_3dgs_ply(
@@ -394,28 +460,7 @@ def write_3dgs_ply(
     Raises:
         ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
     """
-    _require_splat_attributes(scale, rotation, opacity, color)
-    count = len(x)
-    scale_log = np.log(np.asarray(scale, dtype=np.float64))
-    clamped = np.clip(np.asarray(opacity, dtype=np.float64), 1e-6, 1.0 - 1e-6)
-    opacity_logit = np.log(clamped / (1.0 - clamped))
-    f_dc = (np.asarray(color, dtype=np.float64) - 0.5) / _SH_C0
-    rotation = np.asarray(rotation, dtype=np.float32)
-
-    record = np.dtype([(field, "<f4") for field in _PLY_WRITE_FIELDS])
-    table = np.zeros(count, dtype=record)
-    table["x"], table["y"], table["z"] = x, y, z
-    for axis in range(3):
-        table[f"scale_{axis}"] = scale_log[:, axis]
-        table[f"f_dc_{axis}"] = f_dc[:, axis]
-    for axis in range(4):
-        table[f"rot_{axis}"] = rotation[:, axis]
-    table["opacity"] = opacity_logit
-
-    header = ["ply", "format binary_little_endian 1.0", f"element vertex {count}"]
-    header += [f"property float {field}" for field in _PLY_WRITE_FIELDS]
-    header += ["end_header", ""]
-    with open(path, "wb") as handle:
-        handle.write("\n".join(header).encode("ascii"))
-        handle.write(table.tobytes())
-    return Path(path)
+    records = PointRecords(
+        x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False
+    )
+    return _write_ply_records(path, records)
