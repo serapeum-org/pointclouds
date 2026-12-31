@@ -21,7 +21,7 @@ eager and carries no header, so its ``count`` and ``bounds`` describe the window
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
@@ -725,44 +725,49 @@ class PointCloud:
             return self.apply(points)
         return self._from_records(self.records.take(np.asarray(points)))
 
-    def filter(
-        self,
-        *,
-        classification: int | Iterable[int] | None = None,
-        return_number: int | Iterable[int] | None = None,
-        intensity: int | Iterable[int] | None = None,
-        bbox: tuple[float, float, float, float] | None = None,
-    ) -> PointCloud:
+    def filter(self, *, bbox: tuple[float, float, float, float] | None = None, **criteria: Any) -> PointCloud:
         """Keep the points matching every given criterion, returning a new cloud.
 
-        Each attribute criterion is a membership test - a scalar keeps points equal to it, an iterable keeps
-        points whose value is in the set - and the criteria are ANDed together. Passing no criterion returns a
-        copy of the whole cloud.
+        A criterion is any column the cloud carries, a coordinate or an extra dimension included, and what to keep of
+        it: a value, an iterable of values, or a `(low, high)` range with both ends included. The criteria are ANDed
+        together. Passing none returns a copy of the whole cloud.
+
+        A two-value tuple is a range on a column of fractions, such as `z` or `gps_time`, and on any column when one
+        end is `None`. On a column of whole numbers it is two values: `classification=(2, 5)` keeps classes 2 and 5.
+        For a closed range there, give `range(100, 201)`, or pass :meth:`select` an
+        :class:`~pointclouds.ops.filter.AttributeRange`.
 
         Args:
-            classification: an ASPRS class code, or an iterable of them, to keep (e.g. `2` for ground).
-            return_number: a return number, or an iterable of them, to keep.
-            intensity: an intensity value, or an iterable of them, to keep.
             bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included. An infinite edge leaves that
                 side open.
+            **criteria: column name to what to keep, such as `classification=2` for the ground. `None` is ignored.
 
         Returns:
             A new cloud holding only the matching points, every array subset in step. The original is untouched.
 
         Raises:
-            ValueError: when a criterion names an attribute this cloud does not carry, or `bbox` is malformed.
+            MissingDimensionError: when a criterion names a standard dimension this cloud does not carry. It is also a
+                `ValueError`. A cloud with no points is never refused.
+            UnknownDimensionError: when a criterion is neither a column of this cloud nor a standard dimension. It is
+                also a `KeyError`.
+            ValueError: when `bbox` or a range is malformed.
 
         Examples:
-            >>> import numpy as np
-            >>> cloud = PointCloud(
-            ...     x=np.arange(4.0), y=np.zeros(4), z=np.zeros(4),
-            ...     classification=np.array([2, 5, 2, 6], dtype=np.uint8),
-            ... )
-            >>> len(cloud.filter(classification=2))
-            2
+            - Two classes, and first returns in a slice of heights:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(
+                ...     x=np.arange(4.0), y=np.zeros(4), z=np.array([1.0, 3.0, 4.0, 9.0]),
+                ...     classification=[2, 5, 2, 6], return_number=[1, 1, 2, 1],
+                ... )
+                >>> cloud.filter(classification=[2, 5]).x.tolist()
+                [0.0, 1.0, 2.0]
+                >>> cloud.filter(z=(2, 5), return_number=1).x.tolist()
+                [1.0]
+
+                ```
         """
-        criteria = {"classification": classification, "return_number": return_number, "intensity": intensity}
-        return self.select(AttributeSelector.matching(criteria, bbox))
+        return self.select(AttributeSelector.matching(criteria, self.records, bbox))
 
     def decimate(
         self,

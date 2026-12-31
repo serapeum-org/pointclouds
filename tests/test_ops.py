@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import Surface
 from pointclouds.ops.filter import AttributeIn
 from pointclouds.ops.merge import merge_arrays
@@ -137,6 +138,64 @@ class TestFilter:
         attributed_cloud.filter(classification=2)
 
         assert len(attributed_cloud) == 4
+
+
+class TestFilterOnAnyDimension:
+    """Any column a cloud carries can be a criterion, by value or by range."""
+
+    @pytest.fixture
+    def cloud(self) -> PointCloud:
+        """Ten points with heights 0 to 9, a return number, a user byte and a fractional extra dimension."""
+        ten = np.arange(10)
+        return PointCloud(
+            ten, ten, ten, return_number=1 + ten % 2, user_data=ten // 5, intensity=100 * ten, amplitude=ten / 10
+        )
+
+    def test_a_height_range_with_another_criterion(self, cloud):
+        """Both ends of the range are included, and the criteria are ANDed."""
+        assert cloud.filter(z=(2, 5), return_number=1).z.tolist() == [2.0, 4.0]
+
+    @pytest.mark.parametrize(
+        ("criteria", "expected"),
+        [
+            ({"user_data": 1}, [5, 6, 7, 8, 9]),
+            ({"amplitude": (0.25, 0.5)}, [3, 4, 5]),
+            ({"Amplitude": 0.5}, [5]),
+            ({"x": [1, 8]}, [1, 8]),
+            ({"z": (None, 1.5)}, [0, 1]),
+            ({"z": (8, None)}, [8, 9]),
+            ({"intensity": (700, None)}, [7, 8, 9]),
+            ({"intensity": range(150, 401)}, [2, 3, 4]),
+            ({"z": None}, list(range(10))),
+        ],
+        ids=str,
+    )
+    def test_by_value_or_by_range(self, cloud, criteria, expected):
+        """Whole numbers, fractions, coordinates and extras alike."""
+        assert cloud.filter(**criteria).z.tolist() == expected
+
+    def test_a_pair_on_whole_numbers_is_two_values(self, cloud):
+        """`classification=(2, 5)` has always meant 2 or 5, and still does."""
+        assert cloud.filter(intensity=(200, 500)).z.tolist() == [2.0, 5.0]
+
+    def test_a_masked_point_is_in_no_range(self, cloud):
+        """A reprojection can leave `NaN` heights; they do not pass for low or high."""
+        cloud.z[3] = np.nan
+
+        assert cloud.filter(z=(None, 4)).x.tolist() == [0.0, 1.0, 2.0, 4.0]
+
+    def test_a_name_that_is_nowhere_is_refused(self, cloud):
+        """A typo is reported with what there is; a known dimension that is missing is told apart."""
+        with pytest.raises(UnknownDimensionError, match="amplitud'.*'amplitude'"):
+            cloud.filter(amplitud=0.5)
+        with pytest.raises(MissingDimensionError, match="carries no gps_time"):
+            cloud.filter(gps_time=(0, 1))
+
+    @pytest.mark.parametrize("ends", [(5, 2), (float("nan"), 2)], ids=["inverted", "nan"])
+    def test_a_range_nothing_can_be_in_is_refused(self, cloud, ends):
+        """Better than an empty cloud and no reason."""
+        with pytest.raises(ValueError, match="'z' needs low <= high"):
+            cloud.filter(z=ends)
 
 
 class TestApplyAndSelect:
