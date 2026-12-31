@@ -14,11 +14,13 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.classify.ground import ZhangGroundClassifier
+from pointclouds.classify.noise import NoiseClassifier
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
 from pointclouds.ops.clip import InBBox, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
 from pointclouds.ops.filter import AttributeIn, AttributeRange
+from pointclouds.ops.outliers import RadiusOutlier, StatisticalOutlier
 from pointclouds.ops.pipeline import Pipeline
 from pointclouds.ops.reproject import Reprojection
 from pointclouds.records import PointRecords
@@ -34,7 +36,10 @@ EXAMPLES: list[Operation] = [
     InBBox((20, 0, float("inf"), 70)),
     InPolygon(RING),
     Pipeline((AttributeIn("classification", [2, 5]), InPolygon(RING), Reprojection("EPSG:32631"))),
+    NoiseClassifier(RadiusOutlier(6.0, min_neighbours=6)),
+    RadiusOutlier(6.0, min_neighbours=6),
     RandomSample(fraction=0.5, seed=3),
+    StatisticalOutlier(k=5, multiplier=1.0),
     Reprojection("EPSG:32631", on_invalid="drop"),
     VoxelSample(15.0),
     ZhangGroundClassifier(cell_size=10.0, window_cells=3),

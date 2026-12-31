@@ -38,6 +38,10 @@ Every step that turns one cloud into another is an object: `PointCloud.filter`, 
 
 ::: pointclouds.ops.decimate
 
+### Find outliers
+
+::: pointclouds.ops.outliers
+
 ### Reproject
 
 ::: pointclouds.ops.reproject
@@ -75,6 +79,10 @@ A classifier gives every point an ASPRS class code. `PointCloud.classify_ground`
 ### Ground
 
 ::: pointclouds.classify.ground
+
+### Noise
+
+::: pointclouds.classify.noise
 
 ### Trees
 

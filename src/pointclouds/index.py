@@ -147,6 +147,26 @@ class SpatialIndex:
         """
         return self._tree.query_ball_point(targets, r=radius)
 
+    def crowding(self, radius: float) -> np.ndarray:
+        """Count the other indexed points within `radius` of each indexed point.
+
+        Args:
+            radius: the search distance, in the coordinates' own units. A point exactly `radius` away is counted.
+
+        Returns:
+            `(N,)` int array. Points at the same place count each other; a point never counts itself.
+
+        Examples:
+            - On a line, the middle point has two others within reach:
+                ```python
+                >>> import numpy as np
+                >>> SpatialIndex(np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])).crowding(1.0).tolist()
+                [1, 2, 1]
+
+                ```
+        """
+        return self._tree.query_ball_point(self._tree.data, r=radius, return_length=True) - 1
+
     def neighbours(self, k: int) -> tuple[np.ndarray, np.ndarray]:
         """Find each indexed point's `k` nearest neighbours, not counting the point itself.
 
