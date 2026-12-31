@@ -147,6 +147,7 @@ class ZhangGroundClassifier(GroundClassifier, kind="classify.ground.zhang"):
 
         if not len(records):
             return np.empty(0, dtype=np.uint8)
+        records.require_finite(("x", "y"))
         # Points sharing one x or one y have an extent with no area, which still gets one column or row here.
         grid = GridGeometry.from_extent(records.bounds, self.cell_size, allow_degenerate=True)
         row, col = grid.cell_index(records.x, records.y)
@@ -252,6 +253,7 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
 
         if not len(records):
             return np.empty(0, dtype=np.uint8)
+        records.require_finite()
         cell = np.floor(records.stack(("y", "x")) / self.cell_size).astype(np.int64)
         row, col = (cell - cell.min(axis=0)).T
         surface = np.full((row.max() + 1, col.max() + 1), np.inf)
@@ -339,6 +341,7 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
         """
         if not len(records):
             return np.empty(0, dtype=np.uint8)
+        records.require_finite()
         xyz = records.stack() - [records.x.min(), records.y.min(), 0.0]
         ground = self._lowest(records, self.seed_size)
         frame = self._frame(xyz, ground)

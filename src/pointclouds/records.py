@@ -663,6 +663,38 @@ but not others; give every cloud the dimension, or none
             )
         return np.column_stack(columns) if columns else np.empty((width, 0), dtype=float)
 
+    def require_finite(self, axes: Sequence[str] = ("x", "y", "z")) -> None:
+        """Refuse to go on when a point has no place.
+
+        A reprojection with `on_invalid="mask"` leaves points whose coordinates are `NaN`. For work that looks at more
+        than one point they are poison: the lowest corner of the cloud becomes `NaN`, and with it every cell and every
+        distance counted from there.
+
+        Args:
+            axes: the coordinates that have to be finite.
+
+        Raises:
+            ValueError: when a point has one that is not, saying how many do and how to leave them out.
+
+        Examples:
+            - One of two points was masked:
+                ```python
+                >>> import numpy as np
+                >>> PointRecords(np.array([1.0, np.nan]), np.zeros(2), np.zeros(2)).require_finite()
+                Traceback (most recent call last):
+                    ...
+                ValueError: 1 of 2 points have no finite place; leave them out first, with \
+cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
+
+                ```
+        """
+        placed = np.isfinite(self.stack(axes)).all(axis=1)
+        if missing := len(self) - int(np.count_nonzero(placed)):
+            raise ValueError(
+                f"{missing} of {len(self)} points have no finite place; leave them out first, with "
+                "cloud.select(np.isfinite(cloud.to_array()).all(axis=1))"
+            )
+
     def lowest_at_each_place(self) -> np.ndarray:
         """Find the lowest point at every x/y, for a surface that can have one height per place.
 
@@ -698,7 +730,7 @@ but not others; give every cloud the dimension, or none
             the same `dims` returns the same object, so several operations on one table share one tree.
 
         Raises:
-            ValueError: when `dims` is neither `2` nor `3`.
+            ValueError: when `dims` is neither `2` nor `3`, or a point has a coordinate that is not finite.
 
         Examples:
             - The index is built once:
@@ -714,6 +746,7 @@ but not others; give every cloud the dimension, or none
         """
         if dims not in (2, 3):
             raise ValueError(f"dims must be 2 or 3; got {dims!r}")
+        self.require_finite(_COORDINATES[:dims])
         axes = np.column_stack((self._x, self._y) if dims == 2 else (self._x, self._y, self._z))
         held = self._index.get(dims)
         # Comparing the coordinates is a single pass over them; building the tree is far more. Without the check, a

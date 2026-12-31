@@ -69,6 +69,7 @@ class HeightAboveGround(Annotator, kind="height.ground"):
         """
         if not len(records):
             return {"height_above_ground": np.empty(0)}
+        records.require_finite()
         ground = records.take(records.column("classification") == GroundClassifier.GROUND)
         if not len(ground):
             raise ValueError("no point is classified as ground (2), so there is nothing to measure from")

@@ -62,5 +62,6 @@ class CloudDistance(Annotator, scope=Scope.POINT):
         """
         if self.reference.crs is not None and records.crs is not None and self.reference.crs != records.crs:
             raise ValueError(f"the reference is in {self.reference.crs} and the points are in {records.crs}")
+        records.require_finite()
         distance, _ = self.reference.index(3).nearest(records.stack())
         return {"cloud_distance": distance}

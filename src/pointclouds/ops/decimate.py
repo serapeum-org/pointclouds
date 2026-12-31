@@ -161,7 +161,19 @@ def _voxel_size(size: float | None) -> float:
 
 
 def _voxels(records: PointRecords, size: float) -> np.ndarray:
-    """Return the cube each point is in, as `(N, 3)` whole numbers counted from the cloud's lowest corner."""
+    """Return the cube each point is in, as `(N, 3)` whole numbers counted from the cloud's lowest corner.
+
+    Args:
+        records: the points; at least one.
+        size: the cube's edge length.
+
+    Returns:
+        The cubes.
+
+    Raises:
+        ValueError: when a point has a coordinate that is not finite.
+    """
+    records.require_finite()
     xyz = records.stack()
     return np.floor((xyz - xyz.min(axis=0)) / size).astype(np.int64)
 
@@ -378,6 +390,7 @@ class FarthestPointSample(Sampler, kind="sample.farthest"):
         keep = min(int(self.target), len(records))
         if not keep:
             return np.empty(0, dtype=np.intp)
+        records.require_finite()
         xyz = records.stack()
         point = int(np.argmax(np.linalg.norm(xyz - xyz.mean(axis=0), axis=1)))
         kept, distance = [point], np.full(len(xyz), np.inf)

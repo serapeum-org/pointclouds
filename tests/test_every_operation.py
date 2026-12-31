@@ -204,6 +204,31 @@ class TestEveryOperation:
             assert operation.halo == 0
 
 
+#: What a masked point, one whose coordinates are `NaN`, does to an operation that looks at more than one point.
+NEEDS_A_PLACE = [*(operation for operation in EXAMPLES if operation.scope is not Scope.POINT), *HOLDING_DATA]
+
+
+@pytest.mark.parametrize("operation", NEEDS_A_PLACE, ids=name)
+def test_a_masked_point_does_not_spoil_the_others(operation, table):
+    """`to_crs(on_invalid="mask")` leaves such points. An operation refuses them, and says what to do, or copes.
+
+    Coping means that the other points get what they get without it.
+    """
+    masked = PointRecords.concatenate([table, table.take([0]).with_coordinates([np.nan], [np.nan], [np.nan])])
+
+    try:
+        out = operation.apply(masked)
+    except ValueError as refusal:
+        assert "1 of 601 points" in str(refusal)
+        assert "isfinite" in str(refusal)
+    else:
+        kept = out.take(np.isfinite(out.x))
+        if isinstance(operation, RandomSample):
+            assert len(kept) in (300, 299)
+        else:
+            assert_same(kept, operation.apply(table))
+
+
 def _tiles(tile: float) -> list[tuple[float, float]]:
     """The lower-left corners of the tiles covering the test table."""
     return [(x, y) for x in np.arange(0, 100, tile) for y in np.arange(0, 100, tile)]
