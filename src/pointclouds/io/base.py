@@ -17,7 +17,7 @@ from __future__ import annotations
 import math
 import os
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from importlib.metadata import entry_points
@@ -129,45 +129,77 @@ class Window:
             ```
     """
 
-    bbox: BBox | Iterable[float] | None = None
-    resolution: float | None = None
-    level: int | range | None = None
-    dimensions: Iterable[str] | None = None
+    bbox: BBox | None
+    resolution: float | None
+    level: int | range | None
+    dimensions: tuple[str, ...] | None
 
-    def __post_init__(self) -> None:
+    def __init__(
+        self,
+        bbox: BBox | Sequence[float] | None = None,
+        resolution: float | None = None,
+        level: int | range | None = None,
+        dimensions: Iterable[str] | None = None,
+    ) -> None:
         """Check every part and bring it to one form.
+
+        Args:
+            bbox: the box, as a :class:`~pointclouds.geometry.BBox` or four numbers.
+            resolution: the point spacing to aim for.
+            level: an octree level or a `range` of them.
+            dimensions: the attributes to return, in any case.
 
         Raises:
             ValueError: when the box is malformed or not finite, the resolution is not a positive, finite number, the
                 level is not a whole number or a range of them from zero up, or both of the last two are given.
             UnknownDimensionError: when a dimension is not one this package knows. It is also a `KeyError`.
         """
-        if self.resolution is not None and self.level is not None:
+        if resolution is not None and level is not None:
             raise ValueError("pass either resolution= or level=, not both; they are two ways to say the same thing")
-        if self.resolution is not None:
-            if not math.isfinite(self.resolution) or self.resolution <= 0:
-                raise ValueError(f"resolution must be a positive, finite number; got {self.resolution!r}")
-            object.__setattr__(self, "resolution", float(self.resolution))
-        self._check_level()
-        if self.bbox is not None:
-            object.__setattr__(self, "bbox", BBox.of(self.bbox, finite=True))  # type: ignore[arg-type]
-        if self.dimensions is not None:
-            object.__setattr__(self, "dimensions", STANDARD.resolve(tuple(self.dimensions)))
+        if resolution is not None and (not math.isfinite(resolution) or resolution <= 0):
+            raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
+        self._check_level(level)
+        # The class is frozen, so the fields are set through object.__setattr__ - once, here.
+        object.__setattr__(self, "bbox", None if bbox is None else BBox.of(bbox, finite=True))
+        object.__setattr__(self, "resolution", None if resolution is None else float(resolution))
+        object.__setattr__(self, "level", level)
+        object.__setattr__(self, "dimensions", None if dimensions is None else STANDARD.resolve(tuple(dimensions)))
 
-    def _check_level(self) -> None:
+    @property
+    def standard(self) -> tuple[str, ...]:
+        """The standard dimensions to read: those asked for, or all.
+
+        Examples:
+            - Named or not:
+                ```python
+                >>> Window(dimensions=("Z", "Intensity")).standard
+                ('z', 'intensity')
+                >>> "classification" in Window().standard
+                True
+
+                ```
+        """
+        return STANDARD.resolve(self.dimensions)
+
+    @staticmethod
+    def _check_level(level: int | range | None) -> None:
         """Refuse a level no octree has.
+
+        Args:
+            level: the level given.
 
         Raises:
             ValueError: when it is a `bool` (which Python counts as a number), a fraction, negative, or an empty range.
         """
-        level = self.level
         if isinstance(level, range):
             if level.start < 0:
                 raise ValueError(f"level range must start at a non-negative octree level; got {level!r}")
             if not level:
                 raise ValueError(f"level range is empty, so it selects nothing; got {level!r}")
-        elif level is not None and (isinstance(level, bool) or not isinstance(level, int) or level < 0):
+        elif level is not None and (isinstance(level, bool) or not isinstance(level, int)):
             raise ValueError(f"level must be a non-negative int or a range of octree levels; got {level!r}")
+        elif level is not None and level < 0:
+            raise ValueError(f"level must be a non-negative octree level; got {level!r}")
 
 
 class Reader(ABC):
@@ -261,7 +293,7 @@ class WindowedReader(Reader):
         """
         self._check_level(window.level)
         records = self._fetch(window)
-        if isinstance(window.bbox, BBox):
+        if window.bbox is not None:
             records = records.take(window.bbox.contains(records.x, records.y))
         return records
 

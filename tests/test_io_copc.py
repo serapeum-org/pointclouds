@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import io
 import sys
+from contextlib import nullcontext
+from types import SimpleNamespace
 
 import laspy
 import numpy as np
@@ -18,6 +20,8 @@ from pyproj import CRS
 
 from pointclouds import PointCloud
 from pointclouds.io import _records, copc, las
+from pointclouds.io.base import Window
+from pointclouds.io.copc import CopcReader
 
 #: The fixture is a 40 x 40 grid at 2 m spacing - see examples/data/make_copc_sample.py.
 EXPECTED_COUNT = 1600
@@ -739,22 +743,73 @@ class TestExtraDimensions:
             las["Amplitude"] = np.array([0.5, 1.5, 2.5, 3.5], dtype=np.float32)
             las.header.update(las.points)
             self.points, self.header = las.points, las.header
+            self.copc_info = SimpleNamespace(spacing=1.0)
 
         def query(self, **kwargs):
             """Return every point, whatever is asked."""
             return self.points
 
-    def test_a_window_without_a_dimension_list_carries_the_extras(self):
+    def _read(self, monkeypatch, window: Window):
+        """Read a window from the stand-in reader, as if it had been opened from a file."""
+        monkeypatch.setattr(CopcReader, "_open", lambda reader: nullcontext(self._Reader()))
+        return CopcReader("extras.copc.laz").window(window)
+
+    def test_a_window_without_a_dimension_list_carries_the_extras(self, monkeypatch):
         """The extra comes along, clipped in step with the coordinates."""
-        records = copc._query_window(
-            self._Reader(), bbox=(1.0, -1.0, 2.0, 1.0), resolution=None, level=None, dimensions=None
-        )
+        records = self._read(monkeypatch, Window((1.0, -1.0, 2.0, 1.0)))
 
         assert records.x.tolist() == [1.0, 2.0]
         assert records.column("amplitude").tolist() == [1.5, 2.5]
 
-    def test_a_dimension_list_leaves_the_extras_out(self):
+    def test_a_dimension_list_leaves_the_extras_out(self, monkeypatch):
         """Naming dimensions reads exactly those."""
-        records = copc._query_window(self._Reader(), bbox=None, resolution=None, level=None, dimensions=("intensity",))
+        records = self._read(monkeypatch, Window(dimensions=("intensity",)))
 
         assert records.names == ("x", "y", "z", "intensity")
+
+
+class TestOneOpen:
+    """What a windowed read costs, which on a remote source is what it is about."""
+
+    @pytest.fixture
+    def opened(self, monkeypatch) -> list:
+        """The sources opened, one entry each time."""
+        sources, real = [], CopcReader._open
+
+        def spy(reader):
+            sources.append(reader.source)
+            return real(reader)
+
+        monkeypatch.setattr(CopcReader, "_open", spy)
+        return sources
+
+    def test_a_window_with_its_crs_and_encoding_is_one_open(self, sample_copc, opened):
+        """The header is parsed on the way, and kept."""
+        reader = CopcReader(sample_copc)
+
+        window = reader.window(Window((155000, 463000, 155020, 463020)))
+
+        assert window.crs.to_epsg() == 28992
+        assert reader.header.count == EXPECTED_COUNT
+        assert reader.encoding.options["scales"] == (0.01, 0.01, 0.01)
+        assert opened == [sample_copc]
+
+    def test_a_malformed_window_opens_nothing(self, sample_copc, opened):
+        """It is refused before there is a reader to give it to."""
+        with pytest.raises(ValueError, match="bbox is inverted"):
+            copc.read_window(sample_copc, bbox=(1, 0, 0, 1))
+        with pytest.raises(ValueError, match="non-negative octree level"):
+            copc.read_window(sample_copc, level=-1)
+        assert opened == []
+
+    def test_a_file_object_is_rewound_and_left_open(self, sample_copc):
+        """Two windows out of one handle, which the caller closes."""
+        with open(sample_copc, "rb") as handle:
+            reader = CopcReader(handle)
+            first = reader.window(Window(level=0))
+            handle.seek(17)
+            again = reader.window(Window(level=0))
+
+            assert not handle.closed
+        assert first.x.tolist() == again.x.tolist()
+        assert len(first) > 0
