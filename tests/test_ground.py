@@ -272,6 +272,19 @@ class TestAxelsson:
         assert frame[:, :2].min(axis=0).tolist() == [-20.0, -20.0]
         np.testing.assert_allclose(frame[:, :2].max(axis=0), [width + 20, height + 20])
 
+    def test_which_cells_the_edge_of_the_cloud_cuts_off(self):
+        """Against a loop over the cells, for a cloud that starts within one and is wider than it is high."""
+        x, y = np.random.default_rng(6).uniform([[1012], [-37]], [[1100], [20]], (2, 20_000))
+        records = PointRecords(x, y, np.zeros(20_000))
+
+        cut_off = AxelssonGroundClassifier(seed_size=20.0)._cut_off(records.stack(), records)
+
+        for left in range(1000, 1100, 20):
+            for bottom in range(-40, 20, 20):
+                here = (x >= left) & (x < left + 20) & (y >= bottom) & (y < bottom + 20)
+                whole = left >= 1012 and bottom >= -37
+                assert (cut_off[here] == (not whole)).all(), (left, bottom)
+
     @pytest.mark.parametrize("extent", [106, 26], ids=["36 cells", "4 cells"])
     @pytest.mark.parametrize("roof", [0.0, 6.0], ids=["no house", "house"])
     def test_only_a_first_point_on_a_roof_is_left_out(self, extent, roof):
