@@ -11,7 +11,7 @@ import pytest
 from scipy.spatial import ConvexHull
 
 from pointclouds import Mesh, PointCloud
-from pointclouds.ops.boundary import ConcaveHull, _loops, _outer_edges, _signed_area
+from pointclouds.ops.boundary import ConcaveHull, _boundary_walks, _outer_edges, _signed_area, _simple_loops
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -202,23 +202,48 @@ class TestConcaveHull:
         assert _signed_area(ring) == pytest.approx(6.0)
         assert _signed_area(ring[::-1]) == pytest.approx(-6.0)
 
-    def test_parts_touching_at_one_point_come_out_as_separate_loops(self):
-        """A figure of eight splits at the shared vertex, so no loop crosses itself."""
-        edges = np.array([[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]])
+    #: Three parts that meet corner to corner around a gap; the edge-connected ones have areas 0.5, 0.5 and 2.5.
+    TOUCHING = np.array(
+        [(0, 1), (0, 2), (0, 3), (1, 0), (1, 1), (1, 3), (2, 0), (2, 1), (2, 2), (2, 3), (2, 5), (4, 1), (4, 5)], float
+    )
 
-        loops = _loops(edges)
+    def test_parts_that_touch_at_a_point_are_told_apart_whatever_the_order(self):
+        """Every shuffle outlines the 2.5 part, never the 5.5 walk around all three and the gap between them."""
+        rng = np.random.default_rng(6)
 
-        assert sorted(sorted(loop) for loop in loops) == [[0, 1, 2], [2, 3, 4]]
+        areas = set()
+        for _ in range(40):
+            xy = self.TOUCHING[rng.permutation(len(self.TOUCHING))]
+            areas.add(round(_ring_area(ConcaveHull(max_edge=1.5).ring(_records(xy[:, 0], xy[:, 1]))), 9))
 
-    def test_loops_sharing_two_vertices_are_each_walked_whole(self):
-        """Vertices 0 and 1 are both on two loops; closing the first must not disturb the walk of the second."""
-        edges = np.array([[0, 3], [0, 1], [1, 4], [1, 2], [2, 0], [3, 1], [4, 0]])
+        assert areas == {2.5}
 
-        loops = _loops(edges)
+    def test_the_outline_of_a_ragged_grid_does_not_depend_on_the_order(self):
+        """Grids with half their points missing touch themselves all over; the area must survive a shuffle."""
+        rng = np.random.default_rng(7)
+        gx, gy = _grid(0, 0, 8, 8)
+        for _ in range(60):
+            keep = np.flatnonzero(rng.random(64) < 0.55)
+            areas = set()
+            for order in (keep, rng.permutation(keep), rng.permutation(keep)):
+                ring = ConcaveHull(max_edge=1.5).ring(_records(gx[order], gy[order]))
+                assert len({tuple(vertex) for vertex in ring.tolist()}) == len(ring), "the ring never crosses itself"
+                areas.add(round(_ring_area(ring), 9))
+            assert len(areas) == 1
 
-        walked = sorted((loop[i], loop[(i + 1) % len(loop)]) for loop in loops for i in range(len(loop)))
-        assert walked == sorted(map(tuple, edges.tolist())), "every edge is used exactly once"
-        assert sorted(len(loop) for loop in loops) == [3, 4]
+    def test_every_outer_edge_is_walked_exactly_once(self):
+        """The walks are a partition of the boundary, shared vertices included."""
+        mesh = Triangulator(max_edge=1.5).triangulate(_records(self.TOUCHING[:, 0], self.TOUCHING[:, 1]))
+
+        walks = _boundary_walks(mesh.faces)
+
+        walked = sorted((walk[i], walk[(i + 1) % len(walk)]) for walk in walks for i in range(len(walk)))
+        assert walked == sorted(map(tuple, _outer_edges(mesh.faces).tolist()))
+
+    def test_a_part_that_closes_on_itself_splits_into_its_outline_and_the_gap(self):
+        """A walk that passes one vertex twice is two simple loops."""
+        assert _simple_loops([0, 1, 2, 3, 4, 2, 5]) == [[2, 3, 4], [0, 1, 2, 5]]
+        assert _simple_loops([0, 1, 2]) == [[0, 1, 2]]
 
     def test_a_limit_below_the_point_spacing_is_refused(self):
         """With nothing joined there is nothing to outline."""

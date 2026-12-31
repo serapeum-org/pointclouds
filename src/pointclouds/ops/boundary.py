@@ -51,7 +51,8 @@ class ConcaveHull:
         Returns:
             An `(M, 2)` array of `(x, y)` vertices, counter-clockwise, without repeating the first one at the end.
             Every vertex is one of the points. When the points fall into several separate parts the ring is that
-            of the part with the largest area; holes are not reported.
+            of the part whose outline encloses the largest area; parts that meet only at a single point count as
+            separate. Holes are not reported. The order of the points makes no difference.
 
         Raises:
             ValueError: when the points cannot be triangulated (see
@@ -79,7 +80,7 @@ class ConcaveHull:
             )
         xy = mesh.vertices[:, :2]
         origin = xy.mean(axis=0)
-        rings = _loops(_outer_edges(mesh.faces))
+        rings = [loop for walk in _boundary_walks(mesh.faces) for loop in _simple_loops(walk)]
         # Outer rings run counter-clockwise (positive area) and holes clockwise, because every face does.
         areas = [_signed_area(xy[ring] - origin) for ring in rings]
         return xy[rings[int(np.argmax(areas))]]
@@ -104,38 +105,73 @@ def _outer_edges(faces: np.ndarray) -> np.ndarray:
     return edges[~np.isin(forward, backward)]
 
 
-def _loops(edges: np.ndarray) -> list[list[int]]:
-    """Join directed boundary edges into closed loops that never visit a vertex twice.
+def _boundary_walks(faces: np.ndarray) -> list[list[int]]:
+    """Walk the boundary of a mesh, each connected stretch of it once.
 
-    Where two parts of a mesh touch at a single point, that vertex has two ways out. The walk closes a loop as
-    soon as it returns to a vertex already on its path, so such parts come out as separate simple loops instead
-    of one figure of eight.
+    Along a stretch every vertex has one way out. Where parts of the mesh touch at a single point that vertex has
+    several, and the walk leaves along the edge that bounds the same fan of faces it arrived on. So it never
+    crosses from one part to another, and the result depends on the mesh and not on the order of its faces.
 
     Args:
-        edges: `(E, 2)` directed edges in which every vertex is entered as often as it is left.
+        faces: `(F, 3)` vertex indices, each face counter-clockwise.
 
     Returns:
-        The loops, each a list of vertex indices without the first repeated.
+        The closed walks, each a list of vertex indices without the first repeated. A part that closes on itself
+        at a point passes that vertex twice.
     """
+    edges = [(start, end) for start, end in _outer_edges(faces).tolist()]
     ways_out: dict[int, list[int]] = {}
-    for start, end in edges.tolist():
+    for start, end in edges:
         ways_out.setdefault(start, []).append(end)
 
+    # Only the faces around a shared vertex are needed to choose there, and shared vertices are few.
+    shared = [vertex for vertex, ends in ways_out.items() if len(ends) > 1]
+    opposite: dict[tuple[int, int], int] = {}
+    for a, b, c in faces[np.isin(faces, shared).any(axis=1)].tolist():
+        opposite.update({(a, b): c, (b, c): a, (c, a): b})
+
+    walks: list[list[int]] = []
+    unused = set(edges)
+    for edge in edges:
+        walk: list[int] = []
+        while edge in unused:
+            unused.remove(edge)
+            start, vertex = edge
+            walk.append(start)
+            following = ways_out[vertex][0]
+            if len(ways_out[vertex]) > 1:
+                # Turn through the fan, face by face, until an edge that no other face shares.
+                following = opposite[edge]
+                while (following, vertex) in opposite:
+                    following = opposite[following, vertex]
+            edge = (vertex, following)
+        if walk:
+            walks.append(walk)
+    return walks
+
+
+def _simple_loops(walk: list[int]) -> list[list[int]]:
+    """Split a closed walk wherever it passes a vertex a second time.
+
+    Args:
+        walk: vertex indices of a closed walk, without the first repeated.
+
+    Returns:
+        Closed loops that together use the same edges, none of which visits a vertex twice.
+    """
     loops: list[list[int]] = []
-    for first in list(ways_out):
-        path, position = [first], {first: 0}
-        while ways_out[path[-1]]:
-            following = ways_out[path[-1]].pop()
-            if following not in position:
-                position[following] = len(path)
-                path.append(following)
-                continue
-            loop = path[position[following] :]
-            loops.append(loop)
-            for vertex in loop[1:]:
-                del position[vertex]
-            path = path[: position[following] + 1]
-    return loops
+    path: list[int] = []
+    position: dict[int, int] = {}
+    for vertex in walk:
+        if vertex in position:
+            start = position[vertex]
+            loops.append(path[start:])
+            for closed in path[start:]:
+                del position[closed]
+            del path[start:]
+        position[vertex] = len(path)
+        path.append(vertex)
+    return [*loops, path]
 
 
 def _signed_area(ring: np.ndarray) -> float:
