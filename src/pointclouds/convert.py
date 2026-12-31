@@ -179,13 +179,11 @@ def to_feature_collection(cloud: PointCloud, *, dimensions: tuple[str, ...] = ()
             actually carries.
     """
     (feature_collection_cls,) = _require("pyramids.feature", "FeatureCollection")
-    cloud = cloud.load()
-    collection = feature_collection_cls.from_xyz(cloud.x, cloud.y, cloud.z, crs=cloud.crs)
+    records = cloud.records
+    collection = feature_collection_cls.from_xyz(records.x, records.y, records.z, crs=records.crs)
 
-    lookup = {"x": cloud.x, "y": cloud.y, "z": cloud.z, **cloud.attributes}
     for name in dimensions:
-        key = name.lower()
-        if key not in lookup:
-            raise MissingDimensionError(f"cloud does not carry dimension {name!r}; it has {sorted(lookup)}")
-        collection[name] = lookup[key]
+        if name not in records:
+            raise MissingDimensionError(f"cloud does not carry dimension {name!r}; it has {sorted(records.names)}")
+        collection[name] = records.column(name)
     return collection

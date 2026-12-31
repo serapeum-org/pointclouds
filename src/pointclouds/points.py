@@ -33,7 +33,6 @@ from pyproj.transformer import TransformerGroup
 from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
-from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
@@ -43,8 +42,7 @@ from pointclouds.ops import clip as _clip
 from pointclouds.ops import decimate as _decimate
 from pointclouds.ops import filter as _filter
 from pointclouds.ops import grid as _grid
-from pointclouds.ops import merge as _merge
-from pointclouds.schema import STANDARD
+from pointclouds.records import PointRecords
 
 __all__ = ["PointCloud"]
 
@@ -104,31 +102,43 @@ class PointCloud:
             ValueError: if ``x``, ``y`` and ``z`` do not all share one length, or if an attribute array is
                 neither empty (absent) nor exactly one value per point.
         """
-        self._x = np.asarray(x, dtype=np.float64)
-        self._y = np.asarray(y, dtype=np.float64)
-        self._z = np.asarray(z, dtype=np.float64)
-        self._attributes: dict[str, np.ndarray] = {}
-        for name, values in attributes.items():
-            if values is None:
-                continue
-            key = name.lower()
-            self._attributes[key] = STANDARD.cast(key, values)  # a standard dim is cast; an extra keeps its dtype
-        self._crs = as_crs(crs)
+        self._records: PointRecords | None = PointRecords(x, y, z, attributes, crs=crs)
         self._header: _las.LasHeaderInfo | None = None
         self._source: Path | None = None
-        self._loaded = True
 
-        n = len(self._x)
-        if not (len(self._y) == n and len(self._z) == n):
-            raise ValueError(f"x/y/z must share a length; got {len(self._x)}, {len(self._y)}, {len(self._z)}")
-        for name, values in self._attributes.items():
-            # The point-axis count: size for a 1-D attribute, N for a vector (N, k) extra, and 1 for a 0-d
-            # scalar - so a multi-element ExtraBytes dimension is not rejected on its total element count and a
-            # scalar yields a clean ValueError rather than len()'s "unsized object" TypeError.
-            count = values.shape[0] if values.ndim else 1
-            if values.size and count != n:
-                raise ValueError(f"{name} has length {count}, expected 0 or {n}")
-        self._attributes = _carried(self._attributes, n)
+    @classmethod
+    def _from_records(cls, records: PointRecords) -> PointCloud:
+        """Wrap a table as an eager cloud of this class.
+
+        It goes through the constructor, so a subclass's own `__init__` runs, and then adopts the table itself -
+        already validated, and carrying any spatial index it has built.
+
+        Args:
+            records: the points, with their CRS.
+
+        Returns:
+            A loaded cloud holding `records`.
+        """
+        cloud = cls(x=records.x, y=records.y, z=records.z, crs=records.crs)
+        cloud._records = records
+        return cloud
+
+    @classmethod
+    def _lazy(cls, header: _las.LasHeaderInfo, source: Path) -> PointCloud:
+        """Build a cloud that knows its header and reads its records on first use.
+
+        Args:
+            header: the file's header.
+            source: the file to load the records from.
+
+        Returns:
+            A cloud with no records in memory.
+        """
+        cloud = cls(x=np.empty(0), y=np.empty(0), z=np.empty(0))
+        cloud._records = None
+        cloud._header = header
+        cloud._source = source
+        return cloud
 
     @classmethod
     def read_file(
@@ -191,17 +201,8 @@ class PointCloud:
         if suffix in _splat.SUFFIXES:
             if lazy is not None:
                 raise ValueError("lazy has no meaning for a Gaussian splat file; the whole file is read at once")
-            return cls(crs=None, **_splat.read(path))
-        header = _las.read_header(path)
-        cloud = cls.__new__(cls)  # bypass __init__: a lazy cloud has a header but no arrays yet
-        cloud._x = _EMPTY_F8
-        cloud._y = _EMPTY_F8
-        cloud._z = _EMPTY_F8
-        cloud._attributes = {}  # populated on load(); until then dimensions come from the header
-        cloud._crs = header.crs
-        cloud._header = header
-        cloud._source = Path(path)
-        cloud._loaded = False
+            return cls._from_records(PointRecords.from_mapping(_splat.read(path)))
+        cloud = cls._lazy(_las.read_header(path), Path(path))
         # lazy is None when unset, which means lazy; only an explicit lazy=False forces an eager load.
         return cloud.load() if lazy is False else cloud
 
@@ -273,7 +274,7 @@ class PointCloud:
             )
         else:
             records = _copc._read_records(source, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
-        return cls(x=records.x, y=records.y, z=records.z, crs=records.crs, **records.attributes)
+        return cls._from_records(records)
 
     @classmethod
     def iter_chunks(
@@ -303,8 +304,8 @@ class PointCloud:
                 positive.
         """
         resolved_crs = as_crs(crs) or _las.read_header(path).crs
-        for arrays in _las.read_points_chunked(path, points_per_iteration):
-            yield cls(crs=resolved_crs, **arrays)
+        for records in _las._iter_records(path, points_per_iteration, crs=resolved_crs):
+            yield cls._from_records(records)
 
     def to_file(
         self,
@@ -340,20 +341,27 @@ class PointCloud:
             >>> PointCloud.read_file(out).classification.tolist()  # doctest: +SKIP
             [2, 2, 5]
         """
-        self.load()
+        records = self.records
         if Path(path).suffix.lower() in _splat.SUFFIXES:
             return _splat.write(
                 path,
-                x=self._x,
-                y=self._y,
-                z=self._z,
+                x=records.x,
+                y=records.y,
+                z=records.z,
                 scale=self.scale,
                 rotation=self.rotation,
                 opacity=self.opacity,
                 color=self.color,
             )
         _las.write(
-            path, self._x, self._y, self._z, attributes=self._attributes, crs=self._crs, scales=scales, offsets=offsets
+            path,
+            records.x,
+            records.y,
+            records.z,
+            attributes=dict(records.attributes),
+            crs=records.crs,
+            scales=scales,
+            offsets=offsets,
         )
         return Path(path)
 
@@ -367,25 +375,39 @@ class PointCloud:
             RuntimeError: when the cloud has no source file to load from, which cannot happen for a cloud built
                 by :meth:`read_file` and always holds for one built from arrays (already loaded).
         """
-        if self._loaded:
-            return self
-        if self._source is None:  # pragma: no cover - unreachable via the public API
-            raise RuntimeError("cloud has no source file to load records from")
-        arrays = _las.read_points(self._source)
-        self._x = arrays["x"]
-        self._y = arrays["y"]
-        self._z = arrays["z"]
-        # Everything read_points returns beyond the coordinates - the standard attribute table plus any extra
-        # (ExtraBytes) dimensions the file carried - becomes an attribute.
-        attributes = {name: values for name, values in arrays.items() if name not in ("x", "y", "z")}
-        self._attributes = _carried(attributes, len(self._x))
-        self._loaded = True
+        if self._records is None:
+            if self._source is None or self._header is None:  # pragma: no cover - unreachable via the public API
+                raise RuntimeError("cloud has no source file to load records from")
+            self._records = _las._read_records(self._source, crs=self._header.crs)
         return self
+
+    @property
+    def records(self) -> PointRecords:
+        """The cloud's point table, loading the records first if needed.
+
+        This is the :class:`~pointclouds.records.PointRecords` behind the cloud: the coordinates, the attributes
+        and the CRS in one object, which is what the operations work on.
+
+        Examples:
+            - The table holds the same arrays the cloud exposes:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(3.0), y=np.zeros(3), z=np.zeros(3), intensity=np.array([1, 2, 3]))
+                >>> cloud.records.names
+                ('x', 'y', 'z', 'intensity')
+                >>> cloud.records.x is cloud.x
+                True
+
+                ```
+        """
+        self.load()
+        assert self._records is not None  # noqa: S101 - load() either sets it or raises
+        return self._records
 
     @property
     def loaded(self) -> bool:
         """Whether the record arrays are in memory. Reading this never triggers a load."""
-        return self._loaded
+        return self._records is not None
 
     @property
     def source(self) -> Path | None:
@@ -395,17 +417,17 @@ class PointCloud:
     @property
     def x(self) -> np.ndarray:
         """``(N,)`` float64 x-coordinates, loading the records first if needed."""
-        return self.load()._x
+        return self.records.x
 
     @property
     def y(self) -> np.ndarray:
         """``(N,)`` float64 y-coordinates, loading the records first if needed."""
-        return self.load()._y
+        return self.records.y
 
     @property
     def z(self) -> np.ndarray:
         """``(N,)`` float64 z-coordinates, loading the records first if needed."""
-        return self.load()._z
+        return self.records.z
 
     def _attribute(self, name: str) -> np.ndarray:
         """Return the attribute array named ``name``, loading first, or an empty array of its dtype when absent.
@@ -416,8 +438,7 @@ class PointCloud:
         Returns:
             The ``(N,)`` array, or a zero-length array of the canonical dtype when the cloud does not carry it.
         """
-        attributes = self.load()._attributes
-        return attributes[name] if name in attributes else STANDARD.empty(name)
+        return self.records.get(name)
 
     @property
     def intensity(self) -> np.ndarray:
@@ -552,12 +573,14 @@ class PointCloud:
 
                 ```
         """
-        return dict(self.load()._attributes)
+        return dict(self.records.attributes)
 
     @property
     def crs(self) -> CRS | None:
         """The cloud's CRS as a :class:`pyproj.CRS`, or ``None``. Answers from the header; never loads records."""
-        return self._crs
+        if self._records is None and self._header is not None:
+            return self._header.crs
+        return self.records.crs
 
     @property
     def count(self) -> int:
@@ -566,9 +589,7 @@ class PointCloud:
         This is the cheap question: on a lazy cloud it answers without decompressing a single record, which is
         what ``len(cloud)`` cannot do. The two agree once the records are in memory.
         """
-        if self._header is not None:
-            return int(self._header.count)
-        return int(self._x.shape[0])
+        return int(self._header.count) if self._header is not None else len(self.records)
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
@@ -579,9 +600,10 @@ class PointCloud:
         """
         if self._header is not None:
             return self._header.bounds
-        if self._x.size == 0:
+        x, y = self.records.x, self.records.y
+        if x.size == 0:
             raise ValueError("an empty cloud with no header has no bounds")
-        return (float(self._x.min()), float(self._y.min()), float(self._x.max()), float(self._y.max()))
+        return (float(x.min()), float(y.min()), float(x.max()), float(y.max()))
 
     @property
     def dimensions(self) -> tuple[str, ...]:
@@ -593,7 +615,7 @@ class PointCloud:
         """
         if self._header is not None:
             return self._header.dimensions
-        return ("X", "Y", "Z", *self._attributes)
+        return ("X", "Y", "Z", *self.records.attributes)
 
     def to_array(self, dimensions: tuple[str, ...] = ("X", "Y", "Z")) -> np.ndarray:
         """Stack the requested dimensions column-wise into an ``(N, k)`` array.
@@ -609,36 +631,7 @@ class PointCloud:
             ValueError: when a requested dimension is empty (the file/caller carried none of it) while others
                 are populated, which would otherwise surface as an opaque numpy broadcast error.
         """
-        self.load()
-        lookup = {"x": self._x, "y": self._y, "z": self._z, **self._attributes}
-        # A known standard dimension the cloud does not carry resolves to an empty array (so it falls into the
-        # "carries none of them" message below), rather than looking like a typo. A name that is neither held
-        # nor a canonical dimension is a genuine unknown.
-        for name in dimensions:
-            key = name.lower()
-            if key not in lookup and key in STANDARD:
-                lookup[key] = STANDARD.empty(key)
-        try:
-            cols = [np.asarray(lookup[name.lower()], dtype=float) for name in dimensions]
-        except KeyError as exc:
-            raise UnknownDimensionError(
-                f"unknown dimension {exc.args[0]!r}; this cloud holds {sorted(lookup)}"
-            ) from None
-        width = len(self._x)
-        # A cloud with no points has zero-length columns throughout; that is an empty stack, not an absence.
-        absent = [name for name, col in zip(dimensions, cols, strict=True) if col.size == 0 and width]
-        non_scalar = [name for name, col in zip(dimensions, cols, strict=True) if col.size and col.shape != (width,)]
-        if absent:
-            raise MissingDimensionError(
-                f"cannot stack dimension(s) {absent} - this cloud carries none of them ({width} points, but "
-                f"those arrays are empty); request only the dimensions it holds"
-            )
-        if non_scalar:
-            raise ValueError(
-                f"cannot stack dimension(s) {non_scalar} - they are not a single per-point scalar column "
-                f"(a vector/multi-element extra); to_array stacks only 1-D (N,) dimensions"
-            )
-        return np.column_stack(cols)
+        return self.records.stack(dimensions)
 
     def filter(
         self,
@@ -771,7 +764,7 @@ class PointCloud:
             >>> len(PointCloud.merge([a, b]))
             5
         """
-        return cls(**_merge.merge_arrays(clouds))
+        return cls._from_records(PointRecords.concatenate([cloud.records for cloud in clouds]))
 
     def to_grid(
         self,
@@ -964,9 +957,7 @@ class PointCloud:
             A new, eager cloud of the same class as this one. Selecting no points gives a cloud with zero
             rows and every attribute it had, each still typed and shaped as before.
         """
-        self.load()
-        attributes = {name: values[selector] for name, values in self._attributes.items()}
-        return type(self)(x=self._x[selector], y=self._y[selector], z=self._z[selector], crs=self._crs, **attributes)
+        return self._from_records(self.records.take(selector))
 
     def to_crs(
         self,
@@ -1062,81 +1053,56 @@ class PointCloud:
         """
         if on_invalid not in ("raise", "mask", "drop"):
             raise ValueError(f"on_invalid must be 'raise', 'mask' or 'drop'; got {on_invalid!r}")
-        if self._crs is None:
+        source = self.crs
+        if source is None:
             raise ValueError("cannot reproject a cloud whose crs is None; set a source CRS first")
         target = CRS.from_user_input(crs)
-        if vertical and not (_has_vertical_axis(self._crs) and _has_vertical_axis(target)):
+        if vertical and not (_has_vertical_axis(source) and _has_vertical_axis(target)):
             raise ValueError(
                 "vertical=True needs a compound or 3-D CRS (one with a vertical axis) on both sides; "
-                f"got source {self._crs.to_string()!r} and target {target.to_string()!r}. Refusing rather "
+                f"got source {source.to_string()!r} and target {target.to_string()!r}. Refusing rather "
                 "than leaving z in the source datum."
             )
         errcheck = on_invalid == "raise"
         if vertical:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")  # the "best unavailable" warning is turned into a raise below
-                group = TransformerGroup(self._crs, target, always_xy=True)
+                group = TransformerGroup(source, target, always_xy=True)
             if not group.best_available:
                 raise ValueError(
                     "vertical=True needs the most accurate vertical operation between "
-                    f"{self._crs.to_string()!r} and {target.to_string()!r}, but its grid (e.g. a geoid model) "
+                    f"{source.to_string()!r} and {target.to_string()!r}, but its grid (e.g. a geoid model) "
                     "is not installed; refusing rather than leaving z in the source datum."
                 )
             x, y, z = group.transformers[0].transform(self.x, self.y, self.z, errcheck=errcheck)
         else:
-            transformer = Transformer.from_crs(self._crs, target, always_xy=True)
+            transformer = Transformer.from_crs(source, target, always_xy=True)
             x, y = transformer.transform(self.x, self.y, errcheck=errcheck)
-            z = self.z.copy()
-        # Carry every attribute the cloud holds - the standard table and any extra dimensions - by value, so
-        # none is silently dropped by a reprojection and the returned cloud owns independent copies.
-        attributes = {name: values.copy() for name, values in self._attributes.items()}
+            z = self.z
+        # The result owns independent copies of every attribute, so editing it never reaches back into the source.
+        records = self.records.with_coordinates(x, y, z, crs=target).copy()
         if on_invalid != "raise":
-            x, y, z = np.asarray(x, np.float64), np.asarray(y, np.float64), np.asarray(z, np.float64)
-            valid = np.isfinite(x) & np.isfinite(y)
+            valid = np.isfinite(records.x) & np.isfinite(records.y)
             if vertical:
-                valid &= np.isfinite(z)
+                valid &= np.isfinite(records.z)
             if on_invalid == "mask":
-                x[~valid] = y[~valid] = z[~valid] = np.nan
+                records.x[~valid] = records.y[~valid] = records.z[~valid] = np.nan
             else:  # "drop" - remove the unreprojectable points and their attributes, keeping alignment
-                x, y, z = x[valid], y[valid], z[valid]
-                attributes = {name: values[valid] for name, values in attributes.items()}
-        return type(self)(x=x, y=y, z=z, crs=target, **attributes)
+                records = records.take(valid)
+        return self._from_records(records)
 
     def __len__(self) -> int:
         """Return how many points are in memory, loading the records first if needed.
 
         Use :attr:`count` instead when the header's number is enough - that one is free.
         """
-        return int(self.load()._x.shape[0])
+        return len(self.records)
 
     def __repr__(self) -> str:
         """Describe the cloud without loading anything."""
-        crs = self._crs.to_string() if self._crs is not None else None
-        state = "loaded" if self._loaded else "lazy"
+        crs = self.crs.to_string() if self.crs is not None else None
+        state = "loaded" if self.loaded else "lazy"
         return f"PointCloud(count={self.count}, crs={crs!r}, {state})"
-
-
-_EMPTY_F8 = np.empty(0, dtype=np.float64)
-
-
-def _carried(attributes: dict[str, np.ndarray], count: int) -> dict[str, np.ndarray]:
-    """Drop the zero-length arrays that stand for a dimension a cloud with points does not carry.
-
-    The readers return a zero-length array for every standard dimension a file's point format does not declare,
-    and the constructor accepts one to mean "absent". Neither is an attribute of the cloud, so neither is kept:
-    absence is the missing key, and the per-attribute properties supply the empty array on the way out.
-
-    A cloud with no points is the exception. All of its arrays are zero-length, so length cannot tell an absent
-    dimension from a present one, and every array given is kept as a column.
-
-    Args:
-        attributes: lower-case name to array.
-        count: how many points the cloud holds.
-
-    Returns:
-        The attributes the cloud carries.
-    """
-    return {name: values for name, values in attributes.items() if values.size or not count}
 
 
 def _ept_depth(level: int | range | None) -> int | None:

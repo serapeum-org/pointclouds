@@ -608,7 +608,7 @@ but not others; give every cloud the dimension, or none
             ) from None
         width = len(self)
         absent = [name for name, column in zip(names, columns, strict=True) if column.size == 0 and width]
-        vector = [name for name, column in zip(names, columns, strict=True) if column.size and column.ndim != 1]
+        vector = [name for name, column in zip(names, columns, strict=True) if column.ndim != 1]
         if absent:
             raise MissingDimensionError(
                 f"cannot stack dimension(s) {absent} - this cloud carries none of them ({width} points, but "

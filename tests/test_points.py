@@ -9,6 +9,7 @@ from pyproj import CRS
 from pointclouds import PointCloud
 from pointclouds.io import las
 from pointclouds.points import _has_vertical_axis
+from pointclouds.records import PointRecords
 
 EXPECTED_COUNT = 400
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155038.0, 463038.0)
@@ -20,7 +21,7 @@ def _forbid_record_reads(monkeypatch):
     def explode(*args, **kwargs):
         raise AssertionError("this path must not read point records")
 
-    monkeypatch.setattr(las, "read_points", explode)
+    monkeypatch.setattr(las, "_read_records", explode)
 
 
 class TestConstruction:
@@ -191,6 +192,45 @@ class TestAnEmptyResultKeepsItsColumns:
 
         assert back.count == 0
         assert {"amplitude", "normal"} <= set(back.attributes)
+
+
+class TestRecords:
+    """The point table behind a cloud."""
+
+    def test_the_table_shares_the_clouds_arrays_and_crs(self):
+        """`records` is the cloud's own data, not a copy of it."""
+        cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2), intensity=np.array([1, 2]), crs=28992)
+
+        assert isinstance(cloud.records, PointRecords)
+        assert cloud.records.x is cloud.x
+        assert cloud.records.column("intensity") is cloud.intensity
+        assert cloud.records.crs == cloud.crs
+
+    def test_reading_the_table_loads_a_lazy_cloud_once(self, sample_laz):
+        """The first access reads the records; later ones return the same table."""
+        cloud = PointCloud.read_file(sample_laz)
+        assert not cloud.loaded
+
+        records = cloud.records
+
+        assert cloud.loaded
+        assert cloud.records is records
+        assert records.crs == cloud.crs
+
+    def test_a_lazy_cloud_answers_crs_and_repr_without_loading(self, sample_laz, monkeypatch):
+        """The CRS comes from the header until the records are in memory."""
+        _forbid_record_reads(monkeypatch)
+        cloud = PointCloud.read_file(sample_laz)
+
+        assert cloud.crs.to_epsg() == 28992
+        assert "lazy" in repr(cloud)
+
+    def test_the_forbidden_read_really_is_intercepted(self, sample_laz, monkeypatch):
+        """Guards the guard: if `load` stopped going through the patched function, the laziness tests would be void."""
+        _forbid_record_reads(monkeypatch)
+
+        with pytest.raises(AssertionError, match="must not read point records"):
+            PointCloud.read_file(sample_laz).x  # noqa: B018
 
 
 class _TaggedCloud(PointCloud):
