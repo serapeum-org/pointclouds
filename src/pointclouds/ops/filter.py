@@ -211,7 +211,7 @@ class AttributeRange(AttributeSelector, kind="filter.range"):
         """
         low = -math.inf if self.low is None else float(self.low)
         high = math.inf if self.high is None else float(self.high)
-        if not low <= high:
+        if math.isnan(low) or math.isnan(high) or low > high:
             raise ValueError(f"the range for {self.name!r} needs low <= high; got ({self.low}, {self.high})")
         object.__setattr__(self, "name", self.name.lower())
         object.__setattr__(self, "low", low)

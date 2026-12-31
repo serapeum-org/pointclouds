@@ -221,7 +221,7 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
         """
         for name in ("cell_size", "max_window", "initial_distance", "max_distance"):
             object.__setattr__(self, name, require_positive(name, getattr(self, name)))
-        if not self.slope >= 0:
+        if np.isnan(self.slope) or self.slope < 0:
             raise ValueError(f"slope must be non-negative; got {self.slope!r}")
 
     @property

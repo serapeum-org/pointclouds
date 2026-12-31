@@ -328,6 +328,7 @@ class TestAxelsson:
     [
         (lambda: PmfGroundClassifier(max_window=0), "max_window must be"),
         (lambda: PmfGroundClassifier(slope=-1), "slope must be"),
+        (lambda: PmfGroundClassifier(slope=float("nan")), "slope must be"),
         (lambda: AxelssonGroundClassifier(seed_size=0), "seed_size must be"),
         (lambda: AxelssonGroundClassifier(max_angle=90), "max_angle must be"),
         (lambda: AxelssonGroundClassifier(max_angle=0), "max_angle must be"),
