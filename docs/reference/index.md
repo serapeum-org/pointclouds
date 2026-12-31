@@ -69,6 +69,10 @@ and the column.
 
 ::: pointclouds.ops.windows
 
+## Summary and checks
+
+::: pointclouds.ops.summary
+
 ## Classification
 
 A classifier gives every point an ASPRS class code. `PointCloud.classify_ground` returns the codes;

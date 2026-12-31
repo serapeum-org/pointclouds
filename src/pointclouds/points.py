@@ -43,6 +43,7 @@ from pointclouds.ops.decimate import Sampler
 from pointclouds.ops.filter import AttributeSelector
 from pointclouds.ops.grid import Gridder
 from pointclouds.ops.reproject import Reprojection
+from pointclouds.ops.summary import CloudSummary, Inspector, Problem
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -628,6 +629,54 @@ class PointCloud:
         if self._header is not None:
             return self._header.dimensions
         return ("X", "Y", "Z", *self.records.attributes)
+
+    def describe(self) -> CloudSummary:
+        """Summarise every column: how many values, the lowest, the highest, the mean and the standard deviation.
+
+        Returns:
+            A mapping of column name to :class:`~pointclouds.ops.summary.ColumnSummary`, which prints as a table. A
+            `NaN` value is left out of the statistics.
+
+        Examples:
+            - The heights of three points:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.zeros(3), y=np.zeros(3), z=np.array([1.0, 2.0, 6.0]))
+                >>> cloud.describe()["z"].maximum, cloud.describe()["z"].mean
+                (6.0, 3.0)
+
+                ```
+        """
+        return CloudSummary(self.records)
+
+    def check(self, *, scale: float | None = None) -> tuple[Problem, ...]:
+        """Look for the usual problems in the data.
+
+        Reported are points at exactly the place of another, return numbers above the number of returns, a missing
+        CRS and, when `scale` is given, coordinates that are not on that grid.
+
+        Args:
+            scale: the resolution the coordinates should sit on, in CRS units, such as `0.001` for millimetres.
+                Coordinates off it lose digits when they are written at that scale.
+
+        Returns:
+            One :class:`~pointclouds.ops.summary.Problem` per kind found, with how many points it concerns; empty when
+            nothing was.
+
+        Raises:
+            ValueError: when `scale` is not a positive, finite number.
+
+        Examples:
+            - A point given twice:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(np.array([1.0, 1.0, 2.0]), np.zeros(3), np.zeros(3), crs=28992)
+                >>> cloud.check()[0].message
+                '1 point(s) at exactly the place of another'
+
+                ```
+        """
+        return Inspector(scale).inspect(self.records)
 
     def to_array(self, dimensions: tuple[str, ...] = ("X", "Y", "Z")) -> np.ndarray:
         """Stack the requested dimensions column-wise into an `(N, k)` array.
