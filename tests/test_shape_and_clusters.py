@@ -11,6 +11,7 @@ from pointclouds.classify.clusters import ConnectedComponents, Dbscan
 from pointclouds.classify.features import EigenFeatures, Normals
 from pointclouds.classify.trees import TreeSegmenter
 from pointclouds.errors import UnknownDimensionError
+from pointclouds.records import PointRecords
 
 
 def columns(cloud: PointCloud, *names: str) -> np.ndarray:
@@ -75,6 +76,17 @@ class TestShape:
         out = cloud.apply(Normals(**neighbours)).apply(EigenFeatures(**neighbours))
 
         assert np.isnan(columns(out, *NORMAL, *SHAPE)).all()
+
+    def test_the_index_is_asked_for_once(self, neighbours, monkeypatch):
+        """Asking checks every point, so asking per batch would cost the square of their number."""
+        cloud = PointCloud(*np.random.default_rng(16).uniform(0, 20, (3, 250)))
+        monkeypatch.setattr(features, "_BATCH", 10)
+        asked, index = [], PointRecords.index
+        monkeypatch.setattr(PointRecords, "index", lambda records, dims=2: asked.append(dims) or index(records, dims))
+
+        cloud.apply(Normals(**neighbours))
+
+        assert asked == [3]
 
     def test_working_in_batches_changes_nothing(self, neighbours, monkeypatch):
         """The size of a batch is about memory only."""

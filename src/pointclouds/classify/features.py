@@ -11,6 +11,7 @@ from itertools import chain
 
 import numpy as np
 
+from pointclouds.index import SpatialIndex
 from pointclouds.ops.base import Annotator, Scope, require_positive
 from pointclouds.records import PointRecords
 
@@ -66,12 +67,13 @@ class _LocalShape(Annotator):
         values, vectors = np.full((len(records), 3), np.nan), np.full((len(records), 3, 3), np.nan)
         if len(records) < 3:
             return values, vectors
+        index = records.index(3)  # once: asking for it goes through every point to see whether it still holds
         xyz = records.stack()
         # The differences between neighbours decide everything; around zero they keep all their digits.
         xyz -= xyz.mean(axis=0)
         for start in range(0, len(records), _BATCH):
             batch = slice(start, start + _BATCH)
-            group, member = self._members(records, np.arange(len(records))[batch])
+            group, member = self._members(index, np.arange(len(records))[batch])
             size = np.bincount(group)
             points = xyz[member]
             centre = np.column_stack([np.bincount(group, weights=axis) for axis in points.T]) / size[:, None]
@@ -86,19 +88,18 @@ class _LocalShape(Annotator):
             vectors[batch] = np.where(flat[:, None, None], batch_vectors, np.nan)
         return values, vectors
 
-    def _members(self, records: PointRecords, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def _members(self, index: SpatialIndex, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """Return who is in the neighbourhood of each point, the point itself included.
 
         Args:
-            records: the whole table.
+            index: the index over the whole table.
             points: `(M,)` indices of the points asked about.
 
         Returns:
             `(group, member)`: two equally long arrays pairing the position in `points` with the index of a member.
         """
-        index = records.index(3)
         if self.radius is None:
-            _, nearest = index.nearest(index.coordinates[points], k=min(self.k + 1, len(records)))
+            _, nearest = index.nearest(index.coordinates[points], k=min(self.k + 1, len(index)))
             return np.repeat(np.arange(len(points)), nearest.shape[1]), nearest.ravel()
         found = index.within(index.coordinates[points], self.radius)
         sizes = np.fromiter((len(members) for members in found), dtype=np.int64, count=len(points))
