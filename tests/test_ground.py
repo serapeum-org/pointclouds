@@ -103,6 +103,51 @@ def test_a_house_in_the_corner_of_the_cloud_is_no_ground(classifier, extent, hou
     assert (codes[~roof] == 2).mean() > 0.99
 
 
+class TestAxelssonWithHousesWhereTheGroundBends:
+    """The ground is followed over an edge only where a point is level with the ground it is followed from."""
+
+    @pytest.mark.parametrize("beside", ["top", "foot"])
+    @pytest.mark.parametrize("drop", [6.0, 15.0])
+    def test_a_house_beside_a_cliff(self, beside, drop):
+        """10 by 10 and 5 high, 3 from the edge. The roof is not ground, and both levels of the cliff are."""
+        rng = np.random.default_rng(int(drop))
+        x, y = rng.uniform(0, 100, (2, 40_000))
+        top = x > 47
+        left = 50 if beside == "top" else 34
+        roof = (x > left) & (x < left + 10) & (y > 40) & (y < 50)
+        cloud = PointCloud(x, y, drop * top + 5.0 * roof + rng.normal(0, 0.03, 40_000))
+
+        codes = cloud.classify_ground(method="axelsson")
+
+        assert (codes[roof] == 1).all()
+        assert (codes[~roof] == 2).mean() > 0.99
+
+    @pytest.mark.parametrize(
+        ("wave", "terrace", "max_angle", "kept"), [(200, 0, 10, 0.94), (100, 0, 20, 0.7), (100, 5, 10, 0.7)]
+    )
+    def test_houses_on_hills_and_terraces(self, wave, terrace, max_angle, kept):
+        """Slopes up to 17 and 32 degrees, and walls of 5. Ground may be lost there, but no house may become ground."""
+        rng = np.random.default_rng(wave + terrace)
+        x, y = rng.uniform(0, 150, (2, 90_000))
+
+        def terrain(x, y):
+            z = 10 * np.sin(2 * np.pi * x / wave) * np.cos(2 * np.pi * y / wave) + 0.05 * x
+            return np.round(z / terrace) * terrace if terrace else z
+
+        z, roof = terrain(x, y), np.zeros(90_000, dtype=bool)
+        for middle in rng.uniform(15, 135, (8, 2)):
+            house = (np.abs(x - middle[0]) < 5) & (np.abs(y - middle[1]) < 5)
+            top = terrain(*middle) + 6
+            roof |= house & (top > terrain(x, y) + 2)
+            z[house & (top > terrain(x, y) + 2)] = top
+        cloud = PointCloud(x, y, z + rng.normal(0, 0.03, 90_000))
+
+        codes = cloud.classify_ground(method=AxelssonGroundClassifier(max_angle=max_angle))
+
+        assert (codes[roof] == 2).mean() < 0.01
+        assert (codes[~roof] == 2).mean() > kept
+
+
 def test_a_long_house_along_the_edge_and_a_cliff():
     """Several roofs beside each other hold each other up no more than one does; both levels of a cliff are ground."""
     rng = np.random.default_rng(40)

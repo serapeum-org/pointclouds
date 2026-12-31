@@ -290,9 +290,13 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
     The lowest point of each large cell is taken for ground, unless it stands out above those around it, and the surface
     through them is triangulated. Then the lowest points of cells half as large are compared with it, and those that fit
     join it: a point fits when it is close to the triangle over or under it and is seen from the triangle's corners at a
-    low angle, or when that is true of its mirror image about a corner, which is how the ground is followed over the
-    edge of a cliff. The cells are halved again until they reach `resolution`, and at the end every point that fits the
-    surface is ground.
+    low angle. A point level with a corner may fit by its mirror image about that corner, which is how the ground is
+    followed to the edge of a cliff. The cells are halved again until they reach `resolution`, and at the end every
+    point that fits the surface is ground.
+
+    Two things to know about terrain that bends. On hills steeper than `max_angle` ground is lost at the crests; a
+    larger angle, 20 for slopes of 30 degrees, brings part of it back. And a roof exactly as high as the top of a cliff
+    beside it cannot be told from it.
 
     Going from large cells to small ones is what tells a low wall from the ground. From the far corners of a large
     triangle it is seen at a low angle as well, but then the lowest point nearby is one beside it. It is judged when the
@@ -373,8 +377,8 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
 
         A cell at the edge of the cloud can be cut so small that a house fills it, and its lowest point is on the roof.
         Such a point is well above the plane through the first points around it, and well above most of them too. On a
-        slope only the second is true, and beside a roof only the first. A point on a hill top that is left out here
-        joins the ground later like any other.
+        slope only the second is true, and beside a roof only the first. On a hill top both are, so only the cells that
+        the edge cuts off are looked at.
 
         Args:
             records: the points.
@@ -395,8 +399,20 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
             plane = np.linalg.pinv(np.dstack([np.ones(around.shape), apart])) @ heights[:, :, None]
             above_plane = height - plane[:, 0, 0] > self.max_distance
             above_most = np.median(height[:, None] - heights, axis=1) > self.max_distance
-            seeds[first[above_plane & above_most]] = False
+            seeds[first[above_plane & above_most & self._cut_off(xyz, records)[first]]] = False
         return seeds
+
+    def _cut_off(self, xyz: np.ndarray, records: PointRecords) -> np.ndarray:
+        """Return the mask of points in a first cell that the cloud covers only in part."""
+        col, row = (np.floor(axis / self.seed_size).astype(np.int64) for axis in (records.x, records.y))
+        cell = (row - np.min(row)) * (np.ptp(col) + 1) + col - np.min(col)
+        covered = np.ones(int(np.max(cell)) + 1)
+        for axis in (xyz[:, 0], xyz[:, 1]):
+            low, high = np.full(len(covered), np.inf), np.full(len(covered), -np.inf)
+            np.minimum.at(low, cell, axis)
+            np.maximum.at(high, cell, axis)
+            covered *= high - low
+        return covered[cell] < 0.95 * self.seed_size**2
 
     @staticmethod
     def _lowest(records: PointRecords, size: float) -> np.ndarray:
@@ -441,10 +457,13 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
     def _fits(self, ground: np.ndarray, others: np.ndarray) -> np.ndarray:
         """Decide which points fit the surface through the ground.
 
-        A point that does not fit is given a second chance. Beside a cliff the triangles run from its foot to its top,
-        and the ground between their corners and the edge is far above or below them. Such a point is mirrored about
-        the corner on its own level, the highest when it is above the triangle and the lowest when it is below. From
-        the edge of a cliff that lands on the ground behind it, and from a roof deep under the ground.
+        A point that does not fit is given a second chance when it is level with a corner of its triangle. Beside a
+        cliff the triangles run from its foot to its top, and the ground between their corners and the edge is far
+        above or below them, but as high as the corner it belongs to. Such a point is mirrored about that corner, which
+        from the edge of a cliff lands on the ground behind it.
+
+        A point that is not level gets no such chance. Where the ground bends, the mirror image of a roof can land on
+        ground that is not its own.
 
         Args:
             ground: `(M, 3)` points of the surface.
@@ -457,7 +476,7 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
 
         surface = Delaunay(ground[:, :2])
         fits, level = self._compare(surface, ground, others)
-        doubtful = np.flatnonzero(~fits)
+        doubtful = np.flatnonzero(~fits & (np.abs(others[:, 2] - level[:, 2]) <= self.tolerance))
         fits[doubtful], _ = self._compare(surface, ground, 2 * level[doubtful] - others[doubtful])
         return fits
 
