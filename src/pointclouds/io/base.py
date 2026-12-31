@@ -1184,13 +1184,14 @@ class FormatRegistry:
         that reads in chunks, else one that reads it whole. What it can do is a question of its class.
 
         Args:
-            source: a path, a URL or a file object.
+            source: a path, a URL or an open file. A file is taken for COPC, which is the only format read from one.
 
         Returns:
             The reader. The source has been looked into where the name alone does not tell.
 
         Raises:
-            FileNotFoundError: when there is no such file.
+            FileNotFoundError: when there is no such file and its name fits several formats, so it has to be looked
+                into. For any other name it comes up when the reader is used.
             UnsupportedFormatError: when no format recognises the source. It is also a `ValueError`.
             TypeError: when the source is neither a path nor an open file.
 

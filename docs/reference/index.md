@@ -170,7 +170,7 @@ A caller who does not know what a source is opens it and asks the reader what it
 ```python
 from pointclouds.io import FORMATS, Window, WindowedReader
 
-reader = FORMATS.open(address)              # LAS, LAZ, COPC, EPT, a splat file; a path, a URL or an open file
+reader = FORMATS.open(address)              # a path of any format; a URL of COPC or EPT; an open COPC file
 reader.header.count, reader.header.bounds, reader.header.crs
 
 if isinstance(reader, WindowedReader):      # it has an index, so a part costs only that part

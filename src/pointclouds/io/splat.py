@@ -395,7 +395,7 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
     fields) are rejected, so this reader never silently accepts the wrong kind of `.ply`.
 
     Args:
-        path: the 3DGS `.ply` file to read. Must be binary (little- or big-endian); ASCII PLY is not supported.
+        path: the 3DGS `.ply` file to read, binary (little- or big-endian) or text.
 
     Returns:
         A mapping with `x`, `y`, `z` (each `(N,)` float64) and the attribute arrays `scale` `(N, 3)`,
@@ -403,8 +403,7 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
 
     Raises:
         UnsupportedFormatError: when the file is not a PLY, has a `face` element (a mesh, not a splat set), is
-            missing the required 3DGS vertex fields, is ASCII, or declares a vertex property type this reader
-            does not know.
+            missing the required 3DGS vertex fields, or declares a vertex property type this reader does not know.
 
     Examples:
         - The stored log-scale and logit opacity come back in plain units:

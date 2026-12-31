@@ -349,9 +349,10 @@ class Catalog:
         Args:
             sources: paths, URLs or readers.
             dimensions: the attributes to read from every file; `None` for all. Files that do not have the same ones can
-                be joined by naming those they share.
+                be joined by naming those they share. Only standard dimensions can be named, not extra ones.
 
         Raises:
+            UnknownDimensionError: when a dimension is not a standard one. It is also a `KeyError`.
             ValueError: when a source is not a point cloud, has no header, or is in another CRS than the first.
             FileNotFoundError: when a file is not there.
         """
@@ -373,7 +374,7 @@ class Catalog:
         Args:
             path: the directory.
             pattern: which files, as :meth:`pathlib.Path.glob` understands it; `"**/*.laz"` looks in subdirectories too.
-            dimensions: the attributes to read from every file; `None` for all.
+            dimensions: the attributes to read from every file, of the standard ones; `None` for all.
 
         Returns:
             The catalog, its files sorted by path.
