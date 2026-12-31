@@ -638,6 +638,35 @@ def storable(label: str, values: np.ndarray, kinds: Iterable[str]) -> np.ndarray
     raise ValueError(f"the format has no number type that holds every value of {label!r} ({values.dtype})")
 
 
+def single_words(labels: Iterable[str]) -> list[str]:
+    """Return labels without spaces, for a header that separates its words with them.
+
+    Args:
+        labels: the labels, all different.
+
+    Returns:
+        The labels in the same order, with an underscore for every space.
+
+    Raises:
+        ValueError: when two of them would become the same.
+
+    Examples:
+        - LAS allows a space in the name of an extra dimension:
+            ```python
+            >>> single_words(["x", "Pulse width"])
+            ['x', 'Pulse_width']
+
+            ```
+    """
+    given: dict[str, str] = {}
+    for label in labels:
+        word = "_".join(label.split())
+        if word in given:
+            raise ValueError(f"{given[word]!r} and {label!r} would both be called {word!r} in the file; rename one")
+        given[word] = label
+    return list(given)
+
+
 def crs_to_text(crs: CRS) -> str:
     """Return a CRS on one line: by its code when it has one, else in full.
 

@@ -10,7 +10,17 @@ from typing import Any, ClassVar
 import numpy as np
 
 from pointclouds.errors import UnsupportedFormatError
-from pointclouds.io.base import Encoding, Format, Unfinished, WholeReader, Writer, crs_from_text, crs_to_text, storable
+from pointclouds.io.base import (
+    Encoding,
+    Format,
+    Unfinished,
+    WholeReader,
+    Writer,
+    crs_from_text,
+    crs_to_text,
+    single_words,
+    storable,
+)
 from pointclouds.records import PointRecords
 
 __all__ = ["FORMAT", "PcdReader", "PcdWriter"]
@@ -50,7 +60,7 @@ class PcdReader(WholeReader):
                 raise UnsupportedFormatError(f"{path.name!r} holds {encoding} data; only ascii and binary are read")
         if len(points) < count:
             raise UnsupportedFormatError(f"{path.name!r} ends after {len(points)} of its {count} points")
-        columns = {name: points[name] for name in record.names or () if not name.startswith("_")}
+        columns = {name: points[name] for name in record.names or () if not name.startswith(" ")}
         for packed in {"rgb", "rgba"} & columns.keys():
             bits = np.ascontiguousarray(columns.pop(packed)).view("<u4")
             columns.update({"red": bits >> 16 & 255, "green": bits >> 8 & 255, "blue": bits & 255})
@@ -92,7 +102,7 @@ class PcdReader(WholeReader):
 
     @staticmethod
     def _record(header: Mapping[str, list[str]], name: str) -> np.dtype:
-        """Return the dtype of a point. A field called `_` is padding; each gets a name of its own.
+        """Return the dtype of a point. A field called `_` is padding, and gets a name no other can have.
 
         Args:
             header: the entries of the header.
@@ -111,7 +121,7 @@ class PcdReader(WholeReader):
         parts = []
         for number, (field, size, kind, count) in enumerate(zip(fields, sizes, kinds, counts, strict=True)):
             code = f"<{kind.lower()}{size}"
-            parts.append((f"_{number}" if field == "_" else field, code, () if count == "1" else (int(count),)))
+            parts.append((f" {number}" if field == "_" else field, code, () if count == "1" else (int(count),)))
         return np.dtype(parts)
 
     @staticmethod
@@ -133,7 +143,8 @@ class PcdWriter(Writer):
     """Writes a binary `.pcd` file, a field per dimension, in full precision.
 
     PCL's own point types have coordinates of 32 bits, which hold no projected coordinate to the centimetre, so they are
-    written in 64. The CRS is written as a comment.
+    written in 64. The CRS is written as a comment. A space in a name becomes an underscore, since it separates the
+    words of the header.
 
     Examples:
         - A vector stays one field:
@@ -165,10 +176,12 @@ class PcdWriter(Writer):
             The path written.
 
         Raises:
+            ValueError: when two columns would get the same name.
             TypeError: when an option is given.
         """
         self._refuse(options)
-        columns = {name: storable(name, records.column(name), self._KINDS) for name in records.names}
+        stored = [storable(name, records.column(name), self._KINDS) for name in records.names]
+        columns = dict(zip(single_words(records.names), stored, strict=True))
         record = np.dtype([(n, v.dtype.newbyteorder("<"), v.shape[1:]) for n, v in columns.items()])
         points = np.empty(len(records), record)
         for name, values in columns.items():

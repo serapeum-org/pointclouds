@@ -17,7 +17,17 @@ from typing import Any, BinaryIO, ClassVar
 import numpy as np
 
 from pointclouds.errors import UnsupportedFormatError
-from pointclouds.io.base import Encoding, Format, Unfinished, WholeReader, Writer, crs_from_text, crs_to_text, storable
+from pointclouds.io.base import (
+    Encoding,
+    Format,
+    Unfinished,
+    WholeReader,
+    Writer,
+    crs_from_text,
+    crs_to_text,
+    single_words,
+    storable,
+)
 from pointclouds.records import PointRecords
 
 __all__ = ["FORMAT", "PlyElement", "PlyFile", "PlyReader", "PlyWriter"]
@@ -300,6 +310,7 @@ class PlyWriter(Writer):
     """Writes points to a binary `.ply` file, one property per column, in full precision.
 
     PLY has no 64-bit whole numbers. A column of them is written in 32 bits when its values fit, and refused otherwise.
+    A space in a name becomes an underscore, since it separates the words of the header.
     The CRS is written as a comment, which :class:`PlyReader` reads and other programs skip.
 
     Examples:
@@ -327,12 +338,14 @@ class PlyWriter(Writer):
             The path written.
 
         Raises:
-            ValueError: when a column has values PLY has no number type for.
+            ValueError: when a column has values PLY has no number type for, or two would get the same name.
             TypeError: when an option is given.
         """
         self._refuse(options)
         kinds = set(_TYPES.values())
-        columns = {label: storable(label, values, kinds) for label, values in records.to_columns().items()}
+        given = records.to_columns()
+        stored = [storable(label, values, kinds) for label, values in given.items()]
+        columns = dict(zip(single_words(given), stored, strict=True))
         points = np.empty(len(records), dtype=[(label, values.dtype) for label, values in columns.items()])
         for label, values in columns.items():
             points[label] = values
