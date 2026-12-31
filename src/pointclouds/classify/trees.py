@@ -25,6 +25,8 @@ from typing import NamedTuple
 import numpy as np
 from pyproj import CRS
 
+from pointclouds._crs import as_crs
+
 __all__ = ["TreeTops", "detect_trees"]
 
 
@@ -105,7 +107,7 @@ def detect_trees(
     if chm.ndim != 2:
         raise ValueError(f"chm must be a 2-D (rows, cols) array; got shape {chm.shape}")
     radius_fn = _default_radius if radius_fn is None else radius_fn
-    resolved_crs = CRS.from_user_input(crs) if crs is not None else None
+    resolved_crs = as_crs(crs)
 
     rows, cols = chm.shape
     cell_size = abs(float(transform[1]))

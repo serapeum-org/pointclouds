@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pyproj import CRS
 
 from pointclouds import PointCloud
 from pointclouds.io import las
@@ -50,6 +51,20 @@ class TestConstruction:
         cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), crs="EPSG:4326")
 
         assert cloud.crs.to_epsg() == 4326
+
+    def test_crs_accepts_an_integer_epsg_code(self):
+        """An integer code is coerced like a string is, so `crs` is always a `CRS` and `repr` works."""
+        cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), crs=28992)
+
+        assert isinstance(cloud.crs, CRS)
+        assert cloud.crs.to_epsg() == 28992
+        assert "EPSG:28992" in repr(cloud)
+
+    def test_crs_accepts_a_crs_object_unchanged(self):
+        """A `CRS` passed in is stored as is."""
+        crs = CRS.from_epsg(4326)
+
+        assert PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), crs=crs).crs is crs
 
     def test_an_array_cloud_is_already_loaded(self, tiny_cloud):
         """There is nothing to defer when the arrays came from the caller."""

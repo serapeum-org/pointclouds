@@ -30,6 +30,8 @@ import numpy as np
 from pyproj import CRS, Transformer
 from pyproj.transformer import TransformerGroup
 
+from pointclouds._crs import as_crs
+from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
 from pointclouds.io import _records
 from pointclouds.io import copc as _copc
@@ -76,7 +78,7 @@ class PointCloud:
         y: np.ndarray,
         z: np.ndarray,
         *,
-        crs: CRS | str | None = None,
+        crs: CRS | str | int | None = None,
         **attributes: np.ndarray | None,
     ) -> None:
         """Build a cloud from arrays, rejecting coordinate arrays that disagree in length.
@@ -91,7 +93,8 @@ class PointCloud:
             x: ``(N,)`` x-coordinates.
             y: ``(N,)`` y-coordinates.
             z: ``(N,)`` z-coordinates.
-            crs: anything :class:`pyproj.CRS` accepts, or ``None``.
+            crs: a :class:`pyproj.CRS`, or anything it accepts (an authority string, WKT, an integer EPSG code),
+                or ``None``.
             **attributes: per-point arrays by dimension name, e.g. ``classification=...``, ``gps_time=...``.
 
         Raises:
@@ -108,7 +111,7 @@ class PointCloud:
             key = name.lower()
             dtype = _records.CANONICAL.get(key)  # a standard dim is cast; an extra dim keeps its own dtype
             self._attributes[key] = np.asarray(values, dtype=dtype) if dtype is not None else np.asarray(values)
-        self._crs = CRS.from_user_input(crs) if isinstance(crs, str) else crs
+        self._crs = as_crs(crs)
         self._header: _las.LasHeaderInfo | None = None
         self._source: Path | None = None
         self._loaded = True
@@ -281,7 +284,7 @@ class PointCloud:
         path: str | Path,
         points_per_iteration: int = 1_000_000,
         *,
-        crs: CRS | str | None = None,
+        crs: CRS | str | int | None = None,
     ) -> Iterator[PointCloud]:
         """Stream a plain LAS/LAZ file as a sequence of eager clouds, a fixed number of points at a time.
 
@@ -302,7 +305,7 @@ class PointCloud:
             ValueError: when the suffix is neither ``.las`` nor ``.laz``, or ``points_per_iteration`` is not
                 positive.
         """
-        resolved_crs = (CRS.from_user_input(crs) if isinstance(crs, str) else crs) or _las.read_header(path).crs
+        resolved_crs = as_crs(crs) or _las.read_header(path).crs
         for arrays in _las.read_points_chunked(path, points_per_iteration):
             yield cls(crs=resolved_crs, **arrays)
 
@@ -1097,21 +1100,6 @@ class PointCloud:
 
 
 _EMPTY_F8 = np.empty(0, dtype=np.float64)
-
-
-def _has_vertical_axis(crs: CRS) -> bool:
-    """Whether ``crs`` carries height, so a vertical datum shift is meaningful.
-
-    True for a compound CRS (horizontal + vertical), a 3-D CRS (three axes), or a bare vertical CRS; false for a
-    plain 2-D horizontal CRS, where there is no z to transform.
-
-    Args:
-        crs: the CRS to inspect.
-
-    Returns:
-        ``True`` when the CRS has a vertical component.
-    """
-    return crs.is_compound or crs.is_vertical or len(crs.axis_info) >= 3
 
 
 def _ept_depth(level: int | range | None) -> int | None:

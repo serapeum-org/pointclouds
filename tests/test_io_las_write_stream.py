@@ -178,6 +178,14 @@ class TestStreaming:
         assert all(c.crs.to_epsg() == 28992 for c in clouds)
         assert all(c.loaded for c in clouds)
 
+    def test_iter_chunks_coerces_an_integer_crs_override(self, tmp_path):
+        """A CRS override given as an integer code reaches every chunk as a `CRS`."""
+        out = _rich_cloud(30).to_file(tmp_path / "stream.laz")
+
+        clouds = list(PointCloud.iter_chunks(out, 20, crs=4326))
+
+        assert all(c.crs.to_epsg() == 4326 for c in clouds)
+
     def test_a_non_positive_chunk_size_is_refused(self, tmp_path):
         """Zero or negative points-per-iteration has no meaning."""
         out = _rich_cloud(4).to_file(tmp_path / "s.laz")
