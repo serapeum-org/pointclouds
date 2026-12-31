@@ -625,6 +625,9 @@ but not others; give every cloud the dimension, or none
     def index(self, dims: int = 2) -> SpatialIndex:
         """Return a spatial index over the points, built on first use and kept.
 
+        The index does not follow an edit made to the coordinate arrays in place; take a :meth:`copy` to get a
+        table whose index is built afresh.
+
         Args:
             dims: `2` to index `(x, y)`, the neighbourhoods gridding uses, or `3` to index `(x, y, z)`.
 

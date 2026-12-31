@@ -56,6 +56,9 @@ class PointCloud:
     :meth:`read_file`, which is header-first and loads records only when they are asked for, or
     :meth:`read_window` to pull back only part of a COPC cloud.
 
+    A subclass keeps its type through every operation. For that its constructor must accept `x`, `y`, `z` and
+    `crs` alone; anything else it takes needs a default.
+
     Attributes:
         x: ``(N,)`` float64 x-coordinates.
         y: ``(N,)`` float64 y-coordinates.
@@ -1064,7 +1067,8 @@ class PointCloud:
 
         Returns:
             An `(M, 2)` array of `(x, y)` vertices, counter-clockwise, first vertex not repeated. For a cloud in
-            several separate parts it is the outline of the one with the largest area. Holes are not reported.
+            several separate parts it is the outline that encloses the largest area; parts that meet only at a
+            single point count as separate. Holes are not reported.
 
         Raises:
             ValueError: when the points cannot be triangulated, or `max_edge` is not positive or is smaller than
