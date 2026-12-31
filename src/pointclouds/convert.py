@@ -202,7 +202,7 @@ def mesh_to_dataset(mesh: Mesh) -> Any:
 
     Args:
         mesh: what :meth:`~pointclouds.points.PointCloud.to_mesh` returns, or any `(vertices, faces, crs)`
-            triple: `(V, 3)` coordinates, `(F, 3)` vertex indices, and a :class:`pyproj.CRS` or `None`.
+            triple: `(V, 3)` coordinates, `(F, 3)` vertex indices, and a :class:`pyproj.CRS` with an EPSG code.
 
     Returns:
         A `pyramids.netcdf.ugrid.MeshDataset` with one node per vertex, one face per triangle, and a node
@@ -210,6 +210,8 @@ def mesh_to_dataset(mesh: Mesh) -> Any:
 
     Raises:
         MissingExtraError: when pyramids is not installed (names the `[gis]` extra).
+        ValueError: when the mesh has no CRS, or one without an EPSG code. A `MeshDataset` records its CRS as a
+            code and assumes EPSG:4326 when given none, so such a mesh would come out in the wrong place.
 
     Examples:
         - Triangulate and hand over (needs the `[gis]` extra):
@@ -225,13 +227,21 @@ def mesh_to_dataset(mesh: Mesh) -> Any:
     """
     (mesh_dataset_cls,) = _require("pyramids.netcdf.ugrid", "MeshDataset")
     vertices, faces, crs = mesh
+    if crs is None:
+        raise ValueError("the mesh has no CRS, which a MeshDataset needs; build the cloud with crs=... first")
+    epsg = crs.to_epsg()
+    if epsg is None:
+        raise ValueError(
+            f"the mesh's CRS has no EPSG code, which is the only way a MeshDataset records one: {crs.to_string()!r}; "
+            "reproject the cloud with to_crs() to a CRS that has a code first"
+        )
     return mesh_dataset_cls.from_arrays(
         node_x=vertices[:, 0],
         node_y=vertices[:, 1],
         face_node_connectivity=faces,
         data={"z": vertices[:, 2]},
         data_locations={"z": "node"},
-        epsg=None if crs is None else crs.to_epsg(),
+        epsg=epsg,
     )
 
 

@@ -312,6 +312,20 @@ class TestMeshToDataset:
         assert np.asarray(dataset["z"].data).ravel().tolist() == [1.0, 2.0, 3.0, 4.0]
         assert dataset.epsg == 28992
 
+    @pytest.mark.parametrize(
+        ("crs", "shown"),
+        [(None, "has no CRS"), ("+proj=tmerc +lat_0=1 +lon_0=2 +ellps=GRS80 +units=m", "no EPSG code")],
+        ids=["no crs", "no epsg"],
+    )
+    def test_a_mesh_pyramids_cannot_place_is_refused_with_the_remedy(self, crs, shown):
+        """pyramids identifies a mesh's CRS by EPSG code alone, so one without a code is refused, not mislabelled."""
+        cloud = PointCloud(x=np.array([0.0, 1, 0]), y=np.array([0.0, 0, 1]), z=np.zeros(3), crs=crs)
+
+        with pytest.raises(ValueError, match=shown) as excinfo:
+            mesh_to_dataset(cloud.to_mesh())
+
+        assert "to_crs" in str(excinfo.value) or "crs=" in str(excinfo.value), "the message says what to do"
+
 
 class TestBoundaryToFeatureCollection:
     """An outline becomes a one-polygon feature collection."""
