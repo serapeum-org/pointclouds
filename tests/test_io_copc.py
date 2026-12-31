@@ -727,17 +727,18 @@ class TestExtraDimensions:
         """An open reader whose query returns points of a format with one extra dimension.
 
         No committed COPC sample carries an extra dimension and laspy cannot write one, so the reader is stood in
-        for; the points it returns are a real laspy record.
+        for. What it returns is the type a real query returns, a `ScaleAwarePointRecord`, and the dimension is set
+        by its stored spelling: assigning `las.amplitude` would only add a plain Python attribute.
         """
 
         def __init__(self):
             header = laspy.LasHeader(version="1.4", point_format=6)
             header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
-            self.points = laspy.LasData(header)
-            self.points.x, self.points.y, self.points.z = np.arange(4.0), np.zeros(4), np.zeros(4)
-            self.points.amplitude = np.array([0.5, 1.5, 2.5, 3.5], dtype=np.float32)
-            self.header = self.points.header
-            self.header.update(self.points.points)
+            las = laspy.LasData(header)
+            las.x, las.y, las.z = np.arange(4.0), np.zeros(4), np.zeros(4)
+            las["Amplitude"] = np.array([0.5, 1.5, 2.5, 3.5], dtype=np.float32)
+            las.header.update(las.points)
+            self.points, self.header = las.points, las.header
 
         def query(self, **kwargs):
             """Return every point, whatever is asked."""

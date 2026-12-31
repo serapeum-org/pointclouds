@@ -699,17 +699,21 @@ but not others; give every cloud the dimension, or none
 
                 ```
         """
-        declared = {str(name).lower() for name in source.point_format.dimension_names}
+        # laspy matches names case-sensitively, so each lookup uses the spelling the file stores and only the key is
+        # lower-cased. The first spelling wins: the point format lists its standard fields before any extra, so an
+        # extra called `Red` feeds the red channel only when the format has none of its own.
+        stored: dict[str, str] = {}
+        for spelling in map(str, source.point_format.dimension_names):
+            stored.setdefault(spelling.lower(), spelling)
         requested = STANDARD.names if names is None else tuple(names)
         x, y, z = (np.array(getattr(source, axis), dtype=np.float64, copy=True) for axis in _COORDINATES)
         attributes = {
-            name: np.array(getattr(source, name), dtype=STANDARD[name].dtype, copy=True)
+            name: np.array(getattr(source, stored[name]), dtype=STANDARD[name].dtype, copy=True)
             for name in requested
-            if name not in _COORDINATES and name in declared
+            if name not in _COORDINATES and name in stored
         }
         if extras:
-            for name in _extra_names(source):
-                attributes[name] = np.array(getattr(source, name), copy=True)
+            attributes.update(_extra_columns(source))
         return cls._trusted(x, y, z, attributes, as_crs(crs))
 
     @classmethod
@@ -848,19 +852,20 @@ but not others; give every cloud the dimension, or none
         return {name: self.get(name) for name in names}
 
 
-def _extra_names(source: Any) -> tuple[str, ...]:
-    """Return the names of the extra (`ExtraBytes`) dimensions a laspy source carries, in file order.
+def _extra_columns(source: Any) -> dict[str, np.ndarray]:
+    """Read the extra (`ExtraBytes`) dimensions a laspy source carries, in file order.
 
     Args:
         source: a laspy record source (`LasData` or `ScaleAwarePointRecord`).
 
     Returns:
-        The extra dimension names, lower-cased, minus any that collide with a standard dimension.
+        Lower-cased name to an owning copy of the column, in its own dtype. A dimension whose lower-cased name is a
+        standard one is left out, since it is read through the standard path.
     """
-    extra = getattr(source.point_format, "extra_dimension_names", None)
-    if extra is None:
-        return ()
-    return tuple(name for name in (str(n).lower() for n in extra) if name not in STANDARD)
+    spellings = map(str, getattr(source.point_format, "extra_dimension_names", None) or ())
+    return {
+        name.lower(): np.array(getattr(source, name), copy=True) for name in spellings if name.lower() not in STANDARD
+    }
 
 
 def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:

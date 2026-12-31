@@ -18,7 +18,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from pointclouds.geometry import BBox
-from pointclouds.records import PointRecords
+from pointclouds.records import PointRecords, _extra_columns
 from pointclouds.schema import STANDARD
 
 __all__ = [
@@ -229,7 +229,7 @@ def extract_extra(source: _RecordSource) -> dict[str, np.ndarray]:
         >>> extract_extra(laspy.LasData(laspy.LasHeader(version="1.4", point_format=6)))
         {}
     """
-    return {name: np.array(getattr(source, name), copy=True) for name in extra_dimension_names(source)}
+    return _extra_columns(source)
 
 
 def clip_to_box(arrays: dict[str, np.ndarray], bbox: tuple[float, float, float, float]) -> dict[str, np.ndarray]:

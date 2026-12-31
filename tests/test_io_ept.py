@@ -582,10 +582,10 @@ class TestTableShape:
         keys = ["0-0-0-0", "1-0-0-0", "1-1-0-0"][: len(formats)]
         for key, point_format in zip(keys, formats, strict=True):
             header = laspy.LasHeader(version="1.4", point_format=point_format)
-            header.add_extra_dim(laspy.ExtraBytesParams(name="amplitude", type="f4"))
+            header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
             node = laspy.LasData(header)
             node.x, node.y, node.z = np.array([1.0, 2.0]), np.array([1.0, 2.0]), np.zeros(2)
-            node.amplitude = np.array([0.5, 1.5], dtype=np.float32)
+            node["Amplitude"] = np.array([0.5, 1.5], dtype=np.float32)
             node.write(str(root / "ept-data" / f"{key}.laz"))
         (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(keys, 2)))
         names = ("X", "Y", "Z", "Intensity")

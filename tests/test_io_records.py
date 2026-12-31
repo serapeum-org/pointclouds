@@ -338,6 +338,16 @@ class TestExtractExtra:
         assert _records.extra_dimension_names(source) == ()
         assert _records.extract_extra(source) == {}
 
+    def test_an_extra_is_found_by_its_stored_spelling(self):
+        """The key is lower-cased; the lookup is not."""
+        header = laspy.LasHeader(version="1.4", point_format=6)
+        header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
+        las = laspy.LasData(header)
+        las.x = np.zeros(2)
+        las["Amplitude"] = np.array([1.5, 2.5], dtype=np.float32)
+
+        assert _records.extract_extra(las)["amplitude"].tolist() == [1.5, 2.5]
+
     def test_an_extra_is_an_owning_copy_of_its_own_dtype(self):
         """Editing the result does not reach the source."""
         header = laspy.LasHeader(version="1.4", point_format=6)
