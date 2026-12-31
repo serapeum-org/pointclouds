@@ -92,6 +92,14 @@ A classifier gives every point an ASPRS class code. `PointCloud.classify_ground`
 
 ::: pointclouds.classify.distance
 
+### Shape around each point
+
+::: pointclouds.classify.features
+
+### Clusters
+
+::: pointclouds.classify.clusters
+
 ### Noise
 
 ::: pointclouds.classify.noise

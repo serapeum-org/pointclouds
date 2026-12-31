@@ -1,6 +1,7 @@
-"""Find individual trees on a canopy height model.
+"""Find individual trees.
 
-:class:`TreeDetector` does the search and :func:`detect_trees` is the same as a function. The canopy height model
+:class:`TreeDetector` finds the tops on a canopy height model, and :func:`detect_trees` is the same as a function.
+:class:`TreeSegmenter` goes on from the tops and gives every point of a cloud its tree. The canopy height model
 (typically a surface model minus a terrain model) is a plain array with its transform, and the result plain arrays
 (:class:`TreeTops`), so this needs no GDAL. Turning the tops into features is a step for the `[gis]` extra.
 
@@ -14,15 +15,20 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from heapq import heapify, heappop, heappush
 from typing import NamedTuple
 
 import numpy as np
 from pyproj import CRS
 
 from pointclouds._crs import as_crs
-from pointclouds.geometry import Surface
+from pointclouds.geometry import GridGeometry, Surface
+from pointclouds.ops.aggregate import Max
+from pointclouds.ops.base import Annotator, require_positive
+from pointclouds.ops.grid import Gridder
+from pointclouds.records import PointRecords
 
-__all__ = ["TreeDetector", "TreeTops", "detect_trees"]
+__all__ = ["TreeDetector", "TreeSegmenter", "TreeTops", "detect_trees"]
 
 
 class TreeTops(NamedTuple):
@@ -129,6 +135,111 @@ class TreeDetector:
             y=transform[3] + (row + 0.5) * transform[5],
             crs=as_crs(crs),
         )
+
+
+@dataclass(frozen=True)
+class TreeSegmenter(Annotator, kind="segment.trees"):
+    """Adds `tree_id`: which tree each point belongs to.
+
+    The heights are gridded to a canopy surface, :class:`TreeDetector` finds the tops on it, and each crown is grown
+    down from its top, the highest cells first, until it meets another crown, a gap, or its largest allowed radius. A
+    point belongs to the crown it is under. Trees are numbered from 1; `0` is a point in no tree.
+
+    It needs the height of each point above the ground, so apply
+    :class:`~pointclouds.classify.height.HeightAboveGround` first.
+
+    Attributes:
+        cell_size: the canopy grid's cell size, in CRS units. It should not be smaller than the point spacing, or a
+            crown falls apart into gaps.
+        min_height: the lowest a point can be and still belong to a tree.
+        max_radius: the farthest a crown may reach from its top, in CRS units.
+        top_spacing: the half-width of the window a top has to be the highest in, in CRS units. `None` lets it grow
+            with the height, as :class:`TreeDetector` does; give a number when one crown is split into several.
+        dimension: the column holding the heights.
+
+    Examples:
+        - Two trees 10 apart, and the ground between them:
+            ```python
+            >>> import numpy as np
+            >>> x = np.array([0.0, 1.0, 2.0, 5.0, 9.0, 10.0, 11.0])
+            >>> above = np.array([5.0, 8.0, 5.0, 0.0, 7.0, 9.0, 7.0])
+            >>> records = PointRecords(x, np.zeros(7), above, {"height_above_ground": above})
+            >>> TreeSegmenter(cell_size=1.0).apply(records).column("tree_id").tolist()
+            [1, 1, 1, 0, 2, 2, 2]
+
+            ```
+    """
+
+    cell_size: float = 0.5
+    min_height: float = 2.0
+    max_radius: float = 10.0
+    top_spacing: float | None = None
+    dimension: str = "height_above_ground"
+
+    def __post_init__(self) -> None:
+        """Check the settings.
+
+        Raises:
+            ValueError: when a length is given and is not a positive, finite number.
+        """
+        for name in ("cell_size", "min_height", "max_radius", "top_spacing"):
+            if name != "top_spacing" or self.top_spacing is not None:
+                object.__setattr__(self, name, require_positive(name, getattr(self, name)))
+
+    def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
+        """Return the tree of each point, as `int32`.
+
+        Raises:
+            MissingDimensionError: when `dimension` is a standard dimension the points do not carry.
+            UnknownDimensionError: when the points have no such column.
+        """
+        trees = np.zeros(len(records), dtype=np.int32)
+        if len(records):
+            tall = records.column(self.dimension) >= self.min_height
+            if tall.any():
+                trees[tall] = self._crowns(records.take(tall))
+        return {"tree_id": trees}
+
+    def _crowns(self, canopy: PointRecords) -> np.ndarray:
+        """Return the tree of each point of the canopy: the crown its cell is in."""
+        grid = GridGeometry.from_extent(canopy.bounds, self.cell_size, allow_degenerate=True)
+        surface = Gridder(Max(), dimension=self.dimension).grid(canopy, grid)
+        spacing = self.top_spacing
+        detector = TreeDetector(self.min_height, None if spacing is None else lambda height: spacing)
+        crowns = self._grow(surface.array, detector.detect(surface))
+        return crowns[grid.cell_index(canopy.x, canopy.y)]
+
+    def _grow(self, heights: np.ndarray, tops: TreeTops) -> np.ndarray:
+        """Grow every crown at once, always from the highest cell reached so far.
+
+        Args:
+            heights: the canopy surface, `NaN` where there is none.
+            tops: the cells to start from.
+
+        Returns:
+            An int array of the surface's shape: the number of the crown each cell is in, or 0.
+        """
+        from scipy.ndimage import label
+
+        # Neighbouring cells of one height can all be tops; they are one tree.
+        is_top = np.zeros(heights.shape, dtype=bool)
+        is_top[tops.row, tops.col] = True
+        numbered, _ = label(is_top, structure=np.ones((3, 3)))
+        crowns = np.zeros(heights.shape, dtype=np.int32)
+        reach = (self.max_radius / self.cell_size) ** 2
+        waiting = [(-heights[r, c], int(r), int(c), int(r), int(c)) for r, c in np.argwhere(is_top)]
+        for _, row, col, _, _ in waiting:
+            crowns[row, col] = numbered[row, col]
+        heapify(waiting)
+        while waiting:
+            _, row, col, top_row, top_col = heappop(waiting)
+            for r in range(max(0, row - 1), min(heights.shape[0], row + 2)):
+                for c in range(max(0, col - 1), min(heights.shape[1], col + 2)):
+                    near = (r - top_row) ** 2 + (c - top_col) ** 2 <= reach
+                    if near and not crowns[r, c] and not np.isnan(heights[r, c]):
+                        crowns[r, c] = crowns[row, col]
+                        heappush(waiting, (-heights[r, c], r, c, top_row, top_col))
+        return crowns
 
 
 def detect_trees(

@@ -13,10 +13,13 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.classify.clusters import ConnectedComponents, Dbscan
 from pointclouds.classify.distance import CloudDistance
+from pointclouds.classify.features import EigenFeatures, Normals
 from pointclouds.classify.ground import AxelssonGroundClassifier, PmfGroundClassifier, ZhangGroundClassifier
 from pointclouds.classify.height import HeightAboveGround, HeightAboveTerrain
 from pointclouds.classify.noise import NoiseClassifier
+from pointclouds.classify.trees import TreeSegmenter
 from pointclouds.geometry import Surface
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
@@ -38,12 +41,18 @@ RING = [(10, 10), (90, 20), (50, 90)]
 
 EXAMPLES: list[Operation] = [
     AxelssonGroundClassifier(seed_size=30.0),
+    Normals(k=6),
+    Pipeline((Normals(radius=9.0), EigenFeatures(radius=5.0))),
     PmfGroundClassifier(cell_size=2.0, max_window=12.0),
+    TreeSegmenter(cell_size=5.0, dimension="z"),
     AffineTransform([[0, -1, 0, 10], [1, 0, 0, -5], [0, 0, 2, 0], [0, 0, 0, 1]]),
     AllOf((InBBox((10, 10, 80, 80)), AttributeIn("classification", [2, 5]))),
     Not(InBBox((10, 10, 80, 80))),
     AttributeIn("classification", [2, 5]),
     AttributeRange("z", 1.0, None),
+    ConnectedComponents(4.0),
+    Dbscan(6.0, min_points=4),
+    EigenFeatures(radius=12.0),
     HeightAboveGround("nn"),
     InBBox((20, 0, float("inf"), 70)),
     InCircle((50, 50), 30),
