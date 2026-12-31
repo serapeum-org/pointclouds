@@ -118,6 +118,81 @@ class TestAttributesHoldOnlyWhatIsCarried:
         assert not {"red", "green", "blue", "nir"} & set(window.attributes)
 
 
+class TestAnEmptyResultKeepsItsColumns:
+    """Selecting no points leaves zero rows, not zero columns, so the next operation still has a table."""
+
+    @pytest.fixture
+    def cloud(self) -> PointCloud:
+        """Four points with two standard attributes, a scalar extra and a vector extra."""
+        return PointCloud(
+            x=155000.0 + np.arange(4.0),
+            y=463000.0 + np.zeros(4),
+            z=np.arange(4.0),
+            classification=np.array([2, 5, 2, 6], dtype=np.uint8),
+            intensity=np.array([10, 20, 30, 40], dtype=np.uint16),
+            amplitude=np.linspace(0, 1, 4).astype(np.float32),
+            normal=np.zeros((4, 3), dtype=np.float32),
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize(
+        "select_nothing",
+        [
+            lambda cloud: cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0)),
+            lambda cloud: cloud.filter(classification=99),
+            lambda cloud: cloud.decimate(target=0),
+            lambda cloud: cloud.filter(classification=99).to_crs("EPSG:32631"),
+        ],
+        ids=["clip", "filter", "decimate", "to_crs"],
+    )
+    def test_the_attributes_survive_with_their_dtypes_and_shapes(self, cloud, select_nothing):
+        """Every column is still there, zero rows long, typed and shaped as before."""
+        nothing = select_nothing(cloud)
+
+        assert len(nothing) == 0
+        assert list(nothing.attributes) == ["classification", "intensity", "amplitude", "normal"]
+        assert nothing.dimensions == ("X", "Y", "Z", "classification", "intensity", "amplitude", "normal")
+        assert nothing.attributes["classification"].dtype == np.uint8
+        assert nothing.attributes["amplitude"].dtype == np.float32
+        assert nothing.attributes["normal"].shape == (0, 3)
+
+    def test_dropping_every_point_in_a_reprojection_keeps_them_too(self):
+        """`on_invalid="drop"` on a cloud whose only point is out of domain leaves an empty cloud with columns."""
+        cloud = PointCloud(
+            x=np.array([5.0]), y=np.array([95.0]), z=np.zeros(1), classification=np.array([2]), crs="EPSG:4326"
+        )
+
+        nothing = cloud.to_crs("EPSG:28992", on_invalid="drop")
+
+        assert len(nothing) == 0
+        assert list(nothing.attributes) == ["classification"]
+
+    def test_an_empty_cloud_stacks_to_zero_rows(self, cloud):
+        """`to_array` of an empty result is a `(0, k)` array, not an error about absent dimensions."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        assert nothing.to_array(("X", "Y", "Z")).shape == (0, 3)
+        assert nothing.to_array(("X", "classification")).shape == (0, 2)
+
+    def test_operations_chain_after_an_empty_result(self, cloud):
+        """Filter, decimate, clip and merge all still run once nothing is left."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        chained = nothing.filter(classification=2, intensity=[10, 20]).decimate(fraction=0.5).clip(bbox=(0, 0, 1, 1))
+
+        assert len(chained) == 0
+        assert len(PointCloud.merge([chained, cloud])) == 4
+
+    def test_an_empty_result_round_trips_through_a_file(self, cloud, tmp_path):
+        """A zero-point cloud with columns, including extras, writes and reads back as zero points."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        back = PointCloud.read_file(nothing.to_file(tmp_path / "nothing.laz"), lazy=False)
+
+        assert back.count == 0
+        assert {"amplitude", "normal"} <= set(back.attributes)
+
+
 class _TaggedCloud(PointCloud):
     """A trivial subclass, to check that operations give back the caller's own type."""
 

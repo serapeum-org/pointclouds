@@ -594,12 +594,12 @@ class PointCloud:
         """The dimension names available on this cloud.
 
         For a cloud read from a file this is what the point format declares, straight from the header. For one
-        built from arrays it is the coordinates plus whichever attribute arrays are non-empty.
+        built from arrays it is the coordinates plus the attributes it carries - including, for a cloud with no
+        points, the columns it kept.
         """
         if self._header is not None:
             return self._header.dimensions
-        present = [name for name, values in self._attributes.items() if values.size]
-        return ("X", "Y", "Z", *present)
+        return ("X", "Y", "Z", *self._attributes)
 
     def to_array(self, dimensions: tuple[str, ...] = ("X", "Y", "Z")) -> np.ndarray:
         """Stack the requested dimensions column-wise into an ``(N, k)`` array.
@@ -631,7 +631,8 @@ class PointCloud:
                 f"unknown dimension {exc.args[0]!r}; this cloud holds {sorted(lookup)}"
             ) from None
         width = len(self._x)
-        absent = [name for name, col in zip(dimensions, cols, strict=True) if col.size == 0]
+        # A cloud with no points has zero-length columns throughout; that is an empty stack, not an absence.
+        absent = [name for name, col in zip(dimensions, cols, strict=True) if col.size == 0 and width]
         non_scalar = [name for name, col in zip(dimensions, cols, strict=True) if col.size and col.shape != (width,)]
         if absent:
             raise MissingDimensionError(
@@ -966,11 +967,11 @@ class PointCloud:
             selector: a boolean mask of length ``len(self)``, or an integer index array into the points.
 
         Returns:
-            A new, eager cloud of the same class as this one. An attribute the cloud does not carry (an empty
-            array) stays empty rather than being indexed, so the empty-means-absent convention is preserved.
+            A new, eager cloud of the same class as this one. Selecting no points gives a cloud with zero
+            rows and every attribute it had, each still typed and shaped as before.
         """
         self.load()
-        attributes = {name: values[selector] if values.size else values for name, values in self._attributes.items()}
+        attributes = {name: values[selector] for name, values in self._attributes.items()}
         return type(self)(x=self._x[selector], y=self._y[selector], z=self._z[selector], crs=self._crs, **attributes)
 
     def to_crs(
@@ -1104,7 +1105,7 @@ class PointCloud:
                 x[~valid] = y[~valid] = z[~valid] = np.nan
             else:  # "drop" - remove the unreprojectable points and their attributes, keeping alignment
                 x, y, z = x[valid], y[valid], z[valid]
-                attributes = {name: (values[valid] if values.size else values) for name, values in attributes.items()}
+                attributes = {name: values[valid] for name, values in attributes.items()}
         return type(self)(x=x, y=y, z=z, crs=target, **attributes)
 
     def __len__(self) -> int:
