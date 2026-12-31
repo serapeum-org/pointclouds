@@ -53,7 +53,8 @@ class PcdReader(WholeReader):
             count = math.prod(map(int, size))
             encoding = header["DATA"][0].lower()
             if encoding == "binary":
-                points = np.frombuffer(handle.read(count * record.itemsize), record)
+                data = handle.read(count * record.itemsize)
+                points = np.frombuffer(data, record, len(data) // record.itemsize)
             elif encoding == "ascii":
                 points = self._from_text(handle.read().split(), record)
             else:

@@ -326,6 +326,14 @@ class TestPcdFromElsewhere:
         assert [cloud.red[0], cloud.green[0], cloud.blue[0]] == [255, 128, 1]
         assert np.isnan(cloud.x[1])
 
+    def test_a_binary_file_that_ends_inside_a_point(self, tmp_path):
+        """As one that was not copied to its end mostly does."""
+        path = PointCloud(np.arange(5.0), np.zeros(5), np.zeros(5)).to_file(tmp_path / "cut.pcd")
+        path.write_bytes(path.read_bytes()[:-10])
+
+        with pytest.raises(UnsupportedFormatError, match="'cut.pcd' ends after 4 of its 5 points"):
+            PointCloud.read_file(path)
+
     def test_text_with_a_vector(self, tmp_path):
         """And without the entries that can be left out."""
         path = tmp_path / "ascii.pcd"
