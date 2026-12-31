@@ -417,6 +417,15 @@ class TestUnfinished:
         assert [file.name for file in tmp_path.iterdir()] == ["notes.txt"]
         assert path.read_text() == "new"
 
+    def test_a_place_that_cannot_be_taken(self, tmp_path):
+        """A directory of that name here; on Windows also a file somebody has open. No copy stays beside it."""
+        (tmp_path / "taken").mkdir()
+
+        with pytest.raises(OSError), Unfinished(tmp_path / "taken") as part:
+            part.write_text("new")
+
+        assert [file.name for file in tmp_path.iterdir()] == ["taken"]
+
     def test_a_failure_leaves_it(self, tmp_path):
         """And nothing beside it."""
         path = tmp_path / "notes.txt"

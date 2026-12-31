@@ -760,8 +760,16 @@ class Unfinished:
 
         Returns:
             The destination.
+
+        Raises:
+            OSError: when what is there cannot be replaced, such as a file that is open on Windows. What was written is
+                removed then.
         """
-        return self.part.replace(self.path)
+        try:
+            return self.part.replace(self.path)
+        except OSError:
+            self.discard()
+            raise
 
     def discard(self) -> None:
         """Remove what was written."""
