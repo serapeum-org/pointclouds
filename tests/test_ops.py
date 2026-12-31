@@ -86,6 +86,19 @@ class TestFilter:
         with pytest.raises(ValueError, match="carries no classification"):
             cloud.filter(classification=2)
 
+    def test_filtering_an_empty_selection_stays_empty(self, attributed_cloud):
+        """An attribute filter after a selection that matched nothing gives an empty cloud, not an error."""
+        nothing = attributed_cloud.clip(bbox=(500.0, 500.0, 600.0, 600.0))
+
+        assert len(nothing.filter(classification=2)) == 0
+
+    def test_filtering_an_empty_window_stays_empty(self, sample_copc):
+        """A windowed read that selects no point can still be filtered - the order a viewer applies them in."""
+        window = PointCloud.read_file(sample_copc, bbox=(155000.31, 463000.31, 155000.32, 463000.32))
+
+        assert window.count == 0
+        assert window.filter(classification=[2]).count == 0
+
     def test_the_original_is_untouched(self, attributed_cloud):
         """Filtering never mutates in place."""
         attributed_cloud.filter(classification=2)

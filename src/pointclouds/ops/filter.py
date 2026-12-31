@@ -77,8 +77,8 @@ def build_mask(
         ``(N,)`` boolean mask over the cloud's points.
 
     Raises:
-        ValueError: when a criterion names an attribute the cloud does not carry (an empty array), or when
-            ``bbox`` is malformed.
+        ValueError: when a criterion names an attribute a non-empty cloud does not carry (an empty array), or
+            when ``bbox`` is malformed. A cloud with no points is never refused: filtering it gives an empty mask.
 
     Examples:
         >>> import numpy as np
@@ -100,6 +100,11 @@ def build_mask(
             continue
         values = getattr(cloud, name)
         if values.size == 0:
+            if n == 0:
+                # A cloud with no points has nothing to keep or drop. Its attribute arrays are zero-length whether
+                # or not it ever carried the attribute, so "absent" cannot be told from "empty" here, and raising
+                # would turn every selection that matched nothing into an error for the next filter in line.
+                continue
             raise ValueError(f"cannot filter on {name!r}: this cloud carries no {name} data")
         wanted = np.atleast_1d(np.asarray(criterion))
         mask &= np.isin(values, wanted)
