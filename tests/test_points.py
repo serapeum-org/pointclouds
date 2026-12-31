@@ -233,6 +233,20 @@ class TestRecords:
             PointCloud.read_file(sample_laz).x  # noqa: B018
 
 
+class TestStructuredArrays:
+    """Structured arrays on the facade."""
+
+    def test_a_lazy_cloud_loads_and_round_trips(self, sample_laz):
+        """The array of a file's points builds an equal cloud, given the CRS the array cannot carry."""
+        cloud = PointCloud.read_file(sample_laz)
+
+        back = PointCloud.from_structured(cloud.to_structured(), crs=cloud.crs)
+
+        assert np.array_equal(back.x, cloud.x)
+        assert set(back.attributes) == set(cloud.attributes)
+        assert back.crs == cloud.crs
+
+
 class _TaggedCloud(PointCloud):
     """A trivial subclass, to check that operations give back the caller's own type."""
 
@@ -260,8 +274,9 @@ class TestSubclassIsPreserved:
             lambda cloud: cloud.to_crs("EPSG:32631"),
             lambda cloud: cloud.to_crs("EPSG:32631", on_invalid="drop"),
             lambda cloud: type(cloud).merge([cloud, cloud]),
+            lambda cloud: type(cloud).from_structured(cloud.to_structured()),
         ],
-        ids=["filter", "decimate", "clip", "to_crs", "to_crs-drop", "merge"],
+        ids=["filter", "decimate", "clip", "to_crs", "to_crs-drop", "merge", "from_structured"],
     )
     def test_the_result_has_the_callers_type(self, tagged, operation):
         """Every operation that builds a new cloud builds one of the same class."""

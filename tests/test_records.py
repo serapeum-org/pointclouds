@@ -546,3 +546,81 @@ class TestMappingsInAndOut:
         assert list(arrays)[-2:] == ["amplitude", "normal"]
         assert len(arrays) == 15 + 2
         assert arrays["red"].size == 0
+
+
+class TestStructuredArrays:
+    """The table as one NumPy structured array, and back."""
+
+    def test_a_round_trip_preserves_every_column(self, records):
+        """Names, dtypes, values and row order survive, a vector column included."""
+        back = PointRecords.from_structured(records.to_structured(), crs=records.crs)
+
+        assert back.names == records.names
+        assert back.crs == records.crs
+        for name in records.names:
+            assert back.column(name).dtype == records.column(name).dtype
+            assert np.array_equal(back.column(name), records.column(name))
+
+    def test_the_array_has_one_typed_field_per_column(self, records):
+        """A vector column is a sub-array field."""
+        array = records.to_structured()
+
+        assert array.shape == (4,)
+        assert array.dtype.names == records.names
+        assert array.dtype["classification"] == np.uint8
+        assert array.dtype["normal"].shape == (3,)
+
+    def test_the_array_is_a_copy(self, records):
+        """Editing it does not reach the table, in either direction."""
+        array = records.to_structured()
+        array["x"][0] = -1.0
+        back = PointRecords.from_structured(array)
+        back.x[1] = -2.0
+
+        assert records.x[0] == 0.0
+        assert array["x"][1] == 1.0
+
+    def test_an_empty_table_round_trips(self, records):
+        """Zero rows, same columns."""
+        nothing = records.take(np.zeros(4, dtype=bool))
+
+        assert PointRecords.from_structured(nothing.to_structured()).names == records.names
+
+    def test_pdal_names_are_matched(self):
+        """PascalCase finds the standard dimension and is cast to its dtype; an unknown field is an extra."""
+        fields = [
+            ("X", "f8"),
+            ("Y", "f8"),
+            ("Z", "f8"),
+            ("NumberOfReturns", "u1"),
+            ("GpsTime", "f8"),
+            ("OriginId", "u4"),
+        ]
+
+        table = PointRecords.from_structured(np.zeros(2, dtype=fields))
+
+        assert table.names == ("x", "y", "z", "number_of_returns", "gps_time", "originid")
+
+    def test_another_librarys_scan_angle_is_not_rescaled(self):
+        """`ScanAngle` in degrees stays an extra; only this package's own `scan_angle` is the LAS 1.4 field."""
+        xyz = [("x", "f8"), ("y", "f8"), ("z", "f8")]
+        foreign, own = (np.zeros(1, dtype=[*xyz, (name, "f4")]) for name in ("ScanAngle", "scan_angle"))
+        foreign["ScanAngle"] = 12.5
+
+        assert PointRecords.from_structured(foreign).column("scanangle").tolist() == [12.5]
+        assert PointRecords.from_structured(own).column("scan_angle").dtype == np.int16
+
+    @pytest.mark.parametrize(
+        ("array", "match"),
+        [
+            (np.zeros((3, 3)), "structured array"),
+            (np.zeros((2, 2), dtype=[("x", "f8")]), "structured array"),
+            (np.zeros(2, dtype=[("x", "f8"), ("y", "f8")]), r"no field for \['z'\]"),
+            (np.zeros(2, dtype=[("x", "f8"), ("X", "f8")]), "two fields name the dimension 'x'"),
+        ],
+        ids=["plain", "2-D", "no z", "duplicate"],
+    )
+    def test_an_array_that_is_not_a_point_table_is_refused(self, array, match):
+        """Each malformed input is named."""
+        with pytest.raises(ValueError, match=match):
+            PointRecords.from_structured(array)

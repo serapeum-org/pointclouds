@@ -741,6 +741,81 @@ but not others; give every cloud the dimension, or none
         attributes = {name: values for name, values in arrays.items() if name not in _COORDINATES}
         return cls(arrays["x"], arrays["y"], arrays["z"], attributes, crs=crs)
 
+    def to_structured(self) -> np.ndarray:
+        """Return the table as one NumPy structured array, a field per column.
+
+        A structured array is the common currency of point-cloud tools: PDAL's Python bindings exchange them, and
+        a data frame can be built from one directly. The CRS is not part of the array.
+
+        Returns:
+            An `(N,)` structured array with fields `x`, `y`, `z` and one per attribute, each of the column's own
+            dtype. A vector `(N, k)` column becomes a `k`-element sub-array field. The data is a copy.
+
+        Examples:
+            - One field per column:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"intensity": [7, 8]})
+                >>> array = records.to_structured()
+                >>> array.dtype.names, array["intensity"].tolist()
+                (('x', 'y', 'z', 'intensity'), [7, 8])
+
+                ```
+        """
+        columns = {name: self.column(name) for name in self.names}
+        dtype = np.dtype([(name, values.dtype, values.shape[1:]) for name, values in columns.items()])
+        array = np.empty(len(self), dtype=dtype)
+        for name, values in columns.items():
+            array[name] = values
+        return array
+
+    @classmethod
+    def from_structured(cls, array: np.ndarray, *, crs: CRS | str | int | None = None) -> PointRecords:
+        """Build a table from a NumPy structured array, one column per field.
+
+        Field names are matched to the standard dimensions ignoring case and underscores, so the PascalCase names
+        PDAL uses (`X`, `Intensity`, `ReturnNumber`, `GpsTime`) work as they are. The exception is `scan_angle`,
+        which only matches that exact name: PDAL's scan angle is in degrees and this package's is the LAS 1.4
+        field in 0.006-degree steps, so the two must not be mixed up. Any other field is kept as an extra
+        dimension under its lower-cased name.
+
+        Args:
+            array: an `(N,)` structured array with fields for `x`, `y` and `z`, holding real (already scaled)
+                coordinates.
+            crs: the CRS the coordinates are in, since the array cannot carry one.
+
+        Returns:
+            The table.
+
+        Raises:
+            ValueError: when `array` is not a one-dimensional structured array, lacks a coordinate field, or has
+                two fields that name the same dimension.
+
+        Examples:
+            - PDAL's spelling is understood:
+                ```python
+                >>> import numpy as np
+                >>> array = np.zeros(2, dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8"), ("ReturnNumber", "u1")])
+                >>> PointRecords.from_structured(array).names
+                ('x', 'y', 'z', 'return_number')
+
+                ```
+        """
+        array = np.asarray(array)
+        if array.dtype.names is None or array.ndim != 1:
+            raise ValueError(f"expected an (N,) structured array; got shape {array.shape} of dtype {array.dtype}")
+        columns: dict[str, np.ndarray] = {}
+        for field in array.dtype.names:
+            canonical = STANDARD.from_external(field)
+            name = field.lower() if canonical in (None, "scan_angle") else canonical
+            if name in columns:
+                raise ValueError(f"two fields name the dimension {name!r}; the array has {list(array.dtype.names)}")
+            columns[name] = np.array(array[field], copy=True)
+        missing = [axis for axis in _COORDINATES if axis not in columns]
+        if missing:
+            raise ValueError(f"the array has no field for {missing}; it has {list(array.dtype.names)}")
+        return cls.from_mapping(columns, crs=crs)
+
     def as_dict(self, names: Sequence[str] | None = None) -> dict[str, np.ndarray]:
         """Return the columns as a plain mapping with no missing key.
 

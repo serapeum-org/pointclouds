@@ -928,6 +928,55 @@ class PointCloud:
 
         return convert.to_feature_collection(self, dimensions=dimensions)
 
+    def to_structured(self) -> np.ndarray:
+        """Return the points as one NumPy structured array, a field per dimension, loading them first if needed.
+
+        Returns:
+            An `(N,)` structured array with fields `x`, `y`, `z` and one per attribute the cloud carries. It is a
+            copy, and it does not carry the CRS. See :meth:`pointclouds.records.PointRecords.to_structured`.
+
+        Examples:
+            - The array goes back into a cloud unchanged:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(2.0), y=np.zeros(2), z=np.zeros(2), intensity=np.array([5, 6]))
+                >>> back = PointCloud.from_structured(cloud.to_structured())
+                >>> back.x.tolist(), back.intensity.tolist()
+                ([0.0, 1.0], [5, 6])
+
+                ```
+        """
+        return self.records.to_structured()
+
+    @classmethod
+    def from_structured(cls, array: np.ndarray, *, crs: CRS | str | int | None = None) -> PointCloud:
+        """Build a cloud from a NumPy structured array, such as the arrays PDAL's Python bindings return.
+
+        Args:
+            array: an `(N,)` structured array with fields for `x`, `y` and `z`. Names are matched ignoring case
+                and underscores; see :meth:`pointclouds.records.PointRecords.from_structured`.
+            crs: the CRS the coordinates are in.
+
+        Returns:
+            A loaded cloud.
+
+        Raises:
+            ValueError: when the array is not one-dimensional and structured, lacks a coordinate field, or names
+                one dimension twice.
+
+        Examples:
+            - An array spelt PDAL's way:
+                ```python
+                >>> import numpy as np
+                >>> array = np.array([(1.0, 2.0, 3.0, 2)], dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8"),
+                ...                                               ("Classification", "u1")])
+                >>> PointCloud.from_structured(array, crs=28992).classification.tolist()
+                [2]
+
+                ```
+        """
+        return cls._from_records(PointRecords.from_structured(array, crs=crs))
+
     def _take(self, selector: np.ndarray) -> PointCloud:
         """Return a new cloud holding the selected points, every coordinate and attribute subset in step.
 
