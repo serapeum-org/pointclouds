@@ -19,6 +19,7 @@ table, :class:`pointclouds.records.PointRecords`, so they agree on names, dtypes
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -394,6 +395,16 @@ class LasPacker:
             chosen.append(scale)
         return tuple(chosen)
 
+    @staticmethod
+    def _whole(value: float, step: float) -> float:
+        """Return the whole number at or below a value, or the multiple of the step when that divides no whole number.
+
+        Files that start there share one grid, `k * step`, so they can be merged and a round coordinate stays round.
+        """
+        per_unit = 1.0 / step
+        unit = 1.0 if per_unit >= 1 and abs(per_unit - round(per_unit)) < 1e-6 * per_unit else step
+        return math.floor(value / unit) * unit
+
     @classmethod
     def _offsets_for(
         cls, records: PointRecords, scales: Sequence[float], stored: Sequence[float] | None
@@ -406,8 +417,8 @@ class LasPacker:
             stored: the offsets of the file the points came from, or `None`.
 
         Returns:
-            The stored offset where the points still fit around it, else the lowest coordinate, z included, or the
-            middle when they do not fit above that. Zeros for a table with no points.
+            The stored offset where the points still fit around it. Else the whole number at or below the lowest
+            coordinate, z included, or the middle one when they do not fit above that. Zeros for a table with no points.
         """
         chosen = []
         for axis, (values, scale) in enumerate(zip((records.x, records.y, records.z), scales, strict=True)):
@@ -415,7 +426,9 @@ class LasPacker:
             if stored is not None and max(abs(low - stored[axis]), abs(high - stored[axis])) / scale < cls._REACH:
                 chosen.append(stored[axis])
             else:
-                chosen.append(low if (high - low) / scale < cls._REACH else (low + high) / 2)
+                start = cls._whole(low, scale)
+                fits = (high - start) / scale < cls._REACH
+                chosen.append(start if fits else cls._whole((low + high) / 2, scale))
         return tuple(chosen)
 
     @staticmethod
@@ -542,7 +555,7 @@ class LasWriter(ChunkedWriter):
                 centimetre (1e-7 degrees for longitude and latitude). Points too far apart for the step get a larger
                 one, unless it is given here.
             offsets: the number subtracted from each axis before it is stored; `None` means those of `encoding`, or the
-                lowest coordinate of `template`, which keeps the stored integers in range.
+                whole number below the lowest coordinate of `template`, which keeps the stored integers in range.
             **options: none are known.
 
         Returns:

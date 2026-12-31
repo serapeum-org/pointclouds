@@ -527,8 +527,29 @@ class TestWritingInParts:
         moved = LasReader(LasWriter().write(far, tmp_path / "far.laz", near.encoding))
 
         assert moved.header.scales == near.header.scales == (1e-4,) * 3
-        assert moved.header.offsets == (far.x.min(), 2.0, 3.0)
+        assert moved.header.offsets == (np.floor(far.x.min()), 2.0, 3.0)
         np.testing.assert_allclose(moved.read().x, far.x, atol=1e-4)
+
+    @pytest.mark.parametrize(
+        ("scale", "low", "offset"),
+        [(0.01, 7.0049, 7.0), (1e-7, -5.3, -6.0), (1.0, 2.5, 2.0), (0.3, 1.0, 0.9), (5.0, 12, 10)],
+    )
+    def test_the_grid_starts_at_a_whole_number(self, tmp_path, scale, low, offset):
+        """It started at the lowest coordinate, so a round one was stored beside its place, and two files had two grids.
+
+        A step that divides no whole number starts at a multiple of itself.
+        """
+        table = PointRecords([low, low + 20 * scale], np.zeros(2), np.zeros(2))
+
+        header = LasReader(LasWriter().write(table, tmp_path / "a.las", scales=(scale,) * 3)).header
+
+        assert header.offsets[0] == pytest.approx(offset)
+
+    def test_a_round_coordinate_stays_round(self, tmp_path):
+        """Whatever the lowest one is. 1.0 came back as 1.0049."""
+        table = PointRecords([0.0049, 1.0, 2.5], np.zeros(3), np.zeros(3))
+
+        assert LasReader(LasWriter().write(table, tmp_path / "a.laz")).read().x.tolist() == [0.0, 1.0, 2.5]
 
     def test_what_the_caller_asks_for_wins_over_the_encoding(self, records, tmp_path):
         """And an encoding of another format means nothing here."""

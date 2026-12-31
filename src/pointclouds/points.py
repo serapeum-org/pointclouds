@@ -358,7 +358,7 @@ class PointCloud:
             scales: LAS only - the per-axis quantisation step stored in the header. `None` uses that of the source, and
                 a centimetre for a cloud without one or reprojected from it (1e-7 degrees for longitude and latitude).
             offsets: LAS only - the per-axis header offset; `None` uses that of the source while the points fit around
-                it, and else each axis's minimum.
+                it, and else the whole number at or below each axis's minimum.
 
         Returns:
             The path written, as a :class:`~pathlib.Path`.
