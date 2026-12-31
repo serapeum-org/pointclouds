@@ -13,8 +13,11 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.classify.distance import CloudDistance
 from pointclouds.classify.ground import ZhangGroundClassifier
+from pointclouds.classify.height import HeightAboveGround, HeightAboveTerrain
 from pointclouds.classify.noise import NoiseClassifier
+from pointclouds.geometry import Surface
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
 from pointclouds.ops.clip import InBBox, InCircle, InPolygon
@@ -39,6 +42,7 @@ EXAMPLES: list[Operation] = [
     Not(InBBox((10, 10, 80, 80))),
     AttributeIn("classification", [2, 5]),
     AttributeRange("z", 1.0, None),
+    HeightAboveGround("nn"),
     InBBox((20, 0, float("inf"), 70)),
     InCircle((50, 50), 30),
     InPolygon(RING),
@@ -56,9 +60,16 @@ EXAMPLES: list[Operation] = [
 ]
 
 
+#: Operations that hold data. They have no spec, but hold to everything else.
+HOLDING_DATA: list[Operation] = [
+    CloudDistance(PointRecords(np.arange(100.0), np.arange(100.0), np.zeros(100), crs="EPSG:28992")),
+    HeightAboveTerrain(Surface(np.arange(100.0).reshape(10, 10), (0.0, 10.0, 0.0, 100.0, 0.0, -10.0), None)),
+]
+
+
 def name(operation: Operation) -> str:
-    """Label a test case with the operation's kind."""
-    return operation.kind
+    """Label a test case with what the operation is called."""
+    return operation.label
 
 
 @pytest.fixture(scope="module")
@@ -98,14 +109,23 @@ def test_every_registered_operation_has_an_example():
 
 
 @pytest.mark.parametrize("operation", EXAMPLES, ids=name)
+def test_it_can_be_written_down_and_read_back(operation):
+    """The spec is plain JSON, and gives back an equal operation of the same class."""
+    text = json.dumps(operation.to_spec(), allow_nan=False)
+
+    assert Operation.from_spec(json.loads(text)) == operation
+
+
+@pytest.mark.parametrize("operation", HOLDING_DATA, ids=name)
+def test_one_that_holds_data_says_that_it_cannot_be_saved(operation):
+    """Also as a stage of a pipeline, where it is named."""
+    with pytest.raises(TypeError, match=f"{operation.label} has no kind of its own"):
+        Pipeline((operation,)).to_json()
+
+
+@pytest.mark.parametrize("operation", EXAMPLES + HOLDING_DATA, ids=name)
 class TestEveryOperation:
     """The contract of `Operation`, checked on each one."""
-
-    def test_it_can_be_written_down_and_read_back(self, operation):
-        """The spec is plain JSON, and gives back an equal operation of the same class."""
-        text = json.dumps(operation.to_spec(), allow_nan=False)
-
-        assert Operation.from_spec(json.loads(text)) == operation
 
     def test_it_leaves_its_input_alone(self, operation, table):
         """No array of the input changes, and the result is a table of its own."""

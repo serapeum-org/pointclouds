@@ -84,6 +84,14 @@ A classifier gives every point an ASPRS class code. `PointCloud.classify_ground`
 
 ::: pointclouds.classify.ground
 
+### Height above ground
+
+::: pointclouds.classify.height
+
+### Distance to another cloud
+
+::: pointclouds.classify.distance
+
 ### Noise
 
 ::: pointclouds.classify.noise

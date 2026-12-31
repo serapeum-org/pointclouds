@@ -126,7 +126,7 @@ class Pipeline(Operation, kind="pipeline"):
                 ```
         """
         if self.scope is not Scope.POINT:
-            wide = [stage.kind for stage in self.stages if stage.scope is not Scope.POINT]
+            wide = [stage.label for stage in self.stages if stage.scope is not Scope.POINT]
             raise ValueError(f"this pipeline cannot run chunk by chunk: {wide} need more than one point at a time")
         return (self.apply(chunk) for chunk in chunks)
 

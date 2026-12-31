@@ -170,6 +170,11 @@ class Operation(ABC):
             cls.kind = kind
 
     @property
+    def label(self) -> str:
+        """What to call the operation in a message: its kind, or its class when it has none."""
+        return getattr(self, "kind", type(self).__name__)
+
+    @property
     def scope(self) -> Scope:
         """How much of a cloud this operation needs to see to decide one point."""
         return self._scope
@@ -288,7 +293,7 @@ class Operation(ABC):
             return value.to_string()
         if isinstance(value, tuple | list | BBox):
             return [self._encode(name, item) for item in value]
-        raise TypeError(f"{self.kind} cannot be written as a spec: parameter {name!r} is a {type(value).__name__}")
+        raise TypeError(f"{self.label} cannot be written as a spec: parameter {name!r} is a {type(value).__name__}")
 
     @staticmethod
     def _decode(value: Any) -> Any:
