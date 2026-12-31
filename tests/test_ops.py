@@ -46,6 +46,17 @@ class TestFilter:
 
         assert kept.classification.tolist() == [2, 2, 6]
 
+    @pytest.mark.parametrize(
+        "wanted",
+        [{2, 6}, frozenset((2, 6)), (v for v in (2, 6)), {2: "ground", 6: "building"}.keys(), np.array([2, 6])],
+        ids=["set", "frozenset", "generator", "dict keys", "array"],
+    )
+    def test_any_iterable_will_do(self, attributed_cloud, wanted):
+        """A set or a generator used to be wrapped whole into one object, which matched no point at all."""
+        kept = attributed_cloud.filter(classification=wanted)
+
+        assert kept.classification.tolist() == [2, 2, 6]
+
     def test_intensity_is_a_membership_criterion_too(self, attributed_cloud):
         """intensity filters by membership, exactly like the other attribute criteria."""
         kept = attributed_cloud.filter(intensity=200)

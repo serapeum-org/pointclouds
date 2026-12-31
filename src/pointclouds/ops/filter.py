@@ -108,8 +108,9 @@ def build_mask(
                 # would turn every selection that matched nothing into an error for the next filter in line.
                 continue
             raise MissingDimensionError(f"cannot filter on {name!r}: this cloud carries no {name} data")
-        wanted = np.atleast_1d(np.asarray(criterion))
-        mask &= np.isin(values, wanted)
+        if isinstance(criterion, Iterable) and not isinstance(criterion, np.ndarray):
+            criterion = list(criterion)  # NumPy takes a set or a generator for one object, not for its values
+        mask &= np.isin(values, np.atleast_1d(np.asarray(criterion)))
 
     if bbox is not None:
         mask &= bbox_mask(cloud.x, cloud.y, bbox)
