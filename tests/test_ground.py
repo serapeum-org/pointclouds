@@ -1,0 +1,157 @@
+"""The ground filters on terrain whose true ground is known."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from pointclouds import PointCloud
+from pointclouds.classify.ground import AxelssonGroundClassifier, PmfGroundClassifier, ZhangGroundClassifier
+
+PMF = PmfGroundClassifier(cell_size=1.0, max_window=33.0)
+AXELSSON = AxelssonGroundClassifier(seed_size=30.0)
+
+
+def terrain(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """A slope of 15 percent with gentle waves on it."""
+    return 100 + 0.15 * x + 1.5 * np.sin(x / 12) + np.cos(y / 15)
+
+
+@pytest.fixture(scope="module")
+def town() -> tuple[PointCloud, np.ndarray]:
+    """9,000 points over 120 x 120 units: rough ground, a hall of 25 x 25, a small house and some trees.
+
+    Returns:
+        The cloud and the mask of its true ground points.
+    """
+    rng = np.random.default_rng(33)
+    x, y = rng.uniform(0, 120, (2, 9_000))
+    z = terrain(x, y) + rng.normal(0, 0.03, 9_000)
+    ground = np.ones(9_000, dtype=bool)
+    for left, bottom, side, height in ((30, 40, 25, 9.0), (80, 20, 8, 5.0)):
+        roof = (x > left) & (x < left + side) & (y > bottom) & (y < bottom + side)
+        z[roof] = terrain(np.array(left), np.array(bottom)) + height + rng.normal(0, 0.03, roof.sum())
+        ground &= ~roof
+    crown = (np.hypot(x - 90, y - 90) < 12) & (rng.random(9_000) < 0.6)
+    z[crown] += rng.uniform(3, 12, crown.sum())
+    return PointCloud(x, y, z, crs="EPSG:28992"), ground & ~crown
+
+
+@pytest.fixture(scope="module", params=[PMF, AXELSSON], ids=["pmf", "axelsson"])
+def classified(request, town):
+    """A method and the classes it gives the whole town, worked out once for all the tests below."""
+    return request.param, town[0].classify_ground(method=request.param)
+
+
+class TestOnSlopingGround:
+    """Both complete methods, on the same town."""
+
+    def test_buildings_and_trees_are_not_ground_and_the_slope_is(self, town, classified):
+        """Every roof and crown point is found, and at most one ground point in a hundred is lost."""
+        _, ground = town
+        _, codes = classified
+
+        assert set(np.unique(codes)) == {1, 2}
+        assert (codes[~ground] == 1).all()
+        assert (codes[ground] == 2).mean() > 0.99
+
+    def test_a_tile_agrees_with_the_whole_away_from_its_edge(self, town, classified):
+        """The middle of a tile is classified as it is in the whole cloud."""
+        cloud, _ = town
+        classifier, whole = classified
+        in_tile = (np.abs(cloud.x - 60) < 55) & (np.abs(cloud.y - 60) < 55)
+        middle = (np.abs(cloud.x - 60) < 15) & (np.abs(cloud.y - 60) < 15)
+
+        of_tile = cloud.select(in_tile).classify_ground(method=classifier)
+
+        np.testing.assert_array_equal(of_tile[middle[in_tile]], whole[middle])
+
+    def test_the_order_of_the_points_does_not_matter(self, town, classified):
+        """The same points shuffled get the same classes."""
+        cloud, _ = town
+        classifier, codes = classified
+        order = np.random.default_rng(2).permutation(len(cloud))
+
+        shuffled = cloud.select(order).classify_ground(method=classifier)
+
+        np.testing.assert_array_equal(shuffled, codes[order])
+
+
+def test_one_window_is_not_enough_for_this_town(town):
+    """What the multi-scale filter adds: the single window either misses the hall or eats the slope."""
+    cloud, ground = town
+
+    def errors(classifier):
+        codes = cloud.classify_ground(method=classifier)
+        return (codes[ground] == 1).mean() + (codes[~ground] == 2).mean()
+
+    single = min(errors(ZhangGroundClassifier(window_cells=w, slope_threshold=1.0)) for w in (5, 15, 33))
+    assert errors(PMF) < 0.01 < single
+
+
+class TestPmf:
+    """What the windows and the empty cells do."""
+
+    def test_the_halo_covers_every_window_in_turn(self):
+        """Windows 3, 5 and 9 reach 2, 4 and 8 cells, plus the cell the point is in."""
+        assert PmfGroundClassifier(cell_size=2.0, max_window=20.0).windows == (3, 5, 9)
+        assert PmfGroundClassifier(cell_size=2.0, max_window=20.0).halo == (2 + 4 + 8 + 1) * 2.0
+
+    @pytest.mark.parametrize(
+        ("cell_size", "max_window", "windows"),
+        [(1.0, 30.0, (3, 5, 9, 17, 29)), (1.0, 33.0, (3, 5, 9, 17, 33)), (0.1, 0.7, (3, 5, 7)), (5.0, 1.0, (3,))],
+    )
+    def test_the_last_window_is_as_wide_as_was_asked_for(self, cell_size, max_window, windows):
+        """Doubling alone would stop at 17 of 30, and a hall 25 wide would stay ground."""
+        assert PmfGroundClassifier(cell_size=cell_size, max_window=max_window).windows == windows
+
+    def test_gaps_between_the_points_are_no_pits(self):
+        """Two strips of ground at 0 and at 50 with nothing between: neither pulls the other down or up."""
+        x = np.concatenate([np.arange(10.0), np.arange(60.0, 70.0)])
+        cloud = PointCloud(np.repeat(x, 10), np.tile(np.arange(10.0), 20), np.repeat(np.where(x < 50, 0.0, 50.0), 10))
+
+        assert (cloud.classify_ground(method="pmf") == 2).all()
+
+
+class TestAxelsson:
+    """The edges of the method."""
+
+    def test_the_ground_reaches_the_edge_of_the_cloud(self):
+        """The lowest points do not; the slope beyond them is carried on, not flattened."""
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(60.0), np.arange(60.0)))
+        cloud = PointCloud(gx, gy, 0.4 * gx - 0.2 * gy)
+
+        assert (cloud.classify_ground(method="axelsson") == 2).all()
+
+    @pytest.mark.parametrize("n", [1, 2, 3])
+    def test_a_handful_of_points(self, n):
+        """Too few to triangulate among themselves; they are the lowest there are."""
+        cloud = PointCloud(np.arange(float(n)), np.zeros(n), np.zeros(n))
+
+        assert cloud.classify_ground(method="axelsson").tolist() == [2] * n
+
+    def test_it_stops_when_told_to(self):
+        """One round adds the first points only."""
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(0, 60, 2.0), np.arange(0, 60, 2.0)))
+        cloud = PointCloud(gx, gy, 3 * np.sin(gx / 8))
+
+        once = cloud.classify_ground(method=AxelssonGroundClassifier(max_iterations=1))
+        done = cloud.classify_ground(method=AxelssonGroundClassifier())
+
+        assert (once == 2).sum() < (done == 2).sum()
+
+
+@pytest.mark.parametrize(
+    ("build", "message"),
+    [
+        (lambda: PmfGroundClassifier(max_window=0), "max_window must be"),
+        (lambda: PmfGroundClassifier(slope=-1), "slope must be"),
+        (lambda: AxelssonGroundClassifier(seed_size=0), "seed_size must be"),
+        (lambda: AxelssonGroundClassifier(max_angle=90), "max_angle must be"),
+        (lambda: AxelssonGroundClassifier(max_iterations=0), "max_iterations must be"),
+    ],
+)
+def test_settings_are_checked(build, message):
+    """When the classifier is built."""
+    with pytest.raises(ValueError, match=message):
+        build()

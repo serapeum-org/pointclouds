@@ -1008,9 +1008,10 @@ class PointCloud:
         `cloud.apply(ZhangGroundClassifier(cell_size=2.0))`; see :mod:`pointclouds.classify.ground` for the methods.
 
         Args:
-            method: `"zhang"` (the default), or a :class:`~pointclouds.classify.ground.GroundClassifier`, for which
-                the arguments below are ignored. `"axelsson"` is not implemented.
-            cell_size: the edge length of the intermediate lowest-point grid, in CRS units.
+            method: `"zhang"` (the default), `"pmf"` or `"axelsson"`, or a
+                :class:`~pointclouds.classify.ground.GroundClassifier` built with settings of its own, for which the
+                arguments below are ignored.
+            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang and PMF.
             window_cells: the side length, in cells, of the morphological window. Zhang only.
             slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang only.
 
@@ -1019,7 +1020,6 @@ class PointCloud:
 
         Raises:
             ValueError: on an unknown `method` or an out-of-range setting.
-            NotImplementedError: when `method="axelsson"`.
 
         Examples:
             - A flat plane and one point 50 units above it:

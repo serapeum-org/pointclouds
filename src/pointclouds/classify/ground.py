@@ -1,7 +1,16 @@
 """Tell the points on the terrain from everything standing on it.
 
-Each method is a :class:`GroundClassifier`; :meth:`GroundClassifier.parse` picks the class for a method name, and
-:func:`classify_ground` is the same as a function. NumPy and `scipy.ndimage` only.
+- :class:`PmfGroundClassifier` shaves objects off a grid of lowest points with windows of growing size. The one to try
+  first: it copes with slopes and with buildings of different sizes, and runs tile by tile.
+- :class:`AxelssonGroundClassifier` starts from a few sure ground points and adds those that fit the surface through
+  them. It keeps breaks in the terrain sharper, and is slower.
+- :class:`ZhangGroundClassifier` is the first with a single window: fast, for fairly flat terrain.
+
+All of them trust the lowest points, so remove or label noise below the ground first; see
+:mod:`pointclouds.ops.outliers`.
+
+Each is a :class:`GroundClassifier`; :meth:`GroundClassifier.parse` picks the class for a method name, and
+:func:`classify_ground` is the same as a function. NumPy and SciPy only.
 """
 
 from __future__ import annotations
@@ -13,13 +22,19 @@ import numpy as np
 
 from pointclouds.classify.base import Classifier
 from pointclouds.geometry import GridGeometry
-from pointclouds.ops.base import Operation
+from pointclouds.ops.base import Operation, Scope, require_positive
 from pointclouds.records import PointRecords
 
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
-__all__ = ["GroundClassifier", "ZhangGroundClassifier", "classify_ground"]
+__all__ = [
+    "AxelssonGroundClassifier",
+    "GroundClassifier",
+    "PmfGroundClassifier",
+    "ZhangGroundClassifier",
+    "classify_ground",
+]
 
 
 class GroundClassifier(Classifier):
@@ -60,11 +75,6 @@ class GroundClassifier(Classifier):
         """
         if isinstance(method, GroundClassifier):
             return method
-        if method == "axelsson":
-            raise NotImplementedError(
-                "the Axelsson 2000 TIN-progressive ground filter is not implemented; use method='zhang' for the "
-                "morphological top-hat filter, or pre-classify the cloud with PDAL / lasground"
-            )
         prefix = GroundClassifier._PREFIX
         known = Operation._registry.find(f"{prefix}{method}")
         if known is None or not issubclass(known, GroundClassifier):
@@ -144,6 +154,236 @@ class ZhangGroundClassifier(GroundClassifier, kind="classify.ground.zhang"):
         return self._codes(records.z - opened[row, col] <= self.slope_threshold)
 
 
+@dataclass(frozen=True)
+class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Scope.LOCAL):
+    """The progressive morphological filter (Zhang and others 2003), with windows of growing size.
+
+    The cloud is reduced to the lowest point of each cell, and that grid is opened with one window after another, each
+    wider than the last. A small window removes a car and leaves a hall standing; a later one removes the hall. A
+    point stays ground while it is no more than a threshold above the opened grid, and the threshold grows with the
+    window, by as much as sloping ground can rise across it.
+
+    The cells are counted from the origin of the coordinate system and an empty cell stays empty, so a point is judged
+    by what lies within :attr:`halo` of it and nothing else.
+
+    Attributes:
+        cell_size: the cell's edge length, in CRS units.
+        max_window: the width of the largest window, in CRS units. It has to exceed the narrowest side of the largest
+            building.
+        slope: the steepest terrain to keep, as rise over run.
+        initial_distance: how far above the opened grid a point may be with the first window, in the units of z: the
+            roughness of the ground.
+        max_distance: the most the threshold grows to, in the units of z: less than the height of the lowest building.
+
+    Examples:
+        - A slope with a block on it:
+            ```python
+            >>> import numpy as np
+            >>> gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(30.0), np.arange(30.0)))
+            >>> block = (abs(gx - 15) < 5) & (abs(gy - 15) < 5)
+            >>> records = PointRecords(gx, gy, 0.2 * gx + 6.0 * block)
+            >>> codes = PmfGroundClassifier(max_window=15).classify(records)
+            >>> bool((codes[block] == 1).all()), bool((codes[~block] == 2).all())
+            (True, True)
+
+            ```
+    """
+
+    cell_size: float = 1.0
+    max_window: float = 33.0
+    slope: float = 0.3
+    initial_distance: float = 0.3
+    max_distance: float = 2.5
+
+    def __post_init__(self) -> None:
+        """Check the settings.
+
+        Raises:
+            ValueError: when a length is not positive, or `slope` is negative.
+        """
+        for name in ("cell_size", "max_window", "initial_distance", "max_distance"):
+            object.__setattr__(self, name, require_positive(name, getattr(self, name)))
+        if not self.slope >= 0:
+            raise ValueError(f"slope must be non-negative; got {self.slope!r}")
+
+    @property
+    def windows(self) -> tuple[int, ...]:
+        """The window sides in cells: 3, 5, 9, 17 and so on, ending with the widest that `max_window` allows.
+
+        A side is an odd number of cells, and there is always a first one of 3.
+
+        Examples:
+            - Up to 30 units with cells of 1:
+                ```python
+                >>> PmfGroundClassifier(max_window=30).windows
+                (3, 5, 9, 17, 29)
+
+                ```
+        """
+        widest = int(self.max_window / self.cell_size + 1e-9)
+        widest = max(3, widest if widest % 2 else widest - 1)
+        sides = [3]
+        while sides[-1] < widest:
+            sides.append(min(2 * sides[-1] - 1, widest))
+        return tuple(sides)
+
+    @property
+    def halo(self) -> float:
+        """How far a point's class can depend on others: the reach of every window in turn, and one cell."""
+        return (sum(side - 1 for side in self.windows) + 1) * self.cell_size
+
+    def classify(self, records: PointRecords) -> np.ndarray:
+        """Return `2` for the points that stay close to the opened grid at every window, and `1` for the rest."""
+        from scipy.ndimage import maximum_filter, minimum_filter
+
+        if not len(records):
+            return np.empty(0, dtype=np.uint8)
+        cell = np.floor(records.stack(("y", "x")) / self.cell_size).astype(np.int64)
+        row, col = (cell - cell.min(axis=0)).T
+        surface = np.full((row.max() + 1, col.max() + 1), np.inf)
+        np.minimum.at(surface, (row, col), records.z)
+
+        ground = np.ones(len(records), dtype=bool)
+        threshold, previous = self.initial_distance, self.windows[0]
+        for side in self.windows:
+            threshold = min(threshold + self.slope * (side - previous) * self.cell_size, self.max_distance)
+            previous = side
+            # Empty cells, and those beyond the grid, are infinite: they never win the minimum. A window with no point
+            # in it must not win the maximum either, hence the turn of sign in between.
+            eroded = minimum_filter(surface, size=side, mode="constant", cval=np.inf)
+            eroded[np.isinf(eroded)] = -np.inf
+            surface = maximum_filter(eroded, size=side, mode="constant", cval=-np.inf)
+            ground &= records.z - surface[row, col] <= threshold
+            surface[np.isinf(surface)] = np.inf
+        return self._codes(ground)
+
+
+@dataclass(frozen=True)
+class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"):
+    """Progressive densification of a triangulated surface (after Axelsson 2000).
+
+    The lowest point of each large cell is taken for ground, and the surface through those is triangulated. A point
+    joins the ground when it is close to the triangle under it and seen from the triangle's corners at a low angle;
+    then the surface is triangulated again with it, and so on until no point joins.
+
+    A point joins on the strength of points that joined before it, so its class can depend on points far away.
+
+    Attributes:
+        seed_size: the edge length of the cells the first ground points are taken from, in CRS units. It has to exceed
+            the largest building, or a roof is taken for ground.
+        max_distance: the farthest from the surface a point may be to join it, in CRS units.
+        max_angle: the steepest angle to the corners of its triangle, in degrees.
+        tolerance: a point no farther than this from the surface is ground at any angle, in CRS units: the roughness of
+            the ground and the noise of the instrument.
+        max_iterations: when to stop, should points still be joining.
+
+    Examples:
+        - A slope with a block on it:
+            ```python
+            >>> import numpy as np
+            >>> gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(30.0), np.arange(30.0)))
+            >>> block = (abs(gx - 15) < 5) & (abs(gy - 15) < 5)
+            >>> records = PointRecords(gx, gy, 0.2 * gx + 6.0 * block)
+            >>> codes = AxelssonGroundClassifier(seed_size=15).classify(records)
+            >>> bool((codes[block] == 1).all()), bool((codes[~block] == 2).all())
+            (True, True)
+
+            ```
+    """
+
+    seed_size: float = 20.0
+    max_distance: float = 1.5
+    max_angle: float = 10.0
+    tolerance: float = 0.1
+    max_iterations: int = 50
+
+    def __post_init__(self) -> None:
+        """Check the settings.
+
+        Raises:
+            ValueError: when a length is not positive, `max_angle` is not between 0 and 90, or `max_iterations` is
+                below 1.
+        """
+        for name in ("seed_size", "max_distance", "tolerance"):
+            object.__setattr__(self, name, require_positive(name, getattr(self, name)))
+        if not 0 < self.max_angle < 90:
+            raise ValueError(f"max_angle must be between 0 and 90 degrees; got {self.max_angle!r}")
+        if self.max_iterations < 1:
+            raise ValueError(f"max_iterations must be at least 1; got {self.max_iterations!r}")
+
+    def classify(self, records: PointRecords) -> np.ndarray:
+        """Return `2` for the points that joined the surface, and `1` for the rest."""
+        if not len(records):
+            return np.empty(0, dtype=np.uint8)
+        origin = np.array([records.x.min(), records.y.min(), 0.0])
+        xyz = records.stack() - origin
+        ground = self._seeds(xyz)
+        frame = self._frame(xyz, ground)
+        for _ in range(self.max_iterations):
+            joining = ~ground
+            joining[joining] = self._fits(np.vstack([frame, xyz[ground]]), xyz[joining])
+            if not joining.any():
+                break
+            ground |= joining
+        return self._codes(ground)
+
+    def _seeds(self, xyz: np.ndarray) -> np.ndarray:
+        """Return the mask of the lowest point in each large cell."""
+        cell = np.floor(xyz[:, :2] / self.seed_size).astype(np.int64)
+        order = np.lexsort((xyz[:, 2], cell[:, 1], cell[:, 0]))
+        first = np.append(True, (np.diff(cell[order], axis=0) != 0).any(axis=1))
+        seeds = np.zeros(len(xyz), dtype=bool)
+        seeds[order[first]] = True
+        return seeds
+
+    def _frame(self, xyz: np.ndarray, seeds: np.ndarray) -> np.ndarray:
+        """Return points around the cloud, so that every point has a triangle under it.
+
+        The lowest points do not reach the edge of the cloud. The surface is carried on outwards from them along the
+        plane that fits them best, moved up or down to meet the nearest one.
+
+        Args:
+            xyz: `(N, 3)` points, counted from the lower left corner of the cloud.
+            seeds: the mask of the first ground points.
+
+        Returns:
+            `(8, 3)` array: the corners and the middles of the sides of a box one cell wider than the cloud.
+        """
+        from pointclouds.index import SpatialIndex
+
+        known = xyz[seeds]
+        width, height = xyz[:, :2].max(axis=0)
+        margin = self.seed_size
+        xs, ys = (-margin, width / 2, width + margin), (-margin, height / 2, height + margin)
+        around = np.array([(x, y) for x in xs for y in ys if (x, y) != (xs[1], ys[1])])
+        flat = np.column_stack([known[:, :2], np.ones(len(known))])
+        plane, *_ = np.linalg.lstsq(flat, known[:, 2], rcond=None)
+        _, nearest = SpatialIndex(known[:, :2]).nearest(around)
+        z = np.column_stack([around, np.ones(8)]) @ plane + (known[:, 2] - flat @ plane)[nearest]
+        return np.column_stack([around, z])
+
+    def _fits(self, ground: np.ndarray, others: np.ndarray) -> np.ndarray:
+        """Decide which points fit the surface through the ground.
+
+        Args:
+            ground: `(M, 3)` points of the surface.
+            others: `(K, 3)` points to judge, all within the hull of the ground.
+
+        Returns:
+            `(K,)` boolean array.
+        """
+        from scipy.spatial import Delaunay
+
+        surface = Delaunay(ground[:, :2])
+        corners = ground[surface.simplices[surface.find_simplex(others[:, :2])]]
+        normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+        distance = np.abs(((others - corners[:, 0]) * normal).sum(axis=1))
+        reach = np.linalg.norm(others[:, None, :] - corners, axis=2).min(axis=1)
+        angle = np.degrees(np.arcsin(np.clip(distance / np.maximum(reach, 1e-12), 0.0, 1.0)))
+        return (distance <= self.tolerance) | ((distance <= self.max_distance) & (angle <= self.max_angle))
+
+
 def classify_ground(
     cloud: PointCloud,
     *,
@@ -159,9 +399,10 @@ def classify_ground(
 
     Args:
         cloud: the cloud to classify; its records are loaded if they are not in memory yet.
-        method: `"zhang"` (:class:`ZhangGroundClassifier`), or a classifier built with settings of its own, for which
-            the arguments below are ignored. `"axelsson"` is not implemented.
+        method: `"zhang"`, `"pmf"` or `"axelsson"`, or a classifier built with settings of its own, for which the
+            arguments below are ignored. Only those can change the settings the arguments below do not cover.
         cell_size: the edge length, in CRS units, of the lowest-point grid. Smaller cells capture finer ground detail.
+            Zhang and PMF.
         window_cells: the side, in cells, of the window. Zhang only.
         slope_threshold: how far, in the units of z, a point may be above the opened grid and still be ground.
             Zhang only.
@@ -171,7 +412,6 @@ def classify_ground(
 
     Raises:
         ValueError: when the method is not known or a setting is out of range.
-        NotImplementedError: when `method="axelsson"`.
 
     Examples:
         - A flat plane and one point 50 units above it:

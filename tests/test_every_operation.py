@@ -14,7 +14,7 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.classify.distance import CloudDistance
-from pointclouds.classify.ground import ZhangGroundClassifier
+from pointclouds.classify.ground import AxelssonGroundClassifier, PmfGroundClassifier, ZhangGroundClassifier
 from pointclouds.classify.height import HeightAboveGround, HeightAboveTerrain
 from pointclouds.classify.noise import NoiseClassifier
 from pointclouds.geometry import Surface
@@ -37,6 +37,8 @@ from pointclouds.records import PointRecords
 RING = [(10, 10), (90, 20), (50, 90)]
 
 EXAMPLES: list[Operation] = [
+    AxelssonGroundClassifier(seed_size=30.0),
+    PmfGroundClassifier(cell_size=2.0, max_window=12.0),
     AffineTransform([[0, -1, 0, 10], [1, 0, 0, -5], [0, 0, 2, 0], [0, 0, 0, 1]]),
     AllOf((InBBox((10, 10, 80, 80)), AttributeIn("classification", [2, 5]))),
     Not(InBBox((10, 10, 80, 80))),

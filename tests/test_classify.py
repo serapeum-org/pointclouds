@@ -75,13 +75,6 @@ class TestClassifyGround:
 
         assert (classes == 1).all()
 
-    def test_axelsson_is_not_implemented(self):
-        """The TIN-progressive method is declared but not implemented, as upstream."""
-        cloud = _flat_ground_with_one_tall_point()
-
-        with pytest.raises(NotImplementedError, match="[Aa]xelsson"):
-            classify_ground(cloud, method="axelsson")
-
     def test_a_classifier_can_be_handed_over_as_the_method(self):
         """Its own settings count, not the arguments meant for a named method."""
         cloud = _flat_ground_with_one_tall_point()
@@ -103,11 +96,11 @@ class TestClassifyGround:
         assert len(out) == len(cloud)
 
     def test_an_unknown_method_is_refused(self):
-        """Only zhang and axelsson are method names."""
+        """The message lists the methods there are."""
         cloud = _flat_ground_with_one_tall_point()
 
-        with pytest.raises(ValueError, match="method must be"):
-            classify_ground(cloud, method="pmf")
+        with pytest.raises(ValueError, match=r"method must be one of \['axelsson', 'pmf', 'zhang'\]; got 'csf'"):
+            classify_ground(cloud, method="csf")
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),
