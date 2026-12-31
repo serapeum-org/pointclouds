@@ -21,6 +21,7 @@ _CORE_MODULES = [
     "pointclouds",
     "pointclouds._crs",
     "pointclouds.errors",
+    "pointclouds.schema",
     "pointclouds.points",
     "pointclouds.io.las",
     "pointclouds.io.copc",
@@ -162,6 +163,24 @@ def test_engines_do_not_import_the_facade_at_run_time():
     offenders = {
         str(path.relative_to(root)): sorted(_runtime_imports(path.read_text(encoding="utf-8")) & set(_FACADE_MODULES))
         for package in _ENGINE_PACKAGES
+        for path in sorted((root / package).rglob("*.py"))
+    }
+
+    assert {name: hits for name, hits in offenders.items() if hits} == {}
+
+
+def test_operations_and_classifiers_do_not_import_the_io_layer():
+    """Nothing under `ops/` or `classify/` imports `pointclouds.io`.
+
+    Operations work on point data, not on files. The one thing they used to take from the I/O layer was the
+    dimension table, which now lives in `pointclouds.schema`, below both.
+    """
+    root = Path(pointclouds.__file__).parent
+    offenders = {
+        str(path.relative_to(root)): sorted(
+            name for name in _runtime_imports(path.read_text(encoding="utf-8")) if name.startswith("pointclouds.io")
+        )
+        for package in ("ops", "classify")
         for path in sorted((root / package).rglob("*.py"))
     }
 

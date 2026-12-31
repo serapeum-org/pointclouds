@@ -17,7 +17,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from pointclouds.errors import UnknownDimensionError
+from pointclouds.schema import STANDARD
 
 __all__ = [
     "CANONICAL",
@@ -33,26 +33,10 @@ __all__ = [
 #: each array is cast to. Keys are lower-case; callers may pass any case (``"X"`` and ``"x"`` are one dimension).
 #: This is the full standard attribute table; a given file's point format carries only some of these, and a
 #: dimension the format omits reads back as a zero-length array (the "empty means absent" convention).
-CANONICAL: dict[str, type] = {
-    "x": np.float64,
-    "y": np.float64,
-    "z": np.float64,
-    "intensity": np.uint16,
-    "return_number": np.uint8,
-    "number_of_returns": np.uint8,
-    "classification": np.uint8,
-    # The LAS 1.4 scan_angle field (point formats 6-10), an int16 in 0.006-degree increments. The legacy
-    # scan_angle_rank of point formats 0-5 (int8, whole degrees) has different units and is deliberately not
-    # mapped onto this name, so a cross-format read/write never silently rescales the angle.
-    "scan_angle": np.int16,
-    "user_data": np.uint8,
-    "point_source_id": np.uint16,
-    "gps_time": np.float64,
-    "red": np.uint16,
-    "green": np.uint16,
-    "blue": np.uint16,
-    "nir": np.uint16,
-}
+#:
+#: A view of :data:`pointclouds.schema.STANDARD`, which is where the table is defined; kept under this name for
+#: the code that reads it as a plain mapping.
+CANONICAL: dict[str, type] = {name: STANDARD[name].dtype.type for name in STANDARD}
 
 #: The coordinate dimensions. laspy always exposes these as scaled doubles, whatever the point format declares,
 #: so they are never treated as absent.
@@ -102,15 +86,7 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
 engine reads ['blue', 'classification', 'gps_time', 'green', 'intensity', 'nir', 'number_of_returns', \
 'point_source_id', 'red', 'return_number', 'scan_angle', 'user_data', 'x', 'y', 'z']"
     """
-    if dimensions is None:
-        return tuple(CANONICAL)
-    # Lower-case and de-duplicate, preserving first-seen order, so ("Z", "z") - or an upstream forced x/y/z that
-    # overlaps the request - does not carry a repeated name into the record contract.
-    requested = tuple(dict.fromkeys(name.lower() for name in dimensions))
-    unknown = [name for name in requested if name not in CANONICAL]
-    if unknown:
-        raise UnknownDimensionError(f"unknown standard dimension(s) {unknown}; this engine reads {sorted(CANONICAL)}")
-    return requested
+    return STANDARD.resolve(dimensions)
 
 
 def declared_names(source: _RecordSource) -> set[str]:

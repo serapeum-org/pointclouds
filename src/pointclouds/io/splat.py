@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
+from pointclouds.schema import SPLAT
 
 __all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat", "write", "write_3dgs_ply", "write_splat"]
 
@@ -306,11 +307,8 @@ def write(
 
 def _require_splat_attributes(scale: np.ndarray, rotation: np.ndarray, opacity: np.ndarray, color: np.ndarray) -> None:
     """Raise a clear error naming any splat attribute the cloud does not carry (an empty array)."""
-    missing = [
-        name
-        for name, array in (("scale", scale), ("rotation", rotation), ("opacity", opacity), ("color", color))
-        if np.asarray(array).size == 0
-    ]
+    given = dict(zip(SPLAT.names, (scale, rotation, opacity, color), strict=True))
+    missing = [name for name, array in given.items() if np.asarray(array).size == 0]
     if missing:
         raise MissingDimensionError(
             f"cannot write a Gaussian splat file: the cloud carries no {missing} "

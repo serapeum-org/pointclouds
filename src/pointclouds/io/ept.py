@@ -41,18 +41,32 @@ from pyproj import CRS
 
 from pointclouds.errors import MissingExtraError
 from pointclouds.io import _records
+from pointclouds.schema import STANDARD
 
 __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
 
-#: EPT schema dimension names (lower-cased) mapped onto this package's canonical names. EPT spells a dimension in
-#: PascalCase (`ReturnNumber`, `GpsTime`) where this package uses snake_case (`return_number`, `gps_time`), so the
-#: map is derived from the canonical table by dropping the underscores - every standard dimension a schema declares
-#: is read, and a dimension added to the table is picked up here without a second list to keep in step.
-#:
-#: `scan_angle` is left out on purpose. EPT's angle dimension is PDAL's `ScanAngleRank`, in whole degrees; this
-#: package's `scan_angle` is the LAS 1.4 field in 0.006-degree increments, and reading one as the other would
-#: silently rescale it (see `pointclouds.io._records.CANONICAL`). A schema name with no canonical home is not read.
-_SCHEMA_ALIASES: dict[str, str] = {name.replace("_", ""): name for name in _records.CANONICAL if name != "scan_angle"}
+#: The one standard dimension an EPT schema name is never mapped onto. EPT spells a dimension in PascalCase
+#: (`ReturnNumber`, `GpsTime`) where this package uses snake_case, and
+#: :meth:`pointclouds.schema.Schema.from_external` bridges the two for every standard dimension - so a dimension
+#: added to the standard table is read here without a second list to keep in step. `scan_angle` is the exception:
+#: EPT's angle dimension is PDAL's `ScanAngleRank`, in whole degrees, while this package's `scan_angle` is the LAS
+#: 1.4 field in 0.006-degree increments, and reading one as the other would silently rescale it.
+_UNMAPPED = frozenset({"scan_angle"})
+
+
+def _canonical_name(schema_name: str) -> str | None:
+    """Map an EPT schema dimension name onto this package's canonical name.
+
+    Args:
+        schema_name: the `name` of an entry in the manifest's `schema`, e.g. `"ReturnNumber"`.
+
+    Returns:
+        The canonical name (`"return_number"`), or `None` for a dimension with no canonical home - it is then
+        simply not read.
+    """
+    canonical = STANDARD.from_external(schema_name)
+    return None if canonical in _UNMAPPED else canonical
+
 
 #: NumPy dtype for each EPT schema ``{type, size}`` pair. EPT types are ``signed`` / ``unsigned`` / ``float``.
 _NUMPY_TYPES: dict[tuple[str, int], type] = {
@@ -467,16 +481,15 @@ def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[s
     # canonical name -> the schema entry that feeds it (first match wins).
     by_canonical: dict[str, dict[str, Any]] = {}
     for entry in schema:
-        canonical = _SCHEMA_ALIASES.get(str(entry["name"]).lower())
+        canonical = _canonical_name(str(entry["name"]))
         if canonical is not None:
             by_canonical.setdefault(canonical, entry)
 
     arrays: dict[str, np.ndarray] = {}
     for name in requested:
-        dtype = _records.CANONICAL[name]
         feed = by_canonical.get(name)
         if feed is None:
-            arrays[name] = np.empty(0, dtype=dtype)
+            arrays[name] = STANDARD.empty(name)
             continue
         column = records[str(feed["name"])]
         scale, offset = feed.get("scale"), feed.get("offset")
@@ -484,7 +497,7 @@ def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[s
             factor = float(scale) if scale is not None else 1.0
             shift = float(offset) if offset is not None else 0.0
             column = column * factor + shift
-        arrays[name] = np.array(column, dtype=dtype, copy=True)
+        arrays[name] = np.array(column, dtype=STANDARD[name].dtype, copy=True)
     return arrays
 
 
@@ -541,7 +554,7 @@ def _concatenate(parts: list[dict[str, np.ndarray]], requested: tuple[str, ...])
         gives zero-length arrays throughout.
     """
     if not parts:
-        return {name: np.empty(0, dtype=_records.CANONICAL[name]) for name in requested}
+        return {name: STANDARD.empty(name) for name in requested}
     return {name: np.concatenate([part[name] for part in parts]) for name in requested}
 
 

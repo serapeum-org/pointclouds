@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError
-from pointclouds.io import _records
+from pointclouds.schema import STANDARD
 
 if TYPE_CHECKING:
     from pyproj import CRS
@@ -70,10 +70,7 @@ def merge_arrays(clouds: Sequence[PointCloud]) -> dict[str, Any]:
     # Carry every attribute some point-carrying cloud holds - the full canonical table and any ExtraBytes dims -
     # not a frozen list, so a merge never silently drops a dimension (canonical order first, then extras).
     carried = {name for c in carrying for name, values in c.attributes.items() if values.size > 0}
-    ordered = [n for n in _records.CANONICAL if n in carried] + sorted(
-        n for n in carried if n not in _records.CANONICAL
-    )
-    for name in ordered:
+    for name in STANDARD.order(carried):
         per_cloud = [c.attributes.get(name) for c in clouds]
         # A zero-point cloud (e.g. one filtered to empty) contributes no rows, so it neither has nor needs the
         # attribute: judge presence only among the clouds that actually carry points.

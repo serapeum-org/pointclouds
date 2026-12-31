@@ -26,6 +26,7 @@ from pyproj import CRS
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.io import _records
+from pointclouds.schema import STANDARD
 
 __all__ = ["LasHeaderInfo", "read_header", "read_points", "read_points_chunked", "write"]
 
@@ -313,7 +314,7 @@ def _declare_extra_dims(header: laspy.LasHeader, attributes: dict[str, np.ndarra
     Raises:
         ValueError: when an extra array has more than two axes (write supports scalar or vector extras only).
     """
-    extra = {name for name in attributes if name not in _records.CANONICAL}
+    extra = {name for name in attributes if name not in STANDARD}
     for name in extra:
         values = attributes[name]
         if values.ndim > 2:

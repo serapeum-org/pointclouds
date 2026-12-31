@@ -34,7 +34,6 @@ from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
 from pointclouds.errors import MissingDimensionError, UnknownDimensionError
-from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
@@ -44,6 +43,7 @@ from pointclouds.ops import decimate as _decimate
 from pointclouds.ops import filter as _filter
 from pointclouds.ops import grid as _grid
 from pointclouds.ops import merge as _merge
+from pointclouds.schema import STANDARD
 
 __all__ = ["PointCloud"]
 
@@ -110,8 +110,7 @@ class PointCloud:
             if values is None:
                 continue
             key = name.lower()
-            dtype = _records.CANONICAL.get(key)  # a standard dim is cast; an extra dim keeps its own dtype
-            self._attributes[key] = np.asarray(values, dtype=dtype) if dtype is not None else np.asarray(values)
+            self._attributes[key] = STANDARD.cast(key, values)  # a standard dim is cast; an extra keeps its dtype
         self._crs = as_crs(crs)
         self._header: _las.LasHeaderInfo | None = None
         self._source: Path | None = None
@@ -419,7 +418,8 @@ class PointCloud:
         Returns:
             The ``(N,)`` array, or a zero-length array of the canonical dtype when the cloud does not carry it.
         """
-        return self.load()._attributes.get(name, np.empty(0, dtype=_records.CANONICAL.get(name, np.float64)))
+        attributes = self.load()._attributes
+        return attributes[name] if name in attributes else STANDARD.empty(name)
 
     @property
     def intensity(self) -> np.ndarray:
@@ -618,8 +618,8 @@ class PointCloud:
         # nor a canonical dimension is a genuine unknown.
         for name in dimensions:
             key = name.lower()
-            if key not in lookup and key in _records.CANONICAL:
-                lookup[key] = np.empty(0, dtype=_records.CANONICAL[key])
+            if key not in lookup and key in STANDARD:
+                lookup[key] = STANDARD.empty(key)
         try:
             cols = [np.asarray(lookup[name.lower()], dtype=float) for name in dimensions]
         except KeyError as exc:

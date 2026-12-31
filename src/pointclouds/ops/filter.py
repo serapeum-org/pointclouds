@@ -23,7 +23,7 @@ __all__ = ["bbox_mask", "build_mask"]
 
 #: The attribute dimensions :func:`build_mask` can filter on, each a membership test against the given value(s).
 #: These are the subset that makes sense as a discrete membership filter; the full attribute table lives in
-#: :data:`pointclouds.io._records.CANONICAL`.
+#: :data:`pointclouds.schema.STANDARD`.
 _ATTRIBUTE_CRITERIA = ("intensity", "classification", "return_number")
 
 
