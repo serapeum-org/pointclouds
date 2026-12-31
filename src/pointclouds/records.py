@@ -43,6 +43,10 @@ __all__ = ["PointRecords"]
 _COORDINATES = ("x", "y", "z")
 
 
+#: Stands for "leave it as it is", where `None` already means something.
+_SAME: Any = object()
+
+
 class PointRecords:
     """A table of points: `x`, `y`, `z`, any number of attribute columns, and a CRS.
 
@@ -414,7 +418,7 @@ class PointRecords:
             attributes[key] = values
         return PointRecords._trusted(self._x, self._y, self._z, attributes, self._crs)
 
-    def with_coordinates(self, x: Any, y: Any, z: Any, *, crs: CRS | str | int | None = None) -> PointRecords:
+    def with_coordinates(self, x: Any, y: Any, z: Any, *, crs: CRS | str | int | None = _SAME) -> PointRecords:
         """Return a table with the same attributes at new coordinates.
 
         This is what a coordinate transform returns: the points are the same points, in the same order, so the
@@ -424,8 +428,8 @@ class PointRecords:
             x: `(N,)` new x-coordinates.
             y: `(N,)` new y-coordinates.
             z: `(N,)` new z-coordinates.
-            crs: the CRS the new coordinates are in. `None` means no CRS: pass `records.crs` to keep the current
-                one.
+            crs: the CRS the new coordinates are in. Left out, the table keeps the one it has; `None` says that they
+                are in no known CRS.
 
         Returns:
             A new table sharing this one's attribute arrays.
@@ -438,7 +442,7 @@ class PointRecords:
                 ```python
                 >>> import numpy as np
                 >>> records = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"intensity": [5, 6]}, crs=28992)
-                >>> moved = records.with_coordinates(records.x + 10, records.y, records.z, crs=records.crs)
+                >>> moved = records.with_coordinates(records.x + 10, records.y, records.z)
                 >>> moved.x.tolist(), moved.column("intensity").tolist(), moved.crs.to_epsg()
                 ([10.0, 10.0], [5, 6], 28992)
 
@@ -448,7 +452,7 @@ class PointRecords:
         n = len(self)
         if not (len(x) == len(y) == len(z) == n):
             raise ValueError(f"new coordinates must have {n} values each; got {len(x)}, {len(y)}, {len(z)}")
-        return PointRecords._trusted(x, y, z, dict(self._attributes), as_crs(crs))
+        return PointRecords._trusted(x, y, z, dict(self._attributes), self._crs if crs is _SAME else as_crs(crs))
 
     def copy(self) -> PointRecords:
         """Return a table that owns independent copies of every array.

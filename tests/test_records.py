@@ -276,9 +276,10 @@ class TestSelectAndWith:
         assert moved.column("intensity") is records.column("intensity")
         assert moved.crs.to_epsg() == 32631
 
-    def test_with_coordinates_defaults_to_no_crs(self, records):
-        """New coordinates carry the CRS they are given, and none if none is given."""
-        assert records.with_coordinates(records.x, records.y, records.z).crs is None
+    def test_the_crs_stays_unless_another_is_given(self, records):
+        """Forgetting the argument must not lose the CRS; saying `None` clears it."""
+        assert records.with_coordinates(records.x, records.y, records.z).crs == records.crs
+        assert records.with_coordinates(records.x, records.y, records.z, crs=None).crs is None
 
     def test_with_coordinates_refuses_a_different_point_count(self, records):
         """A transform cannot change how many points there are."""
@@ -366,7 +367,7 @@ class TestConcatenate:
 
     def test_a_missing_crs_conflicts_with_a_present_one(self, records):
         """`None` is not a wildcard."""
-        other = records.with_coordinates(records.x, records.y, records.z)
+        other = records.with_coordinates(records.x, records.y, records.z, crs=None)
 
         with pytest.raises(ValueError, match="conflicting CRSs: {EPSG:28992, None}"):
             PointRecords.concatenate([records, other])

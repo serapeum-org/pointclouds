@@ -589,6 +589,8 @@ class TestToCrs:
 
         out = cloud.to_crs("EPSG:32601", on_invalid="mask")
 
+        assert out.crs.to_epsg() == 32601, "the points that could be placed are in the target CRS"
+
         assert len(out) == 2, "mask preserves the point count"
         assert np.isfinite(out.x[0]) and np.isfinite(out.y[0]), "the in-domain point is kept"
         assert np.isnan(out.x[1]) and np.isnan(out.y[1]) and np.isnan(out.z[1]), "the bad point is NaN in x/y/z"
