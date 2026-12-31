@@ -194,8 +194,11 @@ def surface_to_dataset(surface: Surface | tuple[np.ndarray, Any, Any], *, nodata
     """
     dataset_cls, geo_reference_cls = require_pyramids()
     array, transform, crs = surface
-    geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
-    return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
+    epsg = None if crs is None else crs.to_epsg()
+    dataset = dataset_cls.from_array(array, geo_ref=geo_reference_cls(geo=transform, epsg=epsg), no_data_value=nodata)
+    if crs is not None and epsg is None:
+        dataset.crs = crs.to_wkt()  # `GeoReference` takes a code only, and not every CRS has one
+    return dataset
 
 
 def mesh_to_dataset(mesh: Mesh) -> Any:
