@@ -18,6 +18,7 @@ from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Sc
 from pointclouds.ops.clip import InBBox, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
 from pointclouds.ops.filter import AttributeIn
+from pointclouds.ops.pipeline import Pipeline
 from pointclouds.ops.reproject import Reprojection
 from pointclouds.records import PointRecords
 
@@ -29,6 +30,7 @@ EXAMPLES: list[Operation] = [
     AttributeIn("classification", [2, 5]),
     InBBox((20, 0, float("inf"), 70)),
     InPolygon(RING),
+    Pipeline((AttributeIn("classification", [2, 5]), InPolygon(RING), Reprojection("EPSG:32631"))),
     RandomSample(fraction=0.5, seed=3),
     Reprojection("EPSG:32631", on_invalid="drop"),
     VoxelSample(15.0),

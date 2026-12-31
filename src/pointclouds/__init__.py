@@ -13,6 +13,7 @@ from importlib.metadata import version as _version
 from pointclouds.classify import TreeTops, classify_ground, detect_trees
 from pointclouds.errors import PointCloudError
 from pointclouds.geometry import BBox, GridGeometry, Mesh, Surface
+from pointclouds.ops.pipeline import Pipeline
 from pointclouds.points import PointCloud
 
 try:
@@ -24,6 +25,7 @@ __all__ = [
     "BBox",
     "GridGeometry",
     "Mesh",
+    "Pipeline",
     "PointCloud",
     "PointCloudError",
     "Surface",

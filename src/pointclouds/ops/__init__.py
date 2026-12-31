@@ -5,6 +5,6 @@ Importing this package registers every operation it holds, so a stored one can b
 
 from __future__ import annotations
 
-from pointclouds.ops import clip, decimate, filter, grid, reproject  # noqa: A004 - named after what it does
+from pointclouds.ops import clip, decimate, filter, grid, pipeline, reproject  # noqa: A004 - named after what it does
 
-__all__ = ["clip", "decimate", "filter", "grid", "reproject"]
+__all__ = ["clip", "decimate", "filter", "grid", "pipeline", "reproject"]
