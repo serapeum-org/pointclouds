@@ -984,6 +984,8 @@ class PointCloud:
             [[10.0, 20.0]]
         """
         extent = self.bounds if bounds is None else bounds
+        if bounds is None and np.isnan(extent).any():
+            self.records.require_finite(("x", "y"))  # says which points have no place, and what to do
         gridder = Gridder.parse(
             aggregate,
             mode=mode,

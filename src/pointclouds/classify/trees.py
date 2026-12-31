@@ -208,6 +208,7 @@ class TreeSegmenter(Annotator, kind="segment.trees"):
 
     def _crowns(self, canopy: PointRecords) -> np.ndarray:
         """Return the tree of each point of the canopy: the crown its cell is in."""
+        canopy.require_finite(("x", "y"))
         grid = GridGeometry.from_extent(canopy.bounds, self.cell_size, allow_degenerate=True)
         surface = Gridder(Max(), dimension=self.dimension).grid(canopy, grid)
         spacing = self.top_spacing

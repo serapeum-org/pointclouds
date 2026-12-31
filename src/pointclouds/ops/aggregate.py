@@ -717,6 +717,7 @@ class Interpolator(Aggregator):
         """
         if not len(records):
             return np.full(grid.ncells, float(nodata))
+        records.require_finite(("x", "y"))
         points = np.column_stack([records.x, records.y])
         return self.sample(points, values, np.column_stack(grid.centres()), float(nodata))
 

@@ -229,6 +229,32 @@ def test_a_masked_point_does_not_spoil_the_others(operation, table):
             assert_same(kept, operation.apply(table))
 
 
+def test_a_masked_point_with_a_height_does_not_spoil_the_trees(table):
+    """Its height above the ground was worked out before it was masked, so it is part of the canopy."""
+    tall = PointRecords(table.x, table.y, table.z, {"height_above_ground": np.full(len(table), 9.0)})
+    masked = tall.with_coordinates(np.append(np.nan, table.x[1:]), table.y, table.z)
+
+    with pytest.raises(ValueError, match=r"1 of 600 points.*isfinite"):
+        TreeSegmenter(cell_size=5.0).apply(masked)
+
+
+@pytest.mark.parametrize("bounds", [None, (0, 0, 100, 100)], ids=["own extent", "bounds"])
+@pytest.mark.parametrize("aggregate", ["mean", "nn", "tin", "rbf"])
+def test_a_masked_point_does_not_spoil_a_grid(table, aggregate, bounds):
+    """Counted into cells it falls into none. A surface through every point, or an extent, cannot be had with it."""
+    whole = PointCloud._from_records(table)
+    masked = PointCloud._from_records(
+        PointRecords.concatenate([table, table.take([0]).with_coordinates([np.nan], [np.nan], [np.nan])])
+    )
+
+    if bounds is not None and aggregate == "mean":
+        ours, theirs = (cloud.to_grid(cell_size=10, bounds=bounds).array for cloud in (masked, whole))
+        np.testing.assert_array_equal(ours, theirs)
+    else:
+        with pytest.raises(ValueError, match=r"1 of 601 points.*isfinite"):
+            masked.to_grid(cell_size=10, aggregate=aggregate, bounds=bounds)
+
+
 def _tiles(tile: float) -> list[tuple[float, float]]:
     """The lower-left corners of the tiles covering the test table."""
     return [(x, y) for x in np.arange(0, 100, tile) for y in np.arange(0, 100, tile)]
