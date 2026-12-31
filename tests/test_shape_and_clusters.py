@@ -61,6 +61,12 @@ class TestShape:
         np.testing.assert_allclose(shape[known].sum(axis=1), 1.0, atol=1e-5)
         assert known.mean() > 0.95
 
+    def test_three_points_are_enough_for_a_plane(self, neighbours):
+        """The least that can have a normal."""
+        cloud = PointCloud(np.array([0.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0]), np.zeros(3))
+
+        np.testing.assert_allclose(columns(cloud.apply(Normals(**neighbours)), *NORMAL), [[0, 0, 1]] * 3, atol=1e-6)
+
     @pytest.mark.parametrize("n", [1, 2, 3, 6])
     def test_points_that_span_no_plane_have_no_shape(self, neighbours, n):
         """Too few, or all on one line: `NaN`, not a made-up direction."""
@@ -78,6 +84,16 @@ class TestShape:
         monkeypatch.setattr(features, "_BATCH", 60)
 
         np.testing.assert_array_equal(columns(cloud.apply(Normals(**neighbours)), *NORMAL), whole)
+
+
+def test_k_counts_the_neighbours_and_not_the_point_itself():
+    """With the two nearest, the corner point sees the flat triangle; the third neighbour tilts it."""
+    cloud = PointCloud(np.array([0.0, 1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0, 0.0]), np.array([0.0, 0.0, 0.0, 1.5]))
+
+    two, three = (cloud.apply(Normals(k=k)).attributes["normal_z"][0] for k in (2, 3))
+
+    assert two == pytest.approx(1.0)
+    assert three < 0.9
 
 
 class TestClusters:
@@ -122,17 +138,35 @@ class TestClusters:
         assert apart[0] != apart[60]
         assert (apart[125] == -1) and (joined[125] == joined[0])
 
-    def test_a_point_beside_two_clusters_joins_the_nearer_whatever_the_order(self):
+    @pytest.mark.parametrize("nearer", ["left", "right"])
+    def test_a_point_beside_two_clusters_joins_the_nearer_whatever_the_order(self, nearer):
         """It is no core point itself, so it does not join them to each other."""
         x = np.array([0.0, 0.1, 0.2, 0.3, 1.1, 1.92, 2.02, 2.12, 2.22])
+        if nearer == "right":
+            x = 2.22 - x
+        between, near, far = x[4], x[3], x[5]
         for order in (np.arange(9), np.arange(9)[::-1], np.random.default_rng(1).permutation(9)):
             cloud = PointCloud(x[order], np.zeros(9), np.zeros(9))
 
             ids = cloud.apply(Dbscan(0.85, min_points=4)).attributes["cluster_id"]
 
             by_place = dict(zip(cloud.x.tolist(), ids.tolist(), strict=True))
-            assert by_place[1.1] == by_place[0.3] != by_place[1.92]
+            assert by_place[between] == by_place[near] != by_place[far]
             assert set(ids.tolist()) == {0, 1}
+
+    def test_a_point_on_its_own_is_a_component_but_noise_by_density(self):
+        """Every point has a component, if only its own."""
+        cloud = PointCloud(np.array([0.0, 50.0, 0.5]), np.zeros(3), np.zeros(3))
+
+        assert cloud.apply(ConnectedComponents(1.0)).attributes["cluster_id"].tolist() == [0, 1, 0]
+        assert cloud.apply(Dbscan(1.0, min_points=2)).attributes["cluster_id"].tolist() == [0, -1, 0]
+
+    def test_a_point_counts_itself_among_the_minimum(self):
+        """Three in a row, 1 apart: the middle sees three points and the ends two."""
+        row = PointCloud(np.array([0.0, 1.0, 2.0]), np.zeros(3), np.zeros(3))
+
+        assert row.apply(Dbscan(1.0, min_points=3)).attributes["cluster_id"].tolist() == [0, 0, 0]
+        assert row.apply(Dbscan(1.0, min_points=4)).attributes["cluster_id"].tolist() == [-1, -1, -1]
 
 
 class TestTreeSegmenter:
@@ -183,6 +217,17 @@ class TestTreeSegmenter:
         away = np.hypot(cloud.x - 20, cloud.y - 20)
         assert (ids[away < 4] == 1).all()
         assert (ids[away > 8] == 0).all()
+
+    @pytest.mark.parametrize("toward", [(1, 0), (-1, 0), (0, 1), (0, -1)], ids=["east", "west", "north", "south"])
+    def test_a_crown_does_not_reach_across_a_gap(self, toward):
+        """One empty cell is enough. What is beyond it is not a top, being near a higher one, so it is in no tree."""
+        along = np.array([0.5, 1.5, 2.5, 4.5, 5.5])
+        x, y = (along * step for step in toward)
+        cloud = PointCloud(x, y, np.zeros(5), height_above_ground=np.array([6.0, 9.0, 6.0, 5.0, 4.0]))
+
+        ids = cloud.apply(TreeSegmenter(cell_size=1.0, top_spacing=4.0)).attributes["tree_id"]
+
+        assert ids.tolist() == [1, 1, 1, 0, 0]
 
     def test_a_flat_top_is_one_tree(self):
         """Cells of one height beside each other are all the highest; they do not each become a tree."""

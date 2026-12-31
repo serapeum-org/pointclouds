@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import FrozenInstanceError, dataclass, replace
 
 import numpy as np
 import pytest
@@ -40,6 +40,10 @@ ORACLES = {
 }
 
 
+#: One of every aggregate and window there is, and a gridder.
+PARTS = [BinWindow(), RadiusWindow(2), Gridder(), *(Aggregator.parse(name) for name in sorted(Aggregator._registry))]
+
+
 @pytest.fixture
 def grouped() -> Contributions:
     """200 values in groups 0 to 7 of 9, so group 8 is empty."""
@@ -66,6 +70,13 @@ class TestReducers:
         expected = [ORACLES[name](grouped.values[grouped.group == g]) for g in range(8)]
         np.testing.assert_allclose(reduced[:8], expected, rtol=1e-12)
         assert reduced[8] == (0.0 if name == "count" else -1.0)
+
+    def test_a_group_of_one_value_has_a_spread_of_zero(self):
+        """It is not an empty group: its deviation is known, and it is none."""
+        one = Contributions(np.array([1]), np.array([7.0]))
+
+        assert Stdev().reduce(one, 3, nodata=-1.0).tolist() == [-1.0, 0.0, -1.0]
+        assert Mean().reduce(one, 3, nodata=-1.0).tolist() == [-1.0, 7.0, -1.0]
 
     def test_idw_weighs_by_the_inverse_distance(self, grouped):
         """The nearer value counts for more."""
@@ -115,6 +126,19 @@ class TestParse:
         assert Aggregator.parse("rbf", kernel="linear", smoothing=1.0) == Rbf("linear", 1.0)
         assert Aggregator.parse("tin", kernel="linear", smoothing=1.0) == Tin()
 
+    def test_the_ends_of_the_percentile_range_are_the_extremes(self, grouped):
+        """0 and 100 are in it."""
+        for name, extreme in (("p0", Min()), ("p100", Max())):
+            np.testing.assert_array_equal(Aggregator.parse(name).reduce(grouped, 9), extreme.reduce(grouped, 9))
+
+    @pytest.mark.parametrize("part", PARTS, ids=repr)
+    def test_the_parts_are_values(self, part):
+        """Equal settings are one dictionary key, and settings do not change once they were checked."""
+        assert {part: 1}[replace(part)] == 1
+        assert part != "bin"
+        with pytest.raises(FrozenInstanceError):
+            part.nodata = 0
+
     @pytest.mark.parametrize("q", [-1.0, 100.5, float("nan")])
     def test_a_percentile_out_of_range_is_refused(self, q):
         """Built directly, it is checked as it is by name."""
@@ -133,6 +157,27 @@ class TestParse:
 
         with pytest.raises(ValueError, match="radius must be a positive, finite number"):
             cloud.to_grid(cell_size=5, mode="radius", radius=radius)
+
+
+class TestWindows:
+    """Which points count towards a cell, against a loop over every cell and point."""
+
+    @pytest.mark.parametrize("window", [BinWindow(), RadiusWindow(2.5), RadiusWindow()], ids=["bin", "2.5", "default"])
+    def test_each_cell_gets_its_points_with_their_distances(self, table, window):
+        """Cells 3 wide on a grid whose corner is not at zero."""
+        table = table.with_coordinates(table.x + 1000, table.y - 500, table.z)
+        grid = GridGeometry.from_extent((1002, -497, 1017, -485), 3.0)
+
+        group, values, distance = window.contributions(table, table.z, grid)
+
+        expected = []
+        for cell, (cx, cy) in enumerate(zip(*grid.centres(), strict=True)):
+            dx, dy = np.abs(table.x - cx), np.abs(table.y - cy)
+            reach = getattr(window, "radius", None) or 3 * np.sqrt(2)
+            near = np.maximum(dx, dy) < 1.5 if window == BinWindow() else np.hypot(dx, dy) <= reach
+            expected += [(cell, z, d) for z, d in zip(table.z[near], np.hypot(dx, dy)[near], strict=True)]
+        np.testing.assert_allclose(sorted(zip(group, values, distance, strict=True)), sorted(expected))
+        assert len(expected) > 100
 
 
 class TestGridder:

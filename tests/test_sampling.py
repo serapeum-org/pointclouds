@@ -25,6 +25,34 @@ def cloud() -> PointCloud:
     )
 
 
+class TestRandom:
+    """A share of the points, each at most once."""
+
+    @pytest.mark.parametrize(
+        ("size", "expected"), [({"target": 0}, 0), ({"target": 799}, 799), ({"fraction": 1.0}, 800)]
+    )
+    def test_no_point_is_taken_twice(self, cloud, size, expected):
+        """Nearly all of them, all of them and none: a sample with replacement would repeat some."""
+        kept = cloud.with_attributes(row=np.arange(800)).decimate(seed=3, **size)
+
+        rows = kept.attributes["row"].tolist()
+        assert len(rows) == expected
+        assert rows == sorted(set(rows))
+
+    @pytest.mark.parametrize("fraction", [0.0, 1.01])
+    def test_a_share_outside_the_range_is_refused(self, cloud, fraction):
+        """Nothing is no share, and there is no more than everything."""
+        with pytest.raises(ValueError, match=r"fraction must be in \(0, 1\]"):
+            cloud.decimate(fraction=fraction)
+
+    @pytest.mark.parametrize("size", [0.0, float("inf"), float("nan")])
+    def test_a_cube_without_a_size_is_refused(self, cloud, size):
+        """For both methods that use cubes."""
+        for method in ("voxel", "voxel_centroid"):
+            with pytest.raises(ValueError, match="positive voxel_size"):
+                cloud.decimate(method=method, voxel_size=size)
+
+
 class TestPoisson:
     """No two points closer than the radius, and nowhere room for another."""
 
@@ -57,6 +85,13 @@ class TestFarthest:
         kept = cloud.decimate(method="farthest", target=4)
 
         assert sorted(zip(kept.x, kept.y, strict=True)) == [(0, 0), (0, 1), (1, 0), (1, 1)]
+
+    def test_it_starts_far_from_the_middle(self):
+        """At projected coordinates too: the one point far off comes first, on whichever side it is."""
+        for far in (-40.0, 40.0):
+            cloud = PointCloud(155_000 + np.array([0.0, 1, 2, 3, far]), np.full(5, 463_000.0), np.zeros(5))
+
+            assert cloud.decimate(method="farthest", target=1).x.tolist() == [155_000 + far]
 
     @pytest.mark.parametrize(("target", "expected"), [(0, 0), (1, 1), (5, 3)])
     def test_the_number_is_met_as_far_as_the_cloud_goes(self, target, expected):

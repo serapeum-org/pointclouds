@@ -14,7 +14,7 @@ from pyproj import CRS
 
 from pointclouds import PointCloud, detect_trees
 from pointclouds.classify.ground import ZhangGroundClassifier, classify_ground
-from pointclouds.classify.trees import TreeTops
+from pointclouds.classify.trees import TreeDetector, TreeTops
 from pointclouds.geometry import Surface
 
 
@@ -39,6 +39,14 @@ class TestClassifyGround:
         assert classes.dtype == np.uint8
         assert classes[-1] == 1  # the tall point
         assert (classes[:25] == 2).all()  # every ground point
+
+    @pytest.mark.parametrize("elevation", [-300.0, 0.0, 1500.0])
+    def test_the_elevation_of_the_ground_does_not_matter(self, elevation):
+        """Only the height above the surface counts, below sea level and in the mountains."""
+        cloud = _flat_ground_with_one_tall_point()
+        lifted = PointCloud(cloud.x, cloud.y, cloud.z + elevation)
+
+        assert classify_ground(lifted, window_cells=3).tolist() == [2] * 25 + [1]
 
     def test_flat_terrain_is_entirely_ground(self):
         """With no structure above the surface every point is classified ground."""
@@ -171,6 +179,27 @@ class TestDetectTrees:
 
         assert tops.row.tolist() == [1]
         assert tops.col.tolist() == [1]
+
+    @pytest.mark.parametrize("half", [1, 2, 3])
+    def test_a_top_is_the_highest_of_its_whole_window(self, half):
+        """The oracle looks at every cell of every window, at the edge of the model too."""
+        heights = np.random.default_rng(half).uniform(0, 20, (25, 30))
+        detector = TreeDetector(min_height=5.0, radius_fn=lambda height: half)
+
+        tops = detector.detect(Surface(heights, (0.0, 1.0, 0.0, 25.0, 0.0, -1.0), None))
+
+        expected = []
+        for row, col in np.ndindex(heights.shape):
+            near = [
+                heights[r, c]
+                for r in range(row - half, row + half + 1)
+                for c in range(col - half, col + half + 1)
+                if 0 <= r < 25 and 0 <= c < 30
+            ]
+            if heights[row, col] >= 5.0 and heights[row, col] == max(near):
+                expected.append((row, col))
+        assert list(zip(tops.row.tolist(), tops.col.tolist(), strict=True)) == expected
+        assert len(expected) > 5
 
     def test_a_custom_radius_function_is_honoured(self):
         """The window half-width rule can be overridden; a wide window merges neighbouring near-equal peaks."""

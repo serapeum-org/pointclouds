@@ -183,6 +183,10 @@ class TestFilterOnAnyDimension:
 
         assert cloud.filter(z=(None, 4)).x.tolist() == [0.0, 1.0, 2.0, 4.0]
 
+    def test_a_range_can_be_a_single_value(self, cloud):
+        """Both ends are included, so equal ends keep that value."""
+        assert cloud.filter(z=(4, 4)).x.tolist() == [4.0]
+
     def test_a_name_that_is_nowhere_is_refused(self, cloud):
         """A typo is reported with what there is; a known dimension that is missing is told apart."""
         with pytest.raises(UnknownDimensionError, match="amplitud'.*'amplitude'"):
@@ -373,6 +377,25 @@ class TestClip:
 
         with pytest.raises(ValueError, match="at least 3 vertices"):
             cloud.clip(polygon=np.array([[0.0, 0.0], [1.0, 1.0]]))
+
+
+class TestClipToAPolygon:
+    """Slanted edges, against the side of each edge a point is on."""
+
+    @pytest.mark.parametrize("turn", [1, -1], ids=["counter-clockwise", "clockwise"])
+    def test_it_keeps_what_is_left_of_every_edge(self, turn):
+        """For a convex ring that is what inside means; which way round it is listed makes no difference."""
+        ring = np.array([[10.0, 20.0], [70.0, 5.0], [95.0, 60.0], [40.0, 90.0]]) + [155_000, 463_000]
+        rng = np.random.default_rng(2)
+        x, y = 155_000 + rng.uniform(0, 100, 2000), 463_000 + rng.uniform(0, 100, 2000)
+        cloud = PointCloud(x, y, np.zeros(2000))
+
+        kept = cloud.clip(polygon=ring[::turn])
+
+        ahead = np.roll(ring, -1, axis=0) - ring
+        left = [dx * (y - py) - dy * (x - px) > 0 for (px, py), (dx, dy) in zip(ring, ahead, strict=True)]
+        assert kept.x.tolist() == x[np.all(left, axis=0)].tolist()
+        assert 500 < len(kept) < 1500
 
 
 class TestClipToACircle:

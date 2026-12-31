@@ -30,7 +30,7 @@ from pointclouds.records import PointRecords
 __all__ = ["Gridder"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Gridder:
     """Rasterises one column of a point table.
 
@@ -71,6 +71,18 @@ class Gridder:
         """Hold the empty value as a float and the column name in lower case."""
         object.__setattr__(self, "nodata", float(self.nodata))
         object.__setattr__(self, "dimension", self.dimension.lower())
+
+    def _settings(self) -> tuple[Aggregator, CellWindow, float | None, str]:
+        """Return the settings in a form that compares: `NaN`, the usual empty value, does not equal itself."""
+        return self.aggregator, self.window, None if np.isnan(self.nodata) else self.nodata, self.dimension
+
+    def __eq__(self, other: object) -> bool:
+        """Two gridders are equal when their settings are, an empty value of `NaN` included."""
+        return self._settings() == other._settings() if isinstance(other, Gridder) else NotImplemented
+
+    def __hash__(self) -> int:
+        """Equal gridders have equal hashes."""
+        return hash(self._settings())
 
     @staticmethod
     def parse(

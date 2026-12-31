@@ -8,6 +8,7 @@ widened by its halo. A scope that promises too much gives a different answer at 
 from __future__ import annotations
 
 import json
+from dataclasses import FrozenInstanceError
 
 import numpy as np
 import pytest
@@ -127,9 +128,20 @@ def test_it_can_be_written_down_and_read_back(operation):
     assert Operation.from_spec(json.loads(text)) == operation
 
 
+@pytest.mark.parametrize("operation", EXAMPLES, ids=name)
+def test_it_is_a_value(operation):
+    """It can be a dictionary key, and nothing changes it after it was checked."""
+    parameter = next(iter(vars(operation)))
+
+    assert {operation: 1}[Operation.from_spec(operation.to_spec())] == 1
+    with pytest.raises(FrozenInstanceError):
+        setattr(operation, parameter, None)
+
+
 @pytest.mark.parametrize("operation", HOLDING_DATA, ids=name)
 def test_one_that_holds_data_says_that_it_cannot_be_saved(operation):
-    """Also as a stage of a pipeline, where it is named."""
+    """Also as a stage of a pipeline, where it is named. It is still an object like any other: it can be a key."""
+    assert len({operation, operation}) == 1
     with pytest.raises(TypeError, match=f"{operation.label} has no kind of its own"):
         Pipeline((operation,)).to_json()
 

@@ -61,6 +61,14 @@ class TestSmallClouds:
         assert len(cloud.select(RadiusOutlier(1.0))) == 1
         assert len(cloud.select(StatisticalOutlier())) == 0
 
+    def test_exactly_enough_neighbours_is_enough(self):
+        """The end of a row of three has one neighbour within reach, the middle two."""
+        row = PointCloud(np.array([0.0, 1.0, 2.0]), np.zeros(3), np.zeros(3))
+
+        assert row.select(RadiusOutlier(1.0, min_neighbours=1)).x.tolist() == []
+        assert row.select(RadiusOutlier(1.0, min_neighbours=2)).x.tolist() == [0.0, 2.0]
+        assert row.select(StatisticalOutlier(k=1, multiplier=0.0)).x.tolist() == []
+
     def test_points_at_one_place_keep_each_other_company(self):
         """Repeated returns are neighbours at distance zero, not outliers."""
         cloud = PointCloud(np.zeros(3), np.zeros(3), np.zeros(3))
