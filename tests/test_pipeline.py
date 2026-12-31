@@ -155,6 +155,14 @@ class TestRefusals:
             ("{nonsense", "Expecting"),
             ('{"type": "sample.voxel", "size": 1}', "'sample.voxel' is not a Pipeline"),
             ('{"type": "pipeline", "stages": [{"type": "filters.range"}]}', "unknown operation 'filters.range'"),
+            ('{"type": "pipeline", "stages": [{"type": ["sample.voxel"]}]}', "unknown operation"),
+            ('{"type": "pipeline", "stages": [5]}', "pipeline cannot be built .* made of operations; got"),
+            ('{"type": "pipeline", "stages": 5}', "pipeline cannot be built from {'stages': 5}"),
+            (
+                '{"type": "pipeline", "stages": [{"type": "sample.voxel", "size": "wide"}]}',
+                "sample.voxel cannot be built",
+            ),
+            ('{"type": "pipeline", "stages": [{"type": "crop.bbox", "bbox": 3}]}', "crop.bbox cannot be built from"),
         ],
     )
     def test_text_that_is_no_pipeline_is_refused(self, text, message):
