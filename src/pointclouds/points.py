@@ -33,7 +33,7 @@ from pyproj.transformer import TransformerGroup
 from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
-from pointclouds.geometry import Surface
+from pointclouds.geometry import Mesh, Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
@@ -42,6 +42,8 @@ from pointclouds.ops import clip as _clip
 from pointclouds.ops import decimate as _decimate
 from pointclouds.ops import filter as _filter
 from pointclouds.ops import grid as _grid
+from pointclouds.ops.boundary import ConcaveHull
+from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
 __all__ = ["PointCloud"]
@@ -976,6 +978,63 @@ class PointCloud:
                 ```
         """
         return cls._from_records(PointRecords.from_structured(array, crs=crs))
+
+    def to_mesh(self, *, max_edge: float | None = None) -> Mesh:
+        """Triangulate the cloud into a TIN: its points as vertices, joined by the 2-D Delaunay triangulation.
+
+        Args:
+            max_edge: the longest edge, in x/y and CRS units, a triangle may have. `None` keeps every triangle,
+                so the mesh covers the convex hull.
+
+        Returns:
+            A :class:`~pointclouds.geometry.Mesh` in the cloud's CRS, whose vertex `i` is the cloud's point `i`.
+
+        Raises:
+            ValueError: when the points cannot be triangulated (fewer than three, all on one line, or not
+                finite), or `max_edge` is not positive.
+
+        Examples:
+            - A square of four points is two triangles:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.array([0.0, 1, 1, 0]), y=np.array([0.0, 0, 1, 1]), z=np.zeros(4))
+                >>> mesh = cloud.to_mesh()
+                >>> mesh.vertices.shape, mesh.faces.shape
+                ((4, 3), (2, 3))
+
+                ```
+        """
+        return Triangulator(max_edge=max_edge).triangulate(self.records)
+
+    def boundary(self, *, max_edge: float | None = None) -> np.ndarray:
+        """Trace the outline of the cloud as a polygon ring.
+
+        To outline one class, filter first: `cloud.filter(classification=9).boundary(max_edge=5)` is the shore of
+        the points classified as water. The ring can be passed straight to :meth:`clip` as its `polygon`.
+
+        Args:
+            max_edge: how far apart, in x/y and CRS units, two points may be and still be joined across. Two to
+                three times the point spacing follows bays and corners; `None` gives the convex hull.
+
+        Returns:
+            An `(M, 2)` array of `(x, y)` vertices, counter-clockwise, first vertex not repeated. For a cloud in
+            several separate parts it is the outline of the one with the largest area. Holes are not reported.
+
+        Raises:
+            ValueError: when the points cannot be triangulated, or `max_edge` is not positive or is smaller than
+                the point spacing.
+
+        Examples:
+            - The convex hull of five points, one of them inside:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.array([0.0, 2, 2, 0, 1]), y=np.array([0.0, 0, 2, 2, 1]), z=np.zeros(5))
+                >>> cloud.boundary().shape
+                (4, 2)
+
+                ```
+        """
+        return ConcaveHull(max_edge=max_edge).ring(self.records)
 
     def _take(self, selector: np.ndarray) -> PointCloud:
         """Return a new cloud holding the selected points, every coordinate and attribute subset in step.

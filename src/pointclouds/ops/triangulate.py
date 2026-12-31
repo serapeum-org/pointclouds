@@ -1,0 +1,103 @@
+"""Triangulate a cloud into a TIN: the points as vertices, joined by the 2-D Delaunay triangulation.
+
+`to_grid(aggregate="tin")` fits this triangulation and samples it at cell centres. :class:`Triangulator` gives
+back the triangulation itself, as a :class:`~pointclouds.geometry.Mesh`, for a caller that wants the surface
+rather than a raster of it. SciPy only - no GDAL, no pyramids; handing the result to pyramids is
+:func:`pointclouds.convert.mesh_to_dataset`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.spatial import Delaunay, QhullError
+
+from pointclouds.geometry import Mesh
+from pointclouds.records import PointRecords
+
+__all__ = ["Triangulator"]
+
+
+@dataclass(frozen=True)
+class Triangulator:
+    """Builds a triangulated irregular network (TIN) from points.
+
+    The triangulation is computed in x/y, so the result is a 2.5-D surface: one height per location, which suits
+    terrain and not an overhang.
+
+    Attributes:
+        max_edge: the longest edge, measured in x/y, a triangle may have. A triangle with a longer one is left
+            out, which opens gaps where there are no points and trims the slivers along the hull. `None` keeps
+            every triangle, so the mesh covers the points' convex hull.
+
+    Examples:
+        - Four corners of a square make two triangles:
+            ```python
+            >>> import numpy as np
+            >>> from pointclouds.records import PointRecords
+            >>> corners = PointRecords(np.array([0.0, 1.0, 1.0, 0.0]), np.array([0.0, 0.0, 1.0, 1.0]), np.zeros(4))
+            >>> Triangulator().triangulate(corners).faces.shape
+            (2, 3)
+
+            ```
+        - A limit on the edge length leaves the gap between two groups open:
+            ```python
+            >>> import numpy as np
+            >>> from pointclouds.records import PointRecords
+            >>> x = np.array([0.0, 1.0, 0.0, 9.0, 10.0, 9.0])
+            >>> y = np.array([0.0, 0.0, 1.0, 0.0, 0.0, 1.0])
+            >>> Triangulator(max_edge=2.0).triangulate(PointRecords(x, y, np.zeros(6))).faces.shape
+            (2, 3)
+
+            ```
+    """
+
+    max_edge: float | None = None
+
+    def __post_init__(self) -> None:
+        """Reject an edge limit no triangle could meet.
+
+        Raises:
+            ValueError: when `max_edge` is given and is not positive.
+        """
+        if self.max_edge is not None and not self.max_edge > 0:
+            raise ValueError(f"max_edge must be positive; got {self.max_edge!r}")
+
+    def triangulate(self, records: PointRecords) -> Mesh:
+        """Triangulate a table of points.
+
+        Args:
+            records: the points. Those that share an x/y with another are kept as vertices but joined by no
+                triangle, since a 2.5-D surface has one height per location.
+
+        Returns:
+            The mesh. Its vertices are the points in their own order, so vertex `i` is point `i`; each face is
+            three vertex indices, listed counter-clockwise seen from above.
+
+        Raises:
+            ValueError: when the points cannot be triangulated: fewer than three, all on one line, or a
+                coordinate that is not finite.
+        """
+        # Centred first: projected coordinates are in the hundreds of thousands, and the differences that decide
+        # a triangulation are better conditioned around zero.
+        xy = np.column_stack([records.x, records.y])
+        if not np.isfinite(xy).all():
+            raise ValueError("cannot triangulate points whose x or y is not finite")
+        if len(xy) < 3:
+            raise ValueError(f"cannot triangulate {len(xy)} point(s); a triangle needs three")
+        xy = xy - xy.mean(axis=0)
+        try:
+            faces = Delaunay(xy).simplices.astype(np.int64)
+        except QhullError:
+            raise ValueError("cannot triangulate points that all lie on one line") from None
+
+        a, b, c = (xy[faces[:, corner]] for corner in range(3))
+        doubled_area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        clockwise = doubled_area < 0
+        faces[clockwise] = faces[clockwise][:, [0, 2, 1]]
+        keep = doubled_area != 0
+        if self.max_edge is not None:
+            edges = np.stack([np.linalg.norm(p - q, axis=1) for p, q in ((a, b), (b, c), (c, a))])
+            keep &= edges.max(axis=0) <= self.max_edge
+        return Mesh(records.stack(), faces[keep], records.crs)

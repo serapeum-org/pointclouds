@@ -35,6 +35,8 @@ _CORE_MODULES = [
     "pointclouds.ops.decimate",
     "pointclouds.ops.clip",
     "pointclouds.ops.merge",
+    "pointclouds.ops.triangulate",
+    "pointclouds.ops.boundary",
     "pointclouds.classify",
     "pointclouds.classify.ground",
     "pointclouds.classify.trees",

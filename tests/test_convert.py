@@ -15,7 +15,14 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
-from pointclouds.convert import require_pyramids, surface_to_dataset, to_dataset, to_feature_collection
+from pointclouds.convert import (
+    boundary_to_feature_collection,
+    mesh_to_dataset,
+    require_pyramids,
+    surface_to_dataset,
+    to_dataset,
+    to_feature_collection,
+)
 from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
@@ -285,3 +292,36 @@ class TestToDatasetCountAggregate:
         row = np.asarray(dataset.io.read_array(), dtype=float)[0]
         assert row.tolist() == [1.0, 1.0, 0.0], "the empty third cell counts 0, not nodata"
         assert np.isnan(dataset.no_data_value[0]), "the recorded no-data value stays NaN (inert for count)"
+
+
+class TestMeshToDataset:
+    """A TIN becomes a pyramids mesh."""
+
+    def test_nodes_faces_heights_and_crs_arrive(self):
+        """One node per point, one face per triangle, z on the nodes, the cloud's EPSG."""
+        cloud = PointCloud(
+            x=np.array([0.0, 2.0, 2.0, 0.0]),
+            y=np.array([0.0, 0.0, 2.0, 2.0]),
+            z=np.array([1.0, 2.0, 3.0, 4.0]),
+            crs=28992,
+        )
+
+        dataset = mesh_to_dataset(cloud.to_mesh())
+
+        assert (dataset.n_node, dataset.n_face) == (4, 2)
+        assert np.asarray(dataset["z"].data).ravel().tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert dataset.epsg == 28992
+
+
+class TestBoundaryToFeatureCollection:
+    """An outline becomes a one-polygon feature collection."""
+
+    def test_one_polygon_in_the_clouds_crs(self, cloud):
+        """The polygon encloses the area of the cloud's hull."""
+        collection = boundary_to_feature_collection(cloud)
+
+        assert type(collection).__name__ == "FeatureCollection"
+        assert len(collection) == 1
+        assert collection.geometry.iloc[0].geom_type == "Polygon"
+        assert collection.geometry.iloc[0].area == pytest.approx(0.5)
+        assert collection.crs.to_epsg() == 28992

@@ -19,10 +19,17 @@ import numpy as np
 from pointclouds.errors import MissingDimensionError, MissingExtraError
 
 if TYPE_CHECKING:
-    from pointclouds.geometry import Surface
+    from pointclouds.geometry import Mesh, Surface
     from pointclouds.points import PointCloud
 
-__all__ = ["require_pyramids", "surface_to_dataset", "to_dataset", "to_feature_collection"]
+__all__ = [
+    "boundary_to_feature_collection",
+    "mesh_to_dataset",
+    "require_pyramids",
+    "surface_to_dataset",
+    "to_dataset",
+    "to_feature_collection",
+]
 
 _GIS_HINT = "This needs the optional GIS stack (pyramids-gis). Install it with: pip install pointclouds[gis]"
 
@@ -154,6 +161,52 @@ def surface_to_dataset(surface: Surface | tuple[np.ndarray, Any, Any], *, nodata
     array, transform, crs = surface
     geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
     return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
+
+
+def mesh_to_dataset(mesh: Mesh) -> Any:
+    """Wrap a TIN as a pyramids ``MeshDataset``, with the height as a node variable.
+
+    Args:
+        mesh: what :meth:`~pointclouds.points.PointCloud.to_mesh` returns, or any ``(vertices, faces, crs)``
+            triple: ``(V, 3)`` coordinates, ``(F, 3)`` vertex indices, and a :class:`pyproj.CRS` or ``None``.
+
+    Returns:
+        A ``pyramids.netcdf.ugrid.MeshDataset`` with one node per vertex, one face per triangle, and a node
+        variable named ``z``.
+
+    Raises:
+        MissingExtraError: when pyramids is not installed (names the ``[gis]`` extra).
+    """
+    (mesh_dataset_cls,) = _require("pyramids.netcdf.ugrid", "MeshDataset")
+    vertices, faces, crs = mesh
+    return mesh_dataset_cls.from_arrays(
+        node_x=vertices[:, 0],
+        node_y=vertices[:, 1],
+        face_node_connectivity=faces,
+        data={"z": vertices[:, 2]},
+        data_locations={"z": "node"},
+        epsg=None if crs is None else crs.to_epsg(),
+    )
+
+
+def boundary_to_feature_collection(cloud: PointCloud, *, max_edge: float | None = None) -> Any:
+    """Outline a cloud as a one-polygon pyramids ``FeatureCollection``.
+
+    Args:
+        cloud: the cloud to outline; filter it first to outline one class.
+        max_edge: see :meth:`~pointclouds.points.PointCloud.boundary`.
+
+    Returns:
+        A ``pyramids.feature.FeatureCollection`` holding a single polygon in the cloud's CRS.
+
+    Raises:
+        MissingExtraError: when pyramids is not installed (names the ``[gis]`` extra).
+        ValueError: when the cloud has no outline to trace (see :meth:`~pointclouds.points.PointCloud.boundary`).
+    """
+    (feature_collection_cls,) = _require("pyramids.feature", "FeatureCollection")
+    (polygon_cls,) = _require("shapely.geometry", "Polygon")
+    ring = cloud.boundary(max_edge=max_edge)
+    return feature_collection_cls(geometry=[polygon_cls(ring)], crs=cloud.crs)
 
 
 def to_feature_collection(cloud: PointCloud, *, dimensions: tuple[str, ...] = ()) -> Any:
