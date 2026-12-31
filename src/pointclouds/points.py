@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from pyproj import CRS
@@ -43,6 +43,9 @@ from pointclouds.ops.reproject import Reprojection
 from pointclouds.ops.summary import CloudSummary, Inspector, Problem
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 __all__ = ["PointCloud"]
 
@@ -1236,6 +1239,54 @@ class PointCloud:
                 ```
         """
         return cls.from_records(PointRecords.from_structured(array, crs=crs))
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Return the points as a pandas data frame, a column per dimension, loading them first if needed.
+
+        Returns:
+            The frame, which is a copy; see :meth:`pointclouds.records.PointRecords.to_pandas`.
+
+        Raises:
+            MissingExtraError: when pandas is not installed (`pip install pointclouds[pandas]`).
+
+        Examples:
+            - How high the points of each class are:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(np.zeros(3), np.zeros(3), np.array([1.0, 3.0, 9.0]), classification=[2, 2, 6])
+                >>> cloud.to_pandas().groupby("classification")["z"].mean().to_dict()  # doctest: +SKIP
+                {2: 2.0, 6: 9.0}
+
+                ```
+        """
+        return self.records.to_pandas()
+
+    @classmethod
+    def from_pandas(cls, frame: pd.DataFrame, *, crs: CRS | str | int | None = None) -> PointCloud:
+        """Build a cloud from a pandas data frame.
+
+        Args:
+            frame: a frame of numbers with columns for `x`, `y` and `z`; see
+                :meth:`pointclouds.records.PointRecords.from_pandas`.
+            crs: the CRS the coordinates are in; `None` takes the one :meth:`to_pandas` left with the frame, if any.
+
+        Returns:
+            A loaded cloud.
+
+        Raises:
+            ValueError: when the frame does not describe points.
+
+        Examples:
+            - Points from a table of measurements:
+                ```python
+                >>> import pandas as pd  # doctest: +SKIP
+                >>> frame = pd.DataFrame({"X": [1.0], "Y": [2.0], "Z": [3.0], "station": [7]})  # doctest: +SKIP
+                >>> PointCloud.from_pandas(frame, crs=28992).attributes["station"].tolist()  # doctest: +SKIP
+                [7]
+
+                ```
+        """
+        return cls.from_records(PointRecords.from_pandas(frame, crs=crs))
 
     def to_mesh(self, *, max_edge: float | None = None) -> Mesh:
         """Triangulate the cloud into a TIN: its points as vertices, joined by the 2-D Delaunay triangulation.

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from pyproj import CRS
+from pyproj import CRS, Transformer
 
 from pointclouds import PointCloud
 from pointclouds.convert import (
@@ -289,7 +289,8 @@ class TestConverterEdgeCoverage:
         dataset = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 1))
 
         assert site.to_epsg() is None
-        assert CRS.from_wkt(dataset.crs).to_dict() == site.to_dict()
+        placed = Transformer.from_crs(dataset.crs, site, always_xy=True).transform(1000.0, 2000.0)
+        assert placed == pytest.approx((1000.0, 2000.0), abs=1e-6)
 
     def test_to_feature_collection_with_a_crs_less_cloud(self):
         """A CRS-less cloud still yields a FeatureCollection; its CRS is simply unset."""

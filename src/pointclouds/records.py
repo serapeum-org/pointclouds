@@ -24,18 +24,25 @@ the geometry types and the spatial index, and nothing above them.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pyproj import CRS
 
 from pointclouds._crs import as_crs
-from pointclouds.errors import MissingDimensionError, UnknownDimensionError
+from pointclouds.errors import MissingDimensionError, MissingExtraError, UnknownDimensionError
 from pointclouds.geometry import BBox
 from pointclouds.index import SpatialIndex
 from pointclouds.schema import STANDARD
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+#: How one value of several is labelled in a data frame, such as `rotation[3]`.
+_PART = re.compile(r"(.+)\[(\d+(?:,\d+)*)\]")
 
 __all__ = ["PointRecords"]
 
@@ -935,6 +942,86 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
             raise ValueError(f"the array has no field for {missing}; it has {list(array.dtype.names)}")
         return cls.from_mapping(columns, crs=crs)
 
+    def to_pandas(self) -> pd.DataFrame:
+        """Return the table as a pandas data frame, a column per dimension.
+
+        A dimension with several values per point has a column for each, labelled `rotation[0]`, `rotation[1]` and so
+        on.
+
+        Returns:
+            The frame. It is a copy, with rows numbered from zero, and has the CRS as WKT under `crs` in its `attrs`,
+            which most pandas operations keep.
+
+        Raises:
+            MissingExtraError: when pandas is not installed. It is also an `ImportError`.
+
+        Examples:
+            - A colour is three columns:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]})
+                >>> records.to_pandas().columns.tolist()  # doctest: +SKIP
+                ['x', 'y', 'z', 'color[0]', 'color[1]', 'color[2]']
+
+                ```
+        """
+        columns = {}
+        for name in self.names:
+            values = self.column(name)
+            for place in np.ndindex(values.shape[1:]):
+                label = f"{name}[{','.join(map(str, place))}]" if place else name
+                columns[label] = values[:, *place]
+        frame = _require_pandas().DataFrame(columns, copy=True)
+        if self.crs is not None:
+            frame.attrs["crs"] = self.crs.to_wkt()
+        return frame
+
+    @classmethod
+    def from_pandas(cls, frame: pd.DataFrame, *, crs: CRS | str | int | None = None) -> PointRecords:
+        """Build a table from a pandas data frame, one dimension per column.
+
+        Args:
+            frame: a frame of numbers with columns for `x`, `y` and `z`. The names are understood as
+                :meth:`from_structured` does, and columns labelled `name[0]`, `name[1]` and so on are one dimension. The
+                index is left out.
+            crs: the CRS the coordinates are in; `None` takes the one :meth:`to_pandas` left in `frame.attrs`, if any.
+
+        Returns:
+            The table.
+
+        Raises:
+            ValueError: when the frame lacks a coordinate, names a dimension twice, holds something other than numbers,
+                or has only some of the columns of a dimension with several values per point.
+
+        Examples:
+            - There and back again:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]}, crs="EPSG:28992")
+                >>> back = PointRecords.from_pandas(records.to_pandas())  # doctest: +SKIP
+                >>> back.names, back.column("color").tolist(), back.crs.to_epsg()  # doctest: +SKIP
+                (('x', 'y', 'z', 'color'), [[0.5, 0.0, 1.0]], 28992)
+
+                ```
+        """
+        parts: dict[str, dict[tuple[int, ...], np.ndarray]] = {}
+        for label, series in frame.items():
+            values, part = series.to_numpy(), _PART.fullmatch(str(label))
+            if values.dtype.kind not in "biuf":
+                raise ValueError(f"column {label!r} holds {values.dtype}, and a point has numbers only")
+            name, place = (part[1], tuple(map(int, part[2].split(",")))) if part else (str(label), ())
+            if place in parts.setdefault(name, {}):
+                raise ValueError(f"two columns are labelled {label!r}")
+            parts[name][place] = values
+        shapes = {name: tuple(max(axis) + 1 for axis in zip(*places, strict=False)) for name, places in parts.items()}
+        for name, places in parts.items():
+            if set(places) != set(np.ndindex(shapes[name])):
+                raise ValueError(f"{name!r} has columns for {sorted(places)} only, which is not all of its values")
+        fields = [(name, np.result_type(*places.values()), shapes[name]) for name, places in parts.items()]
+        array = np.empty(len(frame), dtype=fields)
+        for name, places in parts.items():
+            in_order = [places[place] for place in np.ndindex(shapes[name])]
+            array[name] = np.stack(in_order, axis=1).reshape(len(frame), *shapes[name])
+        return cls.from_structured(array, crs=frame.attrs.get("crs") if crs is None else crs)
+
     def as_dict(self, names: Sequence[str] | None = None) -> dict[str, np.ndarray]:
         """Return the columns as a plain mapping with no missing key.
 
@@ -964,6 +1051,17 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
             extra = [name for name in self._attributes if name not in STANDARD]
             names = (*STANDARD.names, *extra)
         return {name: self.get(name) for name in names}
+
+
+def _require_pandas() -> Any:
+    """Import pandas, or raise a hint that names the extra."""
+    try:
+        import pandas
+    except ModuleNotFoundError as exc:
+        raise MissingExtraError(
+            "exchanging points with a data frame needs pandas. Install it with: pip install pointclouds[pandas]"
+        ) from exc
+    return pandas
 
 
 def _extra_columns(source: Any) -> dict[str, np.ndarray]:
