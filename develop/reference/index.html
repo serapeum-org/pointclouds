@@ -6886,6 +6886,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#pointclouds.ops.grid.Gridder.grid_chunks" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        grid_chunks
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#pointclouds.ops.grid.Gridder.parse" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -74117,8 +74128,7 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/pointclouds/ops/grid.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-32"> 32</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-33"> 33</a></span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-33"> 33</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-34"> 34</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-35"> 35</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-36"> 36</a></span>
@@ -74245,135 +74255,218 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-157">157</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-158">158</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-159">159</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-160">160</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-32" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-32"></a><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-33" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-33"></a><span class="k">class</span><span class="w"> </span><span class="nc">Gridder</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-34" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-34"></a><span class="w">    </span><span class="sd">"""Rasterises one column of a point table.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-35" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-35"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-36" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-36"></a><span class="sd">    Attributes:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-37" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-37"></a><span class="sd">        aggregator: how each cell's value is formed.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-38" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-38"></a><span class="sd">        window: which points count towards each cell. An interpolator, which draws on every point, ignores it.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-39" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-39"></a><span class="sd">        nodata: what an empty cell holds. A count is the exception: an empty cell counts zero.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-40" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-40"></a><span class="sd">        dimension: the column to grid.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-41" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-41"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-42" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-42"></a><span class="sd">    Examples:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-43" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-43"></a><span class="sd">        - The highest point of each cell:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-44" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-44"></a><span class="sd">            ```python</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-45" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-45"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-46" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-46"></a><span class="sd">            &gt;&gt;&gt; from pointclouds.ops.aggregate import Max</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-47" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-47"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5, 0.6, 1.5]), np.full(3, 0.5), np.array([3.0, 8.0, 5.0]))</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-48" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-48"></a><span class="sd">            &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-49" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-49"></a><span class="sd">            &gt;&gt;&gt; Gridder(Max()).grid(records, grid).array.tolist()</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-50" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-50"></a><span class="sd">            [[8.0, 5.0]]</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-51" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-51"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-52" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-52"></a><span class="sd">            ```</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-53" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-53"></a><span class="sd">        - The mean of another column than the height:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-54" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-54"></a><span class="sd">            ```python</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-55" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-55"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-56" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-56"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5, 0.6]), np.full(2, 0.5), np.zeros(2), {"intensity": [100, 300]})</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-57" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-57"></a><span class="sd">            &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 1, 1), cell_size=1.0)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-58" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-58"></a><span class="sd">            &gt;&gt;&gt; Gridder(dimension="intensity").grid(records, grid).array.tolist()</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-59" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-59"></a><span class="sd">            [[200.0]]</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-60" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-60"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-61" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-61"></a><span class="sd">            ```</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-62" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-62"></a><span class="sd">    """</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-63" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-63"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-64" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-64"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">Mean</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-65" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-65"></a>    <span class="n">window</span><span class="p">:</span> <span class="n">CellWindow</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">BinWindow</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-66" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-66"></a>    <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-67" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-67"></a>    <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-68" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-68"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-69" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-69"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-70" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-70"></a><span class="w">        </span><span class="sd">"""Hold the empty value as a float and the column name in lower case."""</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-71" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-71"></a>        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"nodata"</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">))</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-72" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-72"></a>        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"dimension"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-73" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-73"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-74" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-74"></a>    <span class="nd">@staticmethod</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-75" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-75"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">parse</span><span class="p">(</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-76" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-76"></a>        <span class="n">aggregate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="s2">"mean"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-77" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-77"></a>        <span class="o">*</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-78" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-78"></a>        <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"bin"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-79" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-79"></a>        <span class="n">radius</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-80" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-80"></a>        <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-81" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-81"></a>        <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-82" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-82"></a>        <span class="n">rbf_kernel</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"thin_plate_spline"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-83" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-83"></a>        <span class="n">rbf_smoothing</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-84" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-84"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Gridder</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-85" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-85"></a><span class="w">        </span><span class="sd">"""Build the gridder a caller described by keyword.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-86" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-86"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-87" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-87"></a><span class="sd">        Args:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-88" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-88"></a><span class="sd">            aggregate: the name of an aggregate, or an :class:`~pointclouds.ops.aggregate.Aggregator`.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-89" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-89"></a><span class="sd">            mode: `"bin"` or `"radius"`.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-90" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-90"></a><span class="sd">            radius: the radius of the window when `mode="radius"`.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-91" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-91"></a><span class="sd">            nodata: what an empty cell holds.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-92" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-92"></a><span class="sd">            dimension: the column to grid.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-93" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-93"></a><span class="sd">            rbf_kernel: the kernel for `aggregate="rbf"`; ignored otherwise.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-94" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-94"></a><span class="sd">            rbf_smoothing: the smoothing for `aggregate="rbf"`; ignored otherwise.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-95" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-95"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-96" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-96"></a><span class="sd">        Returns:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-97" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-97"></a><span class="sd">            The gridder.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-98" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-98"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-99" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-99"></a><span class="sd">        Raises:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-100" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-100"></a><span class="sd">            ValueError: when the aggregate or the mode is not known, or the radius is not positive.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-101" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-101"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-102" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-102"></a><span class="sd">        Examples:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-103" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-103"></a><span class="sd">            - The words of `to_grid`, as an object:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-104" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-104"></a><span class="sd">                ```python</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-105" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-105"></a><span class="sd">                &gt;&gt;&gt; Gridder.parse("p95", mode="radius", radius=2, nodata=-9999)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-106" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-106"></a><span class="sd">                Gridder(aggregator=Percentile(q=95.0), window=RadiusWindow(radius=2.0), nodata=-9999.0, dimension='z')</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-107" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-107"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-108" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-108"></a><span class="sd">                ```</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-109" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-109"></a><span class="sd">        """</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-110" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-110"></a>        <span class="n">aggregator</span> <span class="o">=</span> <span class="n">Aggregator</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">aggregate</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="n">rbf_kernel</span><span class="p">,</span> <span class="n">smoothing</span><span class="o">=</span><span class="n">rbf_smoothing</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-111" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-111"></a>        <span class="k">return</span> <span class="n">Gridder</span><span class="p">(</span><span class="n">aggregator</span><span class="p">,</span> <span class="n">CellWindow</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">mode</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="n">radius</span><span class="p">),</span> <span class="n">nodata</span><span class="p">,</span> <span class="n">dimension</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-112" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-112"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-113" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-113"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">grid</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">,</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-114" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-114"></a><span class="w">        </span><span class="sd">"""Rasterise a table of points.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-115" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-115"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-116" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-116"></a><span class="sd">        Args:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-117" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-117"></a><span class="sd">            records: the points.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-118" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-118"></a><span class="sd">            geometry: the grid to fill.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-119" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-119"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-120" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-120"></a><span class="sd">        Returns:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-121" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-121"></a><span class="sd">            The surface: a float64 array of the grid's shape, row 0 northernmost, with the grid's transform and the</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-122" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-122"></a><span class="sd">            points' CRS.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-123" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-123"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-124" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-124"></a><span class="sd">        Raises:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-125" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-125"></a><span class="sd">            MissingDimensionError: when the points do not carry the column.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-126" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-126"></a><span class="sd">            UnknownDimensionError: when the column is neither one of the table's nor a standard dimension.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-127" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-127"></a><span class="sd">            ValueError: when the column holds several values per point.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-128" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-128"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-129" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-129"></a><span class="sd">        Examples:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-130" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-130"></a><span class="sd">            - A cell no point falls in is empty:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-131" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-131"></a><span class="sd">                ```python</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-132" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-132"></a><span class="sd">                &gt;&gt;&gt; import numpy as np</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-133" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-133"></a><span class="sd">                &gt;&gt;&gt; records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-134" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-134"></a><span class="sd">                &gt;&gt;&gt; surface = Gridder(nodata=-1).grid(records, GridGeometry.from_extent((0, 0, 2, 1), 1.0))</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-135" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-135"></a><span class="sd">                &gt;&gt;&gt; surface.array.tolist(), surface.transform</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-136" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-136"></a><span class="sd">                ([[4.0, -1.0]], (0.0, 1.0, 0.0, 1.0, 0.0, -1.0))</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-137" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-137"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-138" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-138"></a><span class="sd">                ```</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-139" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-139"></a><span class="sd">        """</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-140" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-140"></a>        <span class="n">flat</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="n">records</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">records</span><span class="p">),</span> <span class="n">geometry</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-141" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-141"></a>        <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">flat</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">records</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-142" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-142"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-143" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-143"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_values</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-144" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-144"></a><span class="w">        </span><span class="sd">"""Return the column to grid as floats; a table with no points needs none.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-145" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-145"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-146" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-146"></a><span class="sd">        Args:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-147" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-147"></a><span class="sd">            records: the points.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-148" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-148"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-149" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-149"></a><span class="sd">        Returns:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-150" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-150"></a><span class="sd">            `(N,)` float64 array.</span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-170">170</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-171">171</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-172">172</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-173">173</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-174">174</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-175">175</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-176">176</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-179">179</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-180">180</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-181">181</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-182">182</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-183">183</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-184">184</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-185">185</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-186">186</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-187">187</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-188">188</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-189">189</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-190">190</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-191">191</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-192">192</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-193">193</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-194">194</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-195">195</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-196">196</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-197">197</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-198">198</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-199">199</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-200">200</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-201">201</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder--source--__codelineno-0-202">202</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-33" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-33"></a><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-34" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-34"></a><span class="k">class</span><span class="w"> </span><span class="nc">Gridder</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-35" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-35"></a><span class="w">    </span><span class="sd">"""Rasterises one column of a point table.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-36" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-36"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-37" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-37"></a><span class="sd">    Attributes:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-38" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-38"></a><span class="sd">        aggregator: how each cell's value is formed.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-39" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-39"></a><span class="sd">        window: which points count towards each cell. An interpolator, which draws on every point, ignores it.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-40" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-40"></a><span class="sd">        nodata: what an empty cell holds. A count is the exception: an empty cell counts zero.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-41" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-41"></a><span class="sd">        dimension: the column to grid.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-42" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-42"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-43" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-43"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-44" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-44"></a><span class="sd">        - The highest point of each cell:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-45" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-45"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-46" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-46"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-47" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-47"></a><span class="sd">            &gt;&gt;&gt; from pointclouds.ops.aggregate import Max</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-48" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-48"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5, 0.6, 1.5]), np.full(3, 0.5), np.array([3.0, 8.0, 5.0]))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-49" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-49"></a><span class="sd">            &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-50" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-50"></a><span class="sd">            &gt;&gt;&gt; Gridder(Max()).grid(records, grid).array.tolist()</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-51" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-51"></a><span class="sd">            [[8.0, 5.0]]</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-52" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-52"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-53" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-53"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-54" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-54"></a><span class="sd">        - The mean of another column than the height:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-55" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-55"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-56" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-56"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-57" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-57"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5, 0.6]), np.full(2, 0.5), np.zeros(2), {"intensity": [100, 300]})</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-58" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-58"></a><span class="sd">            &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 1, 1), cell_size=1.0)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-59" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-59"></a><span class="sd">            &gt;&gt;&gt; Gridder(dimension="intensity").grid(records, grid).array.tolist()</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-60" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-60"></a><span class="sd">            [[200.0]]</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-61" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-61"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-62" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-62"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-63" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-63"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-64" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-64"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-65" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-65"></a>    <span class="n">aggregator</span><span class="p">:</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">Mean</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-66" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-66"></a>    <span class="n">window</span><span class="p">:</span> <span class="n">CellWindow</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="n">BinWindow</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-67" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-67"></a>    <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-68" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-68"></a>    <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-69" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-69"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-70" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-70"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-71" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-71"></a><span class="w">        </span><span class="sd">"""Hold the empty value as a float and the column name in lower case."""</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-72" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-72"></a>        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"nodata"</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-73" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-73"></a>        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"dimension"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-74" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-74"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-75" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-75"></a>    <span class="nd">@staticmethod</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-76" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-76"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">parse</span><span class="p">(</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-77" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-77"></a>        <span class="n">aggregate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="s2">"mean"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-78" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-78"></a>        <span class="o">*</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-79" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-79"></a>        <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"bin"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-80" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-80"></a>        <span class="n">radius</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-81" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-81"></a>        <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-82" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-82"></a>        <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-83" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-83"></a>        <span class="n">rbf_kernel</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"thin_plate_spline"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-84" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-84"></a>        <span class="n">rbf_smoothing</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-85" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-85"></a>    <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Gridder</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-86" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-86"></a><span class="w">        </span><span class="sd">"""Build the gridder a caller described by keyword.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-87" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-87"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-88" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-88"></a><span class="sd">        Args:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-89" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-89"></a><span class="sd">            aggregate: the name of an aggregate, or an :class:`~pointclouds.ops.aggregate.Aggregator`.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-90" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-90"></a><span class="sd">            mode: `"bin"` or `"radius"`.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-91" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-91"></a><span class="sd">            radius: the radius of the window when `mode="radius"`.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-92" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-92"></a><span class="sd">            nodata: what an empty cell holds.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-93" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-93"></a><span class="sd">            dimension: the column to grid.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-94" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-94"></a><span class="sd">            rbf_kernel: the kernel for `aggregate="rbf"`; ignored otherwise.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-95" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-95"></a><span class="sd">            rbf_smoothing: the smoothing for `aggregate="rbf"`; ignored otherwise.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-96" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-96"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-97" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-97"></a><span class="sd">        Returns:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-98" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-98"></a><span class="sd">            The gridder.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-99" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-99"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-100" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-100"></a><span class="sd">        Raises:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-101" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-101"></a><span class="sd">            ValueError: when the aggregate or the mode is not known, or the radius is not positive.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-102" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-102"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-103" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-103"></a><span class="sd">        Examples:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-104" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-104"></a><span class="sd">            - The words of `to_grid`, as an object:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-105" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-105"></a><span class="sd">                ```python</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-106" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-106"></a><span class="sd">                &gt;&gt;&gt; Gridder.parse("p95", mode="radius", radius=2, nodata=-9999)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-107" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-107"></a><span class="sd">                Gridder(aggregator=Percentile(q=95.0), window=RadiusWindow(radius=2.0), nodata=-9999.0, dimension='z')</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-108" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-108"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-109" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-109"></a><span class="sd">                ```</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-110" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-110"></a><span class="sd">        """</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-111" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-111"></a>        <span class="n">aggregator</span> <span class="o">=</span> <span class="n">Aggregator</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">aggregate</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="n">rbf_kernel</span><span class="p">,</span> <span class="n">smoothing</span><span class="o">=</span><span class="n">rbf_smoothing</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-112" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-112"></a>        <span class="k">return</span> <span class="n">Gridder</span><span class="p">(</span><span class="n">aggregator</span><span class="p">,</span> <span class="n">CellWindow</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">mode</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="n">radius</span><span class="p">),</span> <span class="n">nodata</span><span class="p">,</span> <span class="n">dimension</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-113" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-113"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-114" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-114"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">grid</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">,</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-115" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-115"></a><span class="w">        </span><span class="sd">"""Rasterise a table of points.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-116" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-116"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-117" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-117"></a><span class="sd">        Args:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-118" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-118"></a><span class="sd">            records: the points.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-119" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-119"></a><span class="sd">            geometry: the grid to fill.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-120" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-120"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-121" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-121"></a><span class="sd">        Returns:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-122" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-122"></a><span class="sd">            The surface: a float64 array of the grid's shape, row 0 northernmost, with the grid's transform and the</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-123" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-123"></a><span class="sd">            points' CRS.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-124" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-124"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-125" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-125"></a><span class="sd">        Raises:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-126" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-126"></a><span class="sd">            MissingDimensionError: when the points do not carry the column.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-127" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-127"></a><span class="sd">            UnknownDimensionError: when the column is neither one of the table's nor a standard dimension.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-128" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-128"></a><span class="sd">            ValueError: when the column holds several values per point.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-129" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-129"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-130" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-130"></a><span class="sd">        Examples:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-131" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-131"></a><span class="sd">            - A cell no point falls in is empty:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-132" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-132"></a><span class="sd">                ```python</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-133" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-133"></a><span class="sd">                &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-134" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-134"></a><span class="sd">                &gt;&gt;&gt; records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-135" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-135"></a><span class="sd">                &gt;&gt;&gt; surface = Gridder(nodata=-1).grid(records, GridGeometry.from_extent((0, 0, 2, 1), 1.0))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-136" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-136"></a><span class="sd">                &gt;&gt;&gt; surface.array.tolist(), surface.transform</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-137" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-137"></a><span class="sd">                ([[4.0, -1.0]], (0.0, 1.0, 0.0, 1.0, 0.0, -1.0))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-138" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-138"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-139" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-139"></a><span class="sd">                ```</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-140" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-140"></a><span class="sd">        """</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-141" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-141"></a>        <span class="n">flat</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="n">records</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">records</span><span class="p">),</span> <span class="n">geometry</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-142" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-142"></a>        <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">flat</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">records</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-143" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-143"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-144" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-144"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">grid_chunks</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">chunks</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">PointRecords</span><span class="p">],</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-145" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-145"></a><span class="w">        </span><span class="sd">"""Rasterise a cloud that arrives in parts, so it never has to be in memory at once.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-146" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-146"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-147" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-147"></a><span class="sd">        Args:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-148" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-148"></a><span class="sd">            chunks: the points in parts, such as the records of</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-149" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-149"></a><span class="sd">                :meth:`~pointclouds.points.PointCloud.iter_chunks`. They are taken one at a time.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-150" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-150"></a><span class="sd">            geometry: the grid to fill. The extent in a file's header gives it without reading a point.</span>
 <a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-151" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-151"></a>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-152" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-152"></a><span class="sd">        Raises:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-153" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-153"></a><span class="sd">            ValueError: when the column holds several values per point.</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-154" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-154"></a><span class="sd">        """</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-155" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-155"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">records</span><span class="p">):</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-156" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-156"></a>            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-157" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-157"></a>        <span class="n">values</span> <span class="o">=</span> <span class="n">records</span><span class="o">.</span><span class="n">column</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-158" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-158"></a>        <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-159" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-159"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cannot grid </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="si">!r}</span><span class="s2">: it holds </span><span class="si">{</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span><span class="si">}</span><span class="s2"> values per point, not one"</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-160" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-160"></a>        <span class="k">return</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-152" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-152"></a><span class="sd">        Returns:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-153" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-153"></a><span class="sd">            The surface :meth:`grid` returns for all the points together. A count, a minimum and a maximum are the</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-154" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-154"></a><span class="sd">            same to the last bit; a mean is a sum taken in another order, so its last digits can differ.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-155" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-155"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-156" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-156"></a><span class="sd">        Raises:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-157" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-157"></a><span class="sd">            ValueError: when the aggregate needs all the values of a cell at once (a percentile, a standard deviation,</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-158" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-158"></a><span class="sd">                an interpolation), or the chunks are not in one CRS.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-159" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-159"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-160" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-160"></a><span class="sd">        Examples:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-161" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-161"></a><span class="sd">            - Three chunks of a line of points:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-162" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-162"></a><span class="sd">                ```python</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-163" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-163"></a><span class="sd">                &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-164" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-164"></a><span class="sd">                &gt;&gt;&gt; from pointclouds.ops.aggregate import Count</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-165" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-165"></a><span class="sd">                &gt;&gt;&gt; records = PointRecords(np.arange(6.0), np.zeros(6), np.zeros(6))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-166" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-166"></a><span class="sd">                &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 6, 3), cell_size=3.0)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-167" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-167"></a><span class="sd">                &gt;&gt;&gt; Gridder(Count()).grid_chunks(records.chunks(2), grid).array.tolist()</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-168" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-168"></a><span class="sd">                [[3.0, 3.0]]</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-169" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-169"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-170" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-170"></a><span class="sd">                ```</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-171" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-171"></a><span class="sd">        """</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-172" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-172"></a>        <span class="n">reducer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-173" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-173"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reducer</span><span class="p">,</span> <span class="n">MergeableReducer</span><span class="p">):</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-174" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-174"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">reducer</span><span class="si">!r}</span><span class="s2"> needs all the points at once; it cannot be worked out chunk by chunk"</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-175" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-175"></a>        <span class="n">state</span> <span class="o">=</span> <span class="n">reducer</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">Contributions</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">)),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">ncells</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-176" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-176"></a>        <span class="n">crs</span><span class="p">,</span> <span class="n">started</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">False</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-177" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-177"></a>        <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">chunks</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-178" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-178"></a>            <span class="k">if</span> <span class="n">started</span> <span class="ow">and</span> <span class="n">chunk</span><span class="o">.</span><span class="n">crs</span> <span class="o">!=</span> <span class="n">crs</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-179" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-179"></a>                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the chunks are not in one CRS: </span><span class="si">{</span><span class="n">crs</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">chunk</span><span class="o">.</span><span class="n">crs</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-180" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-180"></a>            <span class="n">crs</span><span class="p">,</span> <span class="n">started</span> <span class="o">=</span> <span class="n">chunk</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="kc">True</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-181" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-181"></a>            <span class="n">contributions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="o">.</span><span class="n">contributions</span><span class="p">(</span><span class="n">chunk</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">chunk</span><span class="p">),</span> <span class="n">geometry</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-182" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-182"></a>            <span class="n">state</span> <span class="o">=</span> <span class="n">reducer</span><span class="o">.</span><span class="n">combine</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">reducer</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">contributions</span><span class="p">,</span> <span class="n">geometry</span><span class="o">.</span><span class="n">ncells</span><span class="p">))</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-183" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-183"></a>        <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">reducer</span><span class="o">.</span><span class="n">finalize</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">crs</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-184" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-184"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-185" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-185"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">_values</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-186" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-186"></a><span class="w">        </span><span class="sd">"""Return the column to grid as floats; a table with no points needs none.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-187" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-187"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-188" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-188"></a><span class="sd">        Args:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-189" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-189"></a><span class="sd">            records: the points.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-190" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-190"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-191" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-191"></a><span class="sd">        Returns:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-192" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-192"></a><span class="sd">            `(N,)` float64 array.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-193" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-193"></a>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-194" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-194"></a><span class="sd">        Raises:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-195" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-195"></a><span class="sd">            ValueError: when the column holds several values per point.</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-196" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-196"></a><span class="sd">        """</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-197" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-197"></a>        <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">records</span><span class="p">):</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-198" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-198"></a>            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-199" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-199"></a>        <span class="n">values</span> <span class="o">=</span> <span class="n">records</span><span class="o">.</span><span class="n">column</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-200" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-200"></a>        <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-201" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-201"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cannot grid </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="si">!r}</span><span class="s2">: it holds </span><span class="si">{</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span><span class="si">}</span><span class="s2"> values per point, not one"</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder--source--__codelineno-0-202" name="pointclouds.ops.grid.Gridder--source--__codelineno-0-202"></a>        <span class="k">return</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
               </details>
 
@@ -74406,13 +74499,13 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/pointclouds/ops/grid.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-69">69</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70">70</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70">70</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-71">71</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72">72</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-69" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-69"></a><span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70"></a><span class="w">    </span><span class="sd">"""Hold the empty value as a float and the column name in lower case."""</span>
-<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-71" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-71"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"nodata"</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">))</span>
-<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"dimension"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72">72</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-73">73</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-70"></a><span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-71" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-71"></a><span class="w">    </span><span class="sd">"""Hold the empty value as a float and the column name in lower case."""</span>
+<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-72"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"nodata"</span><span class="p">,</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">))</span>
+<a id="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-73" name="pointclouds.ops.grid.Gridder.__post_init__--source--__codelineno-0-73"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"dimension"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dimension</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -74575,8 +74668,7 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/pointclouds/ops/grid.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-113">113</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114">114</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114">114</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-115">115</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-116">116</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-117">117</a></span>
@@ -74603,35 +74695,260 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-138">138</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-139">139</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-140">140</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141">141</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-113" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-113"></a><span class="k">def</span><span class="w"> </span><span class="nf">grid</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">,</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114"></a><span class="w">    </span><span class="sd">"""Rasterise a table of points.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-115" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-115"></a>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-116" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-116"></a><span class="sd">    Args:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-117" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-117"></a><span class="sd">        records: the points.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-118" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-118"></a><span class="sd">        geometry: the grid to fill.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-119" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-119"></a>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-120" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-120"></a><span class="sd">    Returns:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-121" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-121"></a><span class="sd">        The surface: a float64 array of the grid's shape, row 0 northernmost, with the grid's transform and the</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-122" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-122"></a><span class="sd">        points' CRS.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-123" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-123"></a>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-124" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-124"></a><span class="sd">    Raises:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-125" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-125"></a><span class="sd">        MissingDimensionError: when the points do not carry the column.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-126" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-126"></a><span class="sd">        UnknownDimensionError: when the column is neither one of the table's nor a standard dimension.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-127" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-127"></a><span class="sd">        ValueError: when the column holds several values per point.</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-128" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-128"></a>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-129" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-129"></a><span class="sd">    Examples:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-130" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-130"></a><span class="sd">        - A cell no point falls in is empty:</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-131" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-131"></a><span class="sd">            ```python</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-132" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-132"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-133" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-133"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-134" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-134"></a><span class="sd">            &gt;&gt;&gt; surface = Gridder(nodata=-1).grid(records, GridGeometry.from_extent((0, 0, 2, 1), 1.0))</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-135" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-135"></a><span class="sd">            &gt;&gt;&gt; surface.array.tolist(), surface.transform</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-136" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-136"></a><span class="sd">            ([[4.0, -1.0]], (0.0, 1.0, 0.0, 1.0, 0.0, -1.0))</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-137" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-137"></a>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-138" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-138"></a><span class="sd">            ```</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-139" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-139"></a><span class="sd">    """</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-140" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-140"></a>    <span class="n">flat</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="n">records</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">records</span><span class="p">),</span> <span class="n">geometry</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141"></a>    <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">flat</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">records</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141">141</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-142">142</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-114"></a><span class="k">def</span><span class="w"> </span><span class="nf">grid</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">,</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-115" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-115"></a><span class="w">    </span><span class="sd">"""Rasterise a table of points.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-116" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-116"></a>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-117" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-117"></a><span class="sd">    Args:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-118" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-118"></a><span class="sd">        records: the points.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-119" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-119"></a><span class="sd">        geometry: the grid to fill.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-120" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-120"></a>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-121" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-121"></a><span class="sd">    Returns:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-122" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-122"></a><span class="sd">        The surface: a float64 array of the grid's shape, row 0 northernmost, with the grid's transform and the</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-123" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-123"></a><span class="sd">        points' CRS.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-124" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-124"></a>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-125" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-125"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-126" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-126"></a><span class="sd">        MissingDimensionError: when the points do not carry the column.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-127" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-127"></a><span class="sd">        UnknownDimensionError: when the column is neither one of the table's nor a standard dimension.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-128" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-128"></a><span class="sd">        ValueError: when the column holds several values per point.</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-129" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-129"></a>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-130" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-130"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-131" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-131"></a><span class="sd">        - A cell no point falls in is empty:</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-132" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-132"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-133" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-133"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-134" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-134"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-135" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-135"></a><span class="sd">            &gt;&gt;&gt; surface = Gridder(nodata=-1).grid(records, GridGeometry.from_extent((0, 0, 2, 1), 1.0))</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-136" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-136"></a><span class="sd">            &gt;&gt;&gt; surface.array.tolist(), surface.transform</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-137" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-137"></a><span class="sd">            ([[4.0, -1.0]], (0.0, 1.0, 0.0, 1.0, 0.0, -1.0))</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-138" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-138"></a>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-139" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-139"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-140" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-140"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-141"></a>    <span class="n">flat</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span><span class="o">.</span><span class="n">fill</span><span class="p">(</span><span class="n">records</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">records</span><span class="p">),</span> <span class="n">geometry</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-142" name="pointclouds.ops.grid.Gridder.grid--source--__codelineno-0-142"></a>    <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">flat</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">records</span><span class="o">.</span><span class="n">crs</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.grid.Gridder.grid_chunks" class="doc doc-heading"><a href="#pointclouds.ops.grid.Gridder.grid_chunks" class="toclink">
+            <code class="highlight language-python"><span class="n">grid_chunks</span><span class="p">(</span><span class="n">chunks</span><span class="p">,</span> <span class="n">geometry</span><span class="p">)</span></code>
+
+</a><a href="#pointclouds.ops.grid.Gridder.grid_chunks" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Rasterise a cloud that arrives in parts, so it never has to be in memory at once.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>chunks</code>
+            </td>
+            <td>
+                  <code><span title="collections.abc.Iterable">Iterable</span>[<a class="autorefs autorefs-internal" title="&lt;code&gt;PointRecords&lt;/code&gt; (&lt;code&gt;pointclouds.records.PointRecords&lt;/code&gt;)" href="#pointclouds.records.PointRecords">PointRecords</a>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>the points in parts, such as the records of
+:meth:<code>~pointclouds.points.PointCloud.iter_chunks</code>. They are taken one at a time.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>geometry</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code&gt;GridGeometry&lt;/code&gt;
+
+
+  &lt;span class=&quot;doc doc-labels&quot;&gt;
+      &lt;small class=&quot;doc doc-label doc-label-dataclass&quot;&gt;&lt;code&gt;dataclass&lt;/code&gt;&lt;/small&gt;
+  &lt;/span&gt; (&lt;code&gt;pointclouds.geometry.GridGeometry&lt;/code&gt;)" href="#pointclouds.geometry.GridGeometry">GridGeometry</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>the grid to fill. The extent in a file's header gives it without reading a point.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code&gt;Surface&lt;/code&gt; (&lt;code&gt;pointclouds.geometry.Surface&lt;/code&gt;)" href="#pointclouds.geometry.Surface">Surface</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The surface :meth:<code>grid</code> returns for all the points together. A count, a minimum and a maximum are the</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code&gt;Surface&lt;/code&gt; (&lt;code&gt;pointclouds.geometry.Surface&lt;/code&gt;)" href="#pointclouds.geometry.Surface">Surface</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>same to the last bit; a mean is a sum taken in another order, so its last digits can differ.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when the aggregate needs all the values of a cell at once (a percentile, a standard deviation,
+an interpolation), or the chunks are not in one CRS.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <ul>
+<li>Three chunks of a line of points:
+    <div class="highlight"><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-1" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-1" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-2" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-2" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-2"></a><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">pointclouds.ops.aggregate</span><span class="w"> </span><span class="kn">import</span> <span class="n">Count</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-3" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-3" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-3"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">records</span> <span class="o">=</span> <span class="n">PointRecords</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="mf">6.0</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">6</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">6</span><span class="p">))</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-4" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-4" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-4"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">grid</span> <span class="o">=</span> <span class="n">GridGeometry</span><span class="o">.</span><span class="n">from_extent</span><span class="p">((</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">6</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">cell_size</span><span class="o">=</span><span class="mf">3.0</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-5" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-5" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-5"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">Gridder</span><span class="p">(</span><span class="n">Count</span><span class="p">())</span><span class="o">.</span><span class="n">grid_chunks</span><span class="p">(</span><span class="n">records</span><span class="o">.</span><span class="n">chunks</span><span class="p">(</span><span class="mi">2</span><span class="p">),</span> <span class="n">grid</span><span class="p">)</span><span class="o">.</span><span class="n">array</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-6" name="pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-6" href="#pointclouds.ops.grid.Gridder.grid_chunks--__codelineno-0-6"></a><span class="p">[[</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">]]</span>
+</code></pre></div></li>
+</ul>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/grid.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-144">144</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-145">145</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-146">146</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-147">147</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-148">148</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-149">149</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-150">150</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-151">151</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-152">152</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-153">153</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-154">154</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-155">155</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-156">156</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-157">157</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-158">158</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-170">170</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-171">171</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-172">172</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-173">173</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-174">174</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-175">175</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-176">176</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-177">177</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-178">178</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-179">179</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-180">180</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-181">181</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-182">182</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-183">183</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-144" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-144"></a><span class="k">def</span><span class="w"> </span><span class="nf">grid_chunks</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">chunks</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">PointRecords</span><span class="p">],</span> <span class="n">geometry</span><span class="p">:</span> <span class="n">GridGeometry</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Surface</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-145" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-145"></a><span class="w">    </span><span class="sd">"""Rasterise a cloud that arrives in parts, so it never has to be in memory at once.</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-146" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-146"></a>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-147" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-147"></a><span class="sd">    Args:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-148" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-148"></a><span class="sd">        chunks: the points in parts, such as the records of</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-149" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-149"></a><span class="sd">            :meth:`~pointclouds.points.PointCloud.iter_chunks`. They are taken one at a time.</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-150" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-150"></a><span class="sd">        geometry: the grid to fill. The extent in a file's header gives it without reading a point.</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-151" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-151"></a>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-152" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-152"></a><span class="sd">    Returns:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-153" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-153"></a><span class="sd">        The surface :meth:`grid` returns for all the points together. A count, a minimum and a maximum are the</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-154" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-154"></a><span class="sd">        same to the last bit; a mean is a sum taken in another order, so its last digits can differ.</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-155" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-155"></a>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-156" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-156"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-157" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-157"></a><span class="sd">        ValueError: when the aggregate needs all the values of a cell at once (a percentile, a standard deviation,</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-158" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-158"></a><span class="sd">            an interpolation), or the chunks are not in one CRS.</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-159" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-159"></a>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-160" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-160"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-161" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-161"></a><span class="sd">        - Three chunks of a line of points:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-162" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-162"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-163" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-163"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-164" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-164"></a><span class="sd">            &gt;&gt;&gt; from pointclouds.ops.aggregate import Count</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-165" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-165"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.arange(6.0), np.zeros(6), np.zeros(6))</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-166" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-166"></a><span class="sd">            &gt;&gt;&gt; grid = GridGeometry.from_extent((0, 0, 6, 3), cell_size=3.0)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-167" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-167"></a><span class="sd">            &gt;&gt;&gt; Gridder(Count()).grid_chunks(records.chunks(2), grid).array.tolist()</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-168" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-168"></a><span class="sd">            [[3.0, 3.0]]</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-169" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-169"></a>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-170" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-170"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-171" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-171"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-172" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-172"></a>    <span class="n">reducer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">aggregator</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-173" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-173"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">reducer</span><span class="p">,</span> <span class="n">MergeableReducer</span><span class="p">):</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-174" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-174"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">reducer</span><span class="si">!r}</span><span class="s2"> needs all the points at once; it cannot be worked out chunk by chunk"</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-175" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-175"></a>    <span class="n">state</span> <span class="o">=</span> <span class="n">reducer</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">Contributions</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">)),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">ncells</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-176" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-176"></a>    <span class="n">crs</span><span class="p">,</span> <span class="n">started</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">False</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-177" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-177"></a>    <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">chunks</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-178" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-178"></a>        <span class="k">if</span> <span class="n">started</span> <span class="ow">and</span> <span class="n">chunk</span><span class="o">.</span><span class="n">crs</span> <span class="o">!=</span> <span class="n">crs</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-179" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-179"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the chunks are not in one CRS: </span><span class="si">{</span><span class="n">crs</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">chunk</span><span class="o">.</span><span class="n">crs</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-180" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-180"></a>        <span class="n">crs</span><span class="p">,</span> <span class="n">started</span> <span class="o">=</span> <span class="n">chunk</span><span class="o">.</span><span class="n">crs</span><span class="p">,</span> <span class="kc">True</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-181" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-181"></a>        <span class="n">contributions</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">window</span><span class="o">.</span><span class="n">contributions</span><span class="p">(</span><span class="n">chunk</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_values</span><span class="p">(</span><span class="n">chunk</span><span class="p">),</span> <span class="n">geometry</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-182" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-182"></a>        <span class="n">state</span> <span class="o">=</span> <span class="n">reducer</span><span class="o">.</span><span class="n">combine</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="n">reducer</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span><span class="n">contributions</span><span class="p">,</span> <span class="n">geometry</span><span class="o">.</span><span class="n">ncells</span><span class="p">))</span>
+<a id="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-183" name="pointclouds.ops.grid.Gridder.grid_chunks--source--__codelineno-0-183"></a>    <span class="k">return</span> <span class="n">Surface</span><span class="p">(</span><span class="n">reducer</span><span class="o">.</span><span class="n">finalize</span><span class="p">(</span><span class="n">state</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">nodata</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">geometry</span><span class="o">.</span><span class="n">shape</span><span class="p">),</span> <span class="n">geometry</span><span class="o">.</span><span class="n">transform</span><span class="p">,</span> <span class="n">crs</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -74845,8 +75162,7 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/pointclouds/ops/grid.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-74"> 74</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75"> 75</a></span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75"> 75</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-76"> 76</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-77"> 77</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-78"> 78</a></span>
@@ -74882,44 +75198,45 @@ GDAL or pyramids object. NumPy and SciPy only.</p>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-108">108</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-109">109</a></span>
 <span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-110">110</a></span>
-<span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111">111</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-74" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-74"></a><span class="nd">@staticmethod</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75"></a><span class="k">def</span><span class="w"> </span><span class="nf">parse</span><span class="p">(</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-76" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-76"></a>    <span class="n">aggregate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="s2">"mean"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-77" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-77"></a>    <span class="o">*</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-78" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-78"></a>    <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"bin"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-79" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-79"></a>    <span class="n">radius</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-80" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-80"></a>    <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-81" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-81"></a>    <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-82" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-82"></a>    <span class="n">rbf_kernel</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"thin_plate_spline"</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-83" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-83"></a>    <span class="n">rbf_smoothing</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-84" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-84"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Gridder</span><span class="p">:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-85" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-85"></a><span class="w">    </span><span class="sd">"""Build the gridder a caller described by keyword.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-86" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-86"></a>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-87" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-87"></a><span class="sd">    Args:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-88" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-88"></a><span class="sd">        aggregate: the name of an aggregate, or an :class:`~pointclouds.ops.aggregate.Aggregator`.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-89" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-89"></a><span class="sd">        mode: `"bin"` or `"radius"`.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-90" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-90"></a><span class="sd">        radius: the radius of the window when `mode="radius"`.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-91" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-91"></a><span class="sd">        nodata: what an empty cell holds.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-92" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-92"></a><span class="sd">        dimension: the column to grid.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-93" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-93"></a><span class="sd">        rbf_kernel: the kernel for `aggregate="rbf"`; ignored otherwise.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-94" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-94"></a><span class="sd">        rbf_smoothing: the smoothing for `aggregate="rbf"`; ignored otherwise.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-95" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-95"></a>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-96" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-96"></a><span class="sd">    Returns:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-97" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-97"></a><span class="sd">        The gridder.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-98" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-98"></a>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-99" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-99"></a><span class="sd">    Raises:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-100" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-100"></a><span class="sd">        ValueError: when the aggregate or the mode is not known, or the radius is not positive.</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-101" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-101"></a>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-102" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-102"></a><span class="sd">    Examples:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-103" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-103"></a><span class="sd">        - The words of `to_grid`, as an object:</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-104" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-104"></a><span class="sd">            ```python</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-105" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-105"></a><span class="sd">            &gt;&gt;&gt; Gridder.parse("p95", mode="radius", radius=2, nodata=-9999)</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-106" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-106"></a><span class="sd">            Gridder(aggregator=Percentile(q=95.0), window=RadiusWindow(radius=2.0), nodata=-9999.0, dimension='z')</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-107" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-107"></a>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-108" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-108"></a><span class="sd">            ```</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-109" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-109"></a><span class="sd">    """</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-110" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-110"></a>    <span class="n">aggregator</span> <span class="o">=</span> <span class="n">Aggregator</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">aggregate</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="n">rbf_kernel</span><span class="p">,</span> <span class="n">smoothing</span><span class="o">=</span><span class="n">rbf_smoothing</span><span class="p">)</span>
-<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111"></a>    <span class="k">return</span> <span class="n">Gridder</span><span class="p">(</span><span class="n">aggregator</span><span class="p">,</span> <span class="n">CellWindow</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">mode</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="n">radius</span><span class="p">),</span> <span class="n">nodata</span><span class="p">,</span> <span class="n">dimension</span><span class="p">)</span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111">111</a></span>
+<span class="normal"><a href="#pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-112">112</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-75"></a><span class="nd">@staticmethod</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-76" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-76"></a><span class="k">def</span><span class="w"> </span><span class="nf">parse</span><span class="p">(</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-77" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-77"></a>    <span class="n">aggregate</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Aggregator</span> <span class="o">=</span> <span class="s2">"mean"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-78" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-78"></a>    <span class="o">*</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-79" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-79"></a>    <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"bin"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-80" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-80"></a>    <span class="n">radius</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-81" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-81"></a>    <span class="n">nodata</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-82" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-82"></a>    <span class="n">dimension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"z"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-83" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-83"></a>    <span class="n">rbf_kernel</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"thin_plate_spline"</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-84" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-84"></a>    <span class="n">rbf_smoothing</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-85" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-85"></a><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Gridder</span><span class="p">:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-86" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-86"></a><span class="w">    </span><span class="sd">"""Build the gridder a caller described by keyword.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-87" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-87"></a>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-88" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-88"></a><span class="sd">    Args:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-89" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-89"></a><span class="sd">        aggregate: the name of an aggregate, or an :class:`~pointclouds.ops.aggregate.Aggregator`.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-90" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-90"></a><span class="sd">        mode: `"bin"` or `"radius"`.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-91" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-91"></a><span class="sd">        radius: the radius of the window when `mode="radius"`.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-92" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-92"></a><span class="sd">        nodata: what an empty cell holds.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-93" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-93"></a><span class="sd">        dimension: the column to grid.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-94" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-94"></a><span class="sd">        rbf_kernel: the kernel for `aggregate="rbf"`; ignored otherwise.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-95" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-95"></a><span class="sd">        rbf_smoothing: the smoothing for `aggregate="rbf"`; ignored otherwise.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-96" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-96"></a>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-97" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-97"></a><span class="sd">    Returns:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-98" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-98"></a><span class="sd">        The gridder.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-99" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-99"></a>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-100" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-100"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-101" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-101"></a><span class="sd">        ValueError: when the aggregate or the mode is not known, or the radius is not positive.</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-102" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-102"></a>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-103" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-103"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-104" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-104"></a><span class="sd">        - The words of `to_grid`, as an object:</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-105" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-105"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-106" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-106"></a><span class="sd">            &gt;&gt;&gt; Gridder.parse("p95", mode="radius", radius=2, nodata=-9999)</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-107" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-107"></a><span class="sd">            Gridder(aggregator=Percentile(q=95.0), window=RadiusWindow(radius=2.0), nodata=-9999.0, dimension='z')</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-108" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-108"></a>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-109" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-109"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-110" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-110"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-111"></a>    <span class="n">aggregator</span> <span class="o">=</span> <span class="n">Aggregator</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">aggregate</span><span class="p">,</span> <span class="n">kernel</span><span class="o">=</span><span class="n">rbf_kernel</span><span class="p">,</span> <span class="n">smoothing</span><span class="o">=</span><span class="n">rbf_smoothing</span><span class="p">)</span>
+<a id="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-112" name="pointclouds.ops.grid.Gridder.parse--source--__codelineno-0-112"></a>    <span class="k">return</span> <span class="n">Gridder</span><span class="p">(</span><span class="n">aggregator</span><span class="p">,</span> <span class="n">CellWindow</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">mode</span><span class="p">,</span> <span class="n">radius</span><span class="o">=</span><span class="n">radius</span><span class="p">),</span> <span class="n">nodata</span><span class="p">,</span> <span class="n">dimension</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
