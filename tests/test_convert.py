@@ -319,10 +319,10 @@ class TestMeshToDataset:
     )
     def test_a_mesh_pyramids_cannot_place_is_refused_with_the_remedy(self, crs, shown):
         """pyramids identifies a mesh's CRS by EPSG code alone, so one without a code is refused, not mislabelled."""
-        cloud = PointCloud(x=np.array([0.0, 1, 0]), y=np.array([0.0, 0, 1]), z=np.zeros(3), crs=crs)
+        mesh = PointCloud(x=np.array([0.0, 1, 0]), y=np.array([0.0, 0, 1]), z=np.zeros(3), crs=crs).to_mesh()
 
         with pytest.raises(ValueError, match=shown) as excinfo:
-            mesh_to_dataset(cloud.to_mesh())
+            mesh_to_dataset(mesh)
 
         assert "to_crs" in str(excinfo.value) or "crs=" in str(excinfo.value), "the message says what to do"
 

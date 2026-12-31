@@ -96,8 +96,10 @@ class TestRegister:
 
     def test_a_duplicate_in_the_constructor_is_refused_too(self):
         """Building a schema applies the same rule."""
+        twice = [Dimension("x", np.float64), Dimension("x", np.float32)]
+
         with pytest.raises(ValueError, match="already registered"):
-            Schema([Dimension("x", np.float64), Dimension("x", np.float32)])
+            Schema(twice)
 
 
 class TestResolve:
