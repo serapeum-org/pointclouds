@@ -17,7 +17,7 @@ from pointclouds.classify.ground import ZhangGroundClassifier
 from pointclouds.classify.noise import NoiseClassifier
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
-from pointclouds.ops.clip import InBBox, InPolygon
+from pointclouds.ops.clip import InBBox, InCircle, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
 from pointclouds.ops.filter import AttributeIn, AttributeRange
 from pointclouds.ops.outliers import RadiusOutlier, StatisticalOutlier
@@ -34,6 +34,7 @@ EXAMPLES: list[Operation] = [
     AttributeIn("classification", [2, 5]),
     AttributeRange("z", 1.0, None),
     InBBox((20, 0, float("inf"), 70)),
+    InCircle((50, 50), 30),
     InPolygon(RING),
     Pipeline((AttributeIn("classification", [2, 5]), InPolygon(RING), Reprojection("EPSG:32631"))),
     NoiseClassifier(RadiusOutlier(6.0, min_neighbours=6)),

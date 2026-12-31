@@ -808,21 +808,23 @@ class PointCloud:
         *,
         bbox: tuple[float, float, float, float] | None = None,
         polygon: np.ndarray | None = None,
+        circle: tuple[float, float, float] | None = None,
     ) -> PointCloud:
-        """Keep the points inside an extent or a polygon, returning a new cloud.
+        """Keep the points inside an extent, a polygon or a circle, returning a new cloud.
 
-        Exactly one of `bbox` or `polygon` must be given. Both forms are pure numpy, so clipping needs no GIS
-        stack; see :mod:`pointclouds.ops.clip` for the scope of the polygon form (a single ring, no holes).
+        Give exactly one of them. All are pure NumPy, so clipping needs no GIS stack; see :mod:`pointclouds.ops.clip`
+        for the scope of the polygon form (a single ring, no holes). A slice of heights is a :meth:`filter` on `z`.
 
         Args:
             bbox: `(xmin, ymin, xmax, ymax)` extent, edges included. An infinite edge leaves that side open.
             polygon: an `(M, 2)` array of `(x, y)` vertices forming a single ring (closed or open).
+            circle: `(x, y, radius)`, the edge included; height does not count.
 
         Returns:
             A new cloud holding only the points inside the region; the original is untouched.
 
         Raises:
-            ValueError: when neither or both of `bbox` and `polygon` are given, or `polygon` is malformed.
+            ValueError: when none or several of them are given, or the one given is malformed.
 
         Examples:
             >>> import numpy as np
@@ -830,7 +832,7 @@ class PointCloud:
             >>> len(cloud.clip(bbox=(4.0, -1.0, 10.0, 1.0)))
             2
         """
-        return self.select(Region.parse(bbox=bbox, polygon=polygon))
+        return self.select(Region.parse(bbox=bbox, polygon=polygon, circle=circle))
 
     @classmethod
     def merge(cls, clouds: Sequence[PointCloud]) -> PointCloud:

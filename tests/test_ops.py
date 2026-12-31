@@ -365,7 +365,7 @@ class TestClip:
         """Neither, or both, is refused."""
         cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1))
 
-        with pytest.raises(ValueError, match="exactly one of bbox or polygon"):
+        with pytest.raises(ValueError, match="exactly one of bbox, polygon or circle"):
             cloud.clip()
 
     def test_a_malformed_polygon_is_refused(self):
@@ -374,6 +374,38 @@ class TestClip:
 
         with pytest.raises(ValueError, match="at least 3 vertices"):
             cloud.clip(polygon=np.array([[0.0, 0.0], [1.0, 1.0]]))
+
+
+class TestClipToACircle:
+    """A round plot, as field plots are."""
+
+    def test_it_keeps_what_a_distance_mask_keeps(self):
+        """The oracle is the distance written out; points on the edge are in."""
+        rng = np.random.default_rng(1)
+        x, y = np.append(rng.uniform(0, 100, (2, 500)), [[70.0], [40.0]], axis=1)
+        cloud = PointCloud(x, y, rng.uniform(0, 50, 501))
+
+        kept = cloud.clip(circle=(50.0, 40.0, 20.0))
+
+        inside = (x - 50) ** 2 + (y - 40) ** 2 <= 400
+        assert kept.x.tolist() == x[inside].tolist()
+        assert 0 < len(kept) < 501
+        assert (70.0, 40.0) in zip(kept.x, kept.y, strict=True)
+
+    @pytest.mark.parametrize(
+        ("circle", "message"),
+        [
+            ((0, 0), r"circle must be \(x, y, radius\)"),
+            ((0, 0, -1), "radius must be"),
+            ((0, np.nan, 1), "centre must be"),
+        ],
+    )
+    def test_a_malformed_circle_is_refused(self, circle, message):
+        """Three finite numbers, the last positive."""
+        cloud = PointCloud(np.zeros(1), np.zeros(1), np.zeros(1))
+
+        with pytest.raises(ValueError, match=message):
+            cloud.clip(circle=circle)
 
 
 class TestMerge:

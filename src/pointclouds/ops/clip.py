@@ -1,4 +1,4 @@
-"""Clip a cloud to a region: a box or a polygon.
+"""Clip a cloud to a region: a box, a polygon or a circle.
 
 Each region is a :class:`~pointclouds.ops.base.Selector`, so it can be combined with others, stored in a pipeline and
 applied chunk by chunk. :meth:`Region.parse` picks the class for the keywords
@@ -18,22 +18,23 @@ from typing import Any
 import numpy as np
 
 from pointclouds.geometry import BBox
-from pointclouds.ops.base import Scope, Selector
+from pointclouds.ops.base import Scope, Selector, require_positive
 from pointclouds.records import PointRecords
 
-__all__ = ["InBBox", "InPolygon", "Region"]
+__all__ = ["InBBox", "InCircle", "InPolygon", "Region"]
 
 
 class Region(Selector, scope=Scope.POINT):
     """A selector that keeps the points inside an area."""
 
     @staticmethod
-    def parse(*, bbox: Any = None, polygon: Any = None) -> Region:
+    def parse(*, bbox: Any = None, polygon: Any = None, circle: Any = None) -> Region:
         """Build the region a caller described by keyword.
 
         Args:
             bbox: `(xmin, ymin, xmax, ymax)`; see :class:`InBBox`.
             polygon: an `(M, 2)` array of vertices; see :class:`InPolygon`.
+            circle: `(x, y, radius)`; see :class:`InCircle`.
 
         Returns:
             The region.
@@ -49,9 +50,15 @@ class Region(Selector, scope=Scope.POINT):
 
                 ```
         """
-        if (bbox is None) == (polygon is None):
-            raise ValueError("clip needs exactly one of bbox or polygon")
-        return InPolygon(polygon) if bbox is None else InBBox(bbox)
+        if sum(given is not None for given in (bbox, polygon, circle)) != 1:
+            raise ValueError("clip needs exactly one of bbox, polygon or circle")
+        if bbox is not None:
+            return InBBox(bbox)
+        if polygon is not None:
+            return InPolygon(polygon)
+        if len(circle) != 3:
+            raise ValueError(f"circle must be (x, y, radius); got {circle!r}")
+        return InCircle(tuple(circle[:2]), circle[2])
 
 
 @dataclass(frozen=True)
@@ -138,3 +145,42 @@ class InPolygon(Region, kind="crop.polygon"):
                 inside ^= crosses & (x < x_at_edge)
                 j = i
         return inside
+
+
+@dataclass(frozen=True)
+class InCircle(Region, kind="crop.circle"):
+    """Keeps the points within a distance of a centre, measured in x/y; the edge is included.
+
+    Attributes:
+        centre: `(x, y)` of the centre.
+        radius: the distance, in CRS units.
+
+    Examples:
+        - A plot of radius 5; height does not count:
+            ```python
+            >>> import numpy as np
+            >>> records = PointRecords(np.array([0.0, 3.0, 4.0]), np.array([0.0, 4.0, 4.0]), np.array([0.0, 99.0, 0.0]))
+            >>> InCircle((0, 0), 5).select(records).tolist()
+            [True, True, False]
+
+            ```
+    """
+
+    centre: tuple[float, float]
+    radius: float
+
+    def __post_init__(self) -> None:
+        """Hold the centre as a pair of floats.
+
+        Raises:
+            ValueError: when the centre is not two finite numbers or the radius is not a positive, finite one.
+        """
+        centre = tuple(float(value) for value in self.centre)
+        if len(centre) != 2 or not np.isfinite(centre).all():
+            raise ValueError(f"centre must be two finite numbers (x, y); got {self.centre!r}")
+        object.__setattr__(self, "centre", centre)
+        object.__setattr__(self, "radius", require_positive("radius", self.radius))
+
+    def select(self, records: PointRecords) -> np.ndarray:
+        """Return the mask of points within the circle."""
+        return np.hypot(records.x - self.centre[0], records.y - self.centre[1]) <= self.radius
