@@ -293,9 +293,10 @@ class TestConcaveHull:
     def test_a_limit_below_the_point_spacing_is_refused(self):
         """With nothing joined there is nothing to outline."""
         records = _records(*_grid(0, 0, 4, 4))
+        hull = ConcaveHull(max_edge=0.5)
 
         with pytest.raises(ValueError, match="smaller than the spacing"):
-            ConcaveHull(max_edge=0.5).ring(records)
+            hull.ring(records)
 
 
 class TestSettingsAreValues:
