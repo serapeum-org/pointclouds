@@ -72,25 +72,35 @@ def to_dataset(
     radius: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
     nodata: float = np.nan,
+    rbf_kernel: str = "thin_plate_spline",
+    rbf_smoothing: float = 0.0,
 ) -> Any:
     """Grid ``cloud`` with :func:`pointclouds.ops.grid.to_grid` and wrap the result as a pyramids ``Dataset``.
 
     This is the ``[gis]``-extra bridge from a point cloud to a raster surface: it does no binning of its own,
     delegating every gridding option to ``to_grid`` (so the aggregate vocabulary is identical -
-    ``min``/``max``/``mean``/``count``/``stdev``/``idw``/``p<n>``), and turns the resulting
-    ``(array, transform, crs)`` into a single-band ``Dataset`` whose GDAL transform, EPSG and nodata match.
+    ``min``/``max``/``mean``/``count``/``stdev``/``median``/``idw``/``p<n>`` and the interpolators
+    ``nn``/``tin``/``rbf``), and turns the resulting ``(array, transform, crs)`` into a single-band ``Dataset``
+    whose GDAL transform, EPSG and nodata match.
 
     Args:
         cloud: the point cloud to grid.
         cell_size: the pixel edge length in CRS units; must be positive.
-        aggregate: how the z-values in (or near) a cell are reduced; one of ``min``, ``max``, ``mean``,
-            ``count``, ``stdev``, ``idw``, or a percentile ``p<n>`` such as ``p95``.
+        aggregate: how each cell's value is formed. A block/window reduction of the z-values in (or near) a
+            cell - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``, ``idw``, or a percentile
+            ``p<n>`` such as ``p95`` - or a spatial interpolation sampled at each cell centre: ``nn``, ``tin``
+            or ``rbf``.
         mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of its centre).
+            The interpolators ignore it.
         radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
         bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
         nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value; the
             default ``NaN`` forces a float grid. ``aggregate="count"`` is the exception - an empty cell
             counts ``0``, not ``nodata``, so the recorded no-data value does not apply to a count grid.
+        rbf_kernel: the kernel for ``aggregate="rbf"`` (``"thin_plate_spline"``, ``"linear"``, ``"cubic"`` or
+            ``"quintic"``); ignored otherwise.
+        rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly. Ignored unless
+            ``aggregate="rbf"``.
 
     Returns:
         A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
@@ -111,6 +121,8 @@ def to_dataset(
         radius=radius,
         bounds=bounds,
         nodata=nodata,
+        rbf_kernel=rbf_kernel,
+        rbf_smoothing=rbf_smoothing,
     )
     geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
     return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)

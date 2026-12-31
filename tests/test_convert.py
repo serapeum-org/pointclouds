@@ -143,6 +143,53 @@ class TestToFeatureCollection:
             to_feature_collection(cloud, dimensions=("classification",))
 
 
+class TestToDatasetReachesEveryGriddingOption:
+    """Whatever to_grid can do, to_dataset can do: the rbf kernel options are forwarded, not dropped."""
+
+    @pytest.fixture
+    def scattered(self):
+        """Five non-collinear points with distinct heights, enough for an rbf surface."""
+        return PointCloud(
+            x=np.array([0.2, 1.8, 0.3, 1.7, 1.0]),
+            y=np.array([0.2, 0.3, 1.8, 1.7, 1.0]),
+            z=np.array([1.0, 4.0, 2.0, 8.0, 3.0]),
+            crs="EPSG:28992",
+        )
+
+    def test_the_rbf_options_are_forwarded_by_the_function(self, scattered):
+        """A non-default kernel and smoothing change the surface exactly as they do in to_grid."""
+        options = dict(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2), rbf_kernel="linear", rbf_smoothing=0.5)
+        array, _, _ = to_grid(scattered, **options)
+        default, _, _ = to_grid(scattered, cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2))
+
+        dataset = to_dataset(scattered, **options)
+
+        read = np.asarray(dataset.io.read_array(), dtype=float)
+        np.testing.assert_array_equal(read, array)
+        assert not np.array_equal(read, default), "the options must have an effect, or the test proves nothing"
+
+    def test_the_rbf_options_are_forwarded_by_the_method(self, scattered):
+        """`PointCloud.to_dataset` takes the same two options and matches the function."""
+        options = dict(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2), rbf_kernel="cubic", rbf_smoothing=1.0)
+
+        via_method = scattered.to_dataset(**options)
+        via_function = to_dataset(scattered, **options)
+
+        np.testing.assert_array_equal(
+            np.asarray(via_method.io.read_array(), dtype=float),
+            np.asarray(via_function.io.read_array(), dtype=float),
+        )
+
+    @pytest.mark.parametrize("aggregate", ["median", "nn", "tin"])
+    def test_the_later_aggregates_work_through_to_dataset(self, scattered, aggregate):
+        """`median` and the interpolators are reachable, matching to_grid cell for cell."""
+        array, _, _ = to_grid(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
+
+        dataset = to_dataset(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(np.asarray(dataset.io.read_array(), dtype=float), array)
+
+
 class TestPointCloudConvenienceMethods:
     """PointCloud.to_dataset / .to_feature_collection delegate to the convert functions."""
 

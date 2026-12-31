@@ -885,6 +885,8 @@ class PointCloud:
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
         nodata: float = np.nan,
+        rbf_kernel: str = "thin_plate_spline",
+        rbf_smoothing: float = 0.0,
     ) -> Any:
         """Grid the cloud and wrap it as a pyramids ``Dataset`` (needs the ``[gis]`` extra).
 
@@ -894,12 +896,16 @@ class PointCloud:
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
-            aggregate: ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``idw``, or a percentile ``p<n>``.
+            aggregate: a block/window reduction - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``,
+                ``idw``, or a percentile ``p<n>`` - or a spatial interpolation - ``nn``, ``tin`` or ``rbf``.
             mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
+                The interpolators ignore it.
             radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
             bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
             nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value
                 (``count`` excepted, which writes ``0``, so the recorded no-data does not apply there).
+            rbf_kernel: the kernel for ``aggregate="rbf"``; ignored otherwise.
+            rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
 
         Returns:
             A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
@@ -912,7 +918,15 @@ class PointCloud:
         from pointclouds import convert
 
         return convert.to_dataset(
-            self, cell_size=cell_size, aggregate=aggregate, mode=mode, radius=radius, bounds=bounds, nodata=nodata
+            self,
+            cell_size=cell_size,
+            aggregate=aggregate,
+            mode=mode,
+            radius=radius,
+            bounds=bounds,
+            nodata=nodata,
+            rbf_kernel=rbf_kernel,
+            rbf_smoothing=rbf_smoothing,
         )
 
     def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()) -> Any:
