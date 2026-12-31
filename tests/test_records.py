@@ -102,6 +102,14 @@ class TestConstruction:
         with pytest.raises(ValueError, match=f"amplitude has length {count}, expected 0 or 2"):
             PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"amplitude": values})
 
+    def test_a_scalar_on_a_single_point_is_a_one_row_column(self):
+        """One point, one value: stored as a column, so the table can still be subset."""
+        point = PointRecords(np.zeros(1), np.zeros(1), np.zeros(1), {"amplitude": np.float64(4.0)})
+        point = point.with_columns(intensity=7)
+
+        assert point.column("amplitude").shape == point.column("intensity").shape == (1,)
+        assert len(point.take(np.array([False]))) == 0
+
     def test_an_empty_table_refuses_an_attribute_with_rows(self):
         """Zero points cannot carry a three-row column."""
         with pytest.raises(ValueError, match="intensity has length 3, expected 0 or 0"):
@@ -299,6 +307,10 @@ class TestChunks:
         assert np.concatenate([piece.x for piece in pieces]).tolist() == records.x.tolist()
         assert all(piece.names == records.names for piece in pieces)
 
+    def test_single_point_pieces_are_allowed(self, records):
+        """One is the smallest size there is."""
+        assert [piece.x.tolist() for piece in records.chunks(1)] == [[0.0], [1.0], [2.0], [3.0]]
+
     def test_an_empty_table_yields_nothing(self):
         """No points, no pieces."""
         assert list(PointRecords(np.empty(0), np.empty(0), np.empty(0)).chunks(5)) == []
@@ -368,7 +380,7 @@ class TestConcatenate:
         """Nothing carries points, so the result has none - but it is still a table with columns."""
         empty = records.take(np.zeros(4, dtype=bool))
 
-        joined = PointRecords.concatenate([empty, empty])
+        joined = PointRecords.concatenate([empty, empty.select([])])
 
         assert len(joined) == 0
         assert joined.names == records.names
@@ -487,13 +499,16 @@ class TestFromLaspy:
 
     def test_every_array_is_an_owning_copy(self):
         """Editing the table never reaches back into the laspy source."""
-        las = _las(classification=[5, 6])
+        las = _las(classification=[5, 6], intensity=[7, 8], amplitude=np.array([1.5, 2.5], dtype=np.float32))
 
-        table = PointRecords.from_laspy(las)
-        table.column("classification")[0] = 99
+        table = PointRecords.from_laspy(las, extras=True)
+        for name in ("classification", "intensity", "amplitude"):
+            table.column(name)[0] = 99
         table.x[0] = -1.0
 
         assert np.asarray(las.classification).tolist() == [5, 6]
+        assert np.asarray(las.intensity).tolist() == [7, 8]
+        assert np.asarray(las.amplitude).tolist() == [1.5, 2.5]
         assert np.asarray(las.x).tolist() == [1.0, 2.0]
 
     def test_a_source_with_no_points_keeps_its_declared_columns(self):

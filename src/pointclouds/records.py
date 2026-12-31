@@ -128,11 +128,10 @@ class PointRecords:
             if given is None:
                 continue
             key = name.lower()
-            values = STANDARD.cast(key, given) if cast else np.asarray(given)
-            # The point-axis count: the first axis for a 1-D or vector (N, k) array, and 1 for a 0-d scalar - so
-            # a vector column is checked on N (not N*k) and a scalar gives a clean ValueError, not len()'s
-            # "unsized object" TypeError.
-            count = values.shape[0] if values.ndim else 1
+            # A bare scalar is one value, so it becomes a one-row column: right for a single point, and refused
+            # below for any other count. Length is the first axis, so a vector column is checked on N, not N*k.
+            values = np.atleast_1d(STANDARD.cast(key, given) if cast else np.asarray(given))
+            count = values.shape[0]
             if values.size == 0 and n:
                 continue  # absent: a table with points has no use for a zero-length array
             if values.size and count != n:
@@ -409,10 +408,9 @@ class PointRecords:
             key = name.lower()
             if key in _COORDINATES:
                 raise ValueError(f"{name!r} is a coordinate, not an attribute; use with_coordinates to replace it")
-            values = STANDARD.cast(key, given)
-            count = values.shape[0] if values.ndim else 1
-            if count != n:
-                raise ValueError(f"{name} has length {count}, expected {n}")
+            values = np.atleast_1d(STANDARD.cast(key, given))
+            if len(values) != n:
+                raise ValueError(f"{name} has length {len(values)}, expected {n}")
             attributes[key] = values
         return PointRecords._trusted(self._x, self._y, self._z, attributes, self._crs)
 
