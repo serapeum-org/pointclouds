@@ -678,9 +678,10 @@ but not others; give every cloud the dimension, or none
             names: the standard dimensions to take, as canonical lower-case names; `None` takes every standard
                 dimension. The coordinates are always read, whatever is asked for. A dimension the source's point
                 format does not declare is simply not in the result.
-            extras: when `True`, every extra (`ExtraBytes`) dimension the source carries is taken too, under its
-                own name and dtype. An extra whose name collides with a standard dimension is left out: that
-                dimension is read through the standard path, so a custom dimension can never overwrite it.
+            extras: when `True`, every extra (`ExtraBytes`) dimension the source carries is taken too, in its own
+                dtype and under its lower-cased name: a file's `HeightAboveGround` becomes `heightaboveground`. An
+                extra whose name collides with a standard dimension is left out: that dimension is read through the
+                standard path, so a custom dimension can never overwrite it.
             crs: the CRS of the source, usually parsed from its header.
 
         Returns:
@@ -699,6 +700,18 @@ but not others; give every cloud the dimension, or none
                 >>> records = PointRecords.from_laspy(las, ("classification", "red"))
                 >>> records.names, records.column("classification").dtype
                 (('x', 'y', 'z', 'classification'), dtype('uint8'))
+
+                ```
+            - An extra dimension is found whatever its case, and keeps its dtype:
+                ```python
+                >>> import laspy
+                >>> import numpy as np
+                >>> header = laspy.LasHeader(version="1.4", point_format=6)
+                >>> header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
+                >>> las = laspy.LasData(header)
+                >>> las.x, las["Amplitude"] = np.zeros(2), np.array([1.5, 2.5])
+                >>> PointRecords.from_laspy(las, (), extras=True).column("amplitude").tolist()
+                [1.5, 2.5]
 
                 ```
         """

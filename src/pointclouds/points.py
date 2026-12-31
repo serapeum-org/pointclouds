@@ -60,13 +60,13 @@ class PointCloud:
     `crs` alone; anything else it takes needs a default.
 
     Attributes:
-        x: ``(N,)`` float64 x-coordinates.
-        y: ``(N,)`` float64 y-coordinates.
-        z: ``(N,)`` float64 z-coordinates.
-        intensity: ``(N,)`` uint16 return intensity, or empty when the file/caller carried none.
-        classification: ``(N,)`` uint8 ASPRS class codes, or empty.
-        return_number: ``(N,)`` uint8 return-number-within-pulse, or empty.
-        crs: a :class:`pyproj.CRS`, or ``None`` when no SRS is known.
+        x: `(N,)` float64 x-coordinates.
+        y: `(N,)` float64 y-coordinates.
+        z: `(N,)` float64 z-coordinates.
+        intensity: `(N,)` uint16 return intensity, or empty when the file/caller carried none.
+        classification: `(N,)` uint8 ASPRS class codes, or empty.
+        return_number: `(N,)` uint8 return-number-within-pulse, or empty.
+        crs: a :class:`pyproj.CRS`, or `None` when no SRS is known.
 
     Examples:
         >>> import numpy as np
@@ -670,16 +670,17 @@ class PointCloud:
         copy of the whole cloud.
 
         Args:
-            classification: an ASPRS class code, or an iterable of them, to keep (e.g. ``2`` for ground).
+            classification: an ASPRS class code, or an iterable of them, to keep (e.g. `2` for ground).
             return_number: a return number, or an iterable of them, to keep.
             intensity: an intensity value, or an iterable of them, to keep.
-            bbox: ``(xmin, ymin, xmax, ymax)`` extent to keep, edges included.
+            bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included. An infinite edge leaves that
+                side open.
 
         Returns:
             A new cloud holding only the matching points, every array subset in step. The original is untouched.
 
         Raises:
-            ValueError: when a criterion names an attribute this cloud does not carry, or ``bbox`` is malformed.
+            ValueError: when a criterion names an attribute this cloud does not carry, or `bbox` is malformed.
 
         Examples:
             >>> import numpy as np
@@ -740,18 +741,18 @@ class PointCloud:
     ) -> PointCloud:
         """Keep the points inside an extent or a polygon, returning a new cloud.
 
-        Exactly one of ``bbox`` or ``polygon`` must be given. Both forms are pure numpy, so clipping needs no GIS
+        Exactly one of `bbox` or `polygon` must be given. Both forms are pure numpy, so clipping needs no GIS
         stack; see :mod:`pointclouds.ops.clip` for the scope of the polygon form (a single ring, no holes).
 
         Args:
-            bbox: ``(xmin, ymin, xmax, ymax)`` extent, edges included.
-            polygon: an ``(M, 2)`` array of ``(x, y)`` vertices forming a single ring (closed or open).
+            bbox: `(xmin, ymin, xmax, ymax)` extent, edges included. An infinite edge leaves that side open.
+            polygon: an `(M, 2)` array of `(x, y)` vertices forming a single ring (closed or open).
 
         Returns:
             A new cloud holding only the points inside the region; the original is untouched.
 
         Raises:
-            ValueError: when neither or both of ``bbox`` and ``polygon`` are given, or ``polygon`` is malformed.
+            ValueError: when neither or both of `bbox` and `polygon` are given, or `polygon` is malformed.
 
         Examples:
             >>> import numpy as np

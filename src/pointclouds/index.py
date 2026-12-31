@@ -140,7 +140,8 @@ class SpatialIndex:
 
         Returns:
             `(distance, index)`, each `(N, k)`, nearest first. When fewer than `k` other points exist, the
-            missing entries have an infinite distance and an index equal to `len(self)`.
+            missing entries have an infinite distance and an index equal to `len(self)`. Points at the same place
+            are each other's neighbours, at distance zero; a point is never its own.
 
         Examples:
             - On a line, each point's nearest neighbour is the one beside it:

@@ -34,7 +34,8 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
     Args:
         x: `(N,)` x-coordinates.
         y: `(N,)` y-coordinates.
-        bbox: `(xmin, ymin, xmax, ymax)`; a point on an edge counts as inside.
+        bbox: `(xmin, ymin, xmax, ymax)`; a point on an edge counts as inside, and an infinite edge
+            leaves that side open.
 
     Returns:
         `(N,)` boolean mask, `True` where the point falls within `bbox`.

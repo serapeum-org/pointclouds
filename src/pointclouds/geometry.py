@@ -56,6 +56,14 @@ class BBox:
             (10.0, 5.0)
 
             ```
+        - An infinite edge leaves a side open, here everything east of `x = 5`:
+            ```python
+            >>> import numpy as np
+            >>> east = BBox(5, -np.inf, np.inf, np.inf)
+            >>> east.contains(np.array([4.0, 5.0, 900.0]), np.array([0.0, -70.0, 3.0])).tolist()
+            [False, True, True]
+
+            ```
         - An inverted box is refused when it is built, not when it is first used:
             ```python
             >>> BBox(10, 0, 0, 5)
