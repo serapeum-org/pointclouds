@@ -20,6 +20,7 @@ import pointclouds
 _CORE_MODULES = [
     "pointclouds",
     "pointclouds._crs",
+    "pointclouds.errors",
     "pointclouds.points",
     "pointclouds.io.las",
     "pointclouds.io.copc",

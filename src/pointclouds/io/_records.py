@@ -17,6 +17,8 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from pointclouds.errors import UnknownDimensionError
+
 __all__ = [
     "CANONICAL",
     "clip_to_box",
@@ -77,7 +79,8 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
         The requested names, lower-cased, in the order given.
 
     Raises:
-        KeyError: when a requested dimension is not one the engines know, listing what they do read.
+        UnknownDimensionError: when a requested dimension is not one the engines know, listing what they do read.
+            It is also a `KeyError`.
 
     Examples:
         LAS spells dimensions inconsistently, so the request is normalised and the caller's order kept:
@@ -95,9 +98,9 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
         >>> resolve(("x", "elevation_percentile"))
         Traceback (most recent call last):
             ...
-        KeyError: "unknown standard dimension(s) ['elevation_percentile']; this engine reads \
-['blue', 'classification', 'gps_time', 'green', 'intensity', 'nir', 'number_of_returns', 'point_source_id', \
-'red', 'return_number', 'scan_angle', 'user_data', 'x', 'y', 'z']"
+        pointclouds.errors.UnknownDimensionError: "unknown standard dimension(s) ['elevation_percentile']; this \
+engine reads ['blue', 'classification', 'gps_time', 'green', 'intensity', 'nir', 'number_of_returns', \
+'point_source_id', 'red', 'return_number', 'scan_angle', 'user_data', 'x', 'y', 'z']"
     """
     if dimensions is None:
         return tuple(CANONICAL)
@@ -106,7 +109,7 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
     requested = tuple(dict.fromkeys(name.lower() for name in dimensions))
     unknown = [name for name in requested if name not in CANONICAL]
     if unknown:
-        raise KeyError(f"unknown standard dimension(s) {unknown}; this engine reads {sorted(CANONICAL)}")
+        raise UnknownDimensionError(f"unknown standard dimension(s) {unknown}; this engine reads {sorted(CANONICAL)}")
     return requested
 
 

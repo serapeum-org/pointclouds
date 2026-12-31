@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from pointclouds.errors import MissingDimensionError, MissingExtraError
+
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
@@ -45,7 +47,7 @@ def _require(module: str, *names: str) -> tuple[Any, ...]:
     try:
         imported = __import__(module, fromlist=list(names))
     except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-        raise ModuleNotFoundError(_GIS_HINT) from exc
+        raise MissingExtraError(_GIS_HINT) from exc
     return tuple(getattr(imported, name) for name in names)
 
 
@@ -158,6 +160,6 @@ def to_feature_collection(cloud: PointCloud, *, dimensions: tuple[str, ...] = ()
     for name in dimensions:
         key = name.lower()
         if key not in lookup:
-            raise ValueError(f"cloud does not carry dimension {name!r}; it has {sorted(lookup)}")
+            raise MissingDimensionError(f"cloud does not carry dimension {name!r}; it has {sorted(lookup)}")
         collection[name] = lookup[key]
     return collection

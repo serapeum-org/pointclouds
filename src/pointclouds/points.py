@@ -33,6 +33,7 @@ from pyproj.transformer import TransformerGroup
 from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
+from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.io import _records
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
@@ -622,12 +623,14 @@ class PointCloud:
         try:
             cols = [np.asarray(lookup[name.lower()], dtype=float) for name in dimensions]
         except KeyError as exc:
-            raise KeyError(f"unknown dimension {exc.args[0]!r}; this cloud holds {sorted(lookup)}") from None
+            raise UnknownDimensionError(
+                f"unknown dimension {exc.args[0]!r}; this cloud holds {sorted(lookup)}"
+            ) from None
         width = len(self._x)
         absent = [name for name, col in zip(dimensions, cols, strict=True) if col.size == 0]
         non_scalar = [name for name, col in zip(dimensions, cols, strict=True) if col.size and col.shape != (width,)]
         if absent:
-            raise ValueError(
+            raise MissingDimensionError(
                 f"cannot stack dimension(s) {absent} - this cloud carries none of them ({width} points, but "
                 f"those arrays are empty); request only the dimensions it holds"
             )

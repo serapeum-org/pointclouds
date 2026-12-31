@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from pointclouds.errors import MissingDimensionError
 from pointclouds.io import _records
 
 if TYPE_CHECKING:
@@ -86,7 +87,7 @@ def merge_arrays(clouds: Sequence[PointCloud]) -> dict[str, Any]:
             filler = np.empty((0, *reference.shape[1:]), dtype=reference.dtype)
             merged[name] = np.concatenate([values if values is not None else filler for values in per_cloud])
         elif any(present):
-            raise ValueError(
+            raise MissingDimensionError(
                 f"cannot merge: {name!r} is present on some clouds but not others; "
                 "give every cloud the dimension, or none"
             )

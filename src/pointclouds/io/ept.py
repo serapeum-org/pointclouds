@@ -39,6 +39,7 @@ import laspy
 import numpy as np
 from pyproj import CRS
 
+from pointclouds.errors import MissingExtraError
 from pointclouds.io import _records
 
 __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
@@ -138,7 +139,7 @@ def _store(source: Source) -> _Store:
         try:
             import fsspec
         except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-            raise ModuleNotFoundError(
+            raise MissingExtraError(
                 "reading a remote EPT needs the optional cloud stack (fsspec). Install it with: "
                 "pip install pointclouds[cloud]"
             ) from exc

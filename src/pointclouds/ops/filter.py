@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from pointclouds.errors import MissingDimensionError
+
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
@@ -105,7 +107,7 @@ def build_mask(
                 # or not it ever carried the attribute, so "absent" cannot be told from "empty" here, and raising
                 # would turn every selection that matched nothing into an error for the next filter in line.
                 continue
-            raise ValueError(f"cannot filter on {name!r}: this cloud carries no {name} data")
+            raise MissingDimensionError(f"cannot filter on {name!r}: this cloud carries no {name} data")
         wanted = np.atleast_1d(np.asarray(criterion))
         mask &= np.isin(values, wanted)
 

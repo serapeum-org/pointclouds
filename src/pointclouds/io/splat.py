@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
+
 __all__ = ["SUFFIXES", "read", "read_3dgs_ply", "read_splat", "write", "write_3dgs_ply", "write_splat"]
 
 _SPLAT_SUFFIX = ".splat"
@@ -44,7 +46,9 @@ def read(path: str | Path) -> dict[str, np.ndarray]:
         return read_splat(path)
     if suffix == _PLY_SUFFIX:
         return read_3dgs_ply(path)
-    raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
+    raise UnsupportedFormatError(
+        f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}"
+    )
 
 
 # One splat is 32 little-endian bytes: position (3 float32), scale (3 float32), RGBA (4 uint8), rotation (4 uint8).
@@ -93,7 +97,7 @@ def read_splat(path: str | Path) -> dict[str, np.ndarray]:
     """
     data = Path(path).read_bytes()
     if len(data) % _SPLAT_DTYPE.itemsize != 0:
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{Path(path).name!r} is not a valid .splat file: its {len(data)} bytes are not a whole multiple "
             f"of the {_SPLAT_DTYPE.itemsize}-byte splat record"
         )
@@ -165,10 +169,10 @@ def _parse_ply_header(data: bytes) -> tuple[str, int, dict[str, list]]:
         ValueError: when the `ply` magic, the `format` line or the `end_header` terminator is missing.
     """
     if data[:3] != b"ply":
-        raise ValueError("not a PLY file: it does not start with the 'ply' magic line")
+        raise UnsupportedFormatError("not a PLY file: it does not start with the 'ply' magic line")
     end = data.find(b"end_header")
     if end == -1:
-        raise ValueError("not a valid PLY file: no 'end_header' line")
+        raise UnsupportedFormatError("not a valid PLY file: no 'end_header' line")
     body_offset = data.find(b"\n", end) + 1
     fmt: str | None = None
     elements: dict[str, list] = {}
@@ -188,7 +192,7 @@ def _parse_ply_header(data: bytes) -> tuple[str, int, dict[str, list]]:
         elif parts[0] == "end_header":
             break
     if fmt is None:
-        raise ValueError("not a valid PLY file: the header has no 'format' line")
+        raise UnsupportedFormatError("not a valid PLY file: the header has no 'format' line")
     return fmt, body_offset, elements
 
 
@@ -220,24 +224,26 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
     fmt, body_offset, elements = _parse_ply_header(data)
     name = Path(path).name
     if "face" in elements:
-        raise ValueError(f"{name!r} has a 'face' element, so it is a mesh .ply, not a 3DGS Gaussian-splat .ply")
+        raise UnsupportedFormatError(
+            f"{name!r} has a 'face' element, so it is a mesh .ply, not a 3DGS Gaussian-splat .ply"
+        )
     if "vertex" not in elements:
-        raise ValueError(f"{name!r} is not a 3DGS Gaussian-splat .ply: it has no 'vertex' element")
+        raise UnsupportedFormatError(f"{name!r} is not a 3DGS Gaussian-splat .ply: it has no 'vertex' element")
     count, properties = elements["vertex"]
     present = {prop for prop, _ in properties}
     missing = [field for field in _PLY_REQUIRED if field not in present]
     if missing:
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{name!r} is not a 3DGS Gaussian-splat .ply: its vertex element is missing {missing} "
             f"(a 3DGS vertex carries scale_0..2, rot_0..3, opacity and f_dc_0..2)"
         )
     if fmt == "ascii":
-        raise ValueError(f"{name!r} is an ASCII PLY; 3DGS Gaussian-splat .ply files are binary")
+        raise UnsupportedFormatError(f"{name!r} is an ASCII PLY; 3DGS Gaussian-splat .ply files are binary")
     order = {"binary_little_endian": "<", "binary_big_endian": ">"}[fmt]
     try:
         record = np.dtype([(prop, order + _PLY_TYPES[ply_type]) for prop, ply_type in properties])
     except KeyError as exc:
-        raise ValueError(f"{name!r} declares an unsupported vertex property type {exc.args[0]!r}") from None
+        raise UnsupportedFormatError(f"{name!r} declares an unsupported vertex property type {exc.args[0]!r}") from None
     records = np.frombuffer(data, dtype=record, count=count, offset=body_offset)
 
     def _stack(*fields: str) -> np.ndarray:
@@ -292,7 +298,9 @@ def write(
     suffix = Path(path).suffix.lower()
     writers = {_SPLAT_SUFFIX: write_splat, _PLY_SUFFIX: write_3dgs_ply}
     if suffix not in writers:
-        raise ValueError(f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}")
+        raise UnsupportedFormatError(
+            f"{Path(path).name!r} is not a Gaussian splat file; expected one of {sorted(SUFFIXES)}"
+        )
     return writers[suffix](path, x=x, y=y, z=z, scale=scale, rotation=rotation, opacity=opacity, color=color)
 
 
@@ -304,7 +312,7 @@ def _require_splat_attributes(scale: np.ndarray, rotation: np.ndarray, opacity: 
         if np.asarray(array).size == 0
     ]
     if missing:
-        raise ValueError(
+        raise MissingDimensionError(
             f"cannot write a Gaussian splat file: the cloud carries no {missing} "
             f"(a splat set needs scale, rotation, opacity and color)"
         )

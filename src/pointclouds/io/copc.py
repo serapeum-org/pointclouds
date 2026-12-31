@@ -50,6 +50,7 @@ from laspy.copc import Bounds
 from laspy.errors import LaspyException, LazError
 from pyproj import CRS
 
+from pointclouds.errors import UnsupportedFormatError
 from pointclouds.io import _records
 from pointclouds.io.las import LasHeaderInfo
 
@@ -158,7 +159,7 @@ def _resolve(source: Source) -> Path | FileObject:
         raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
     resolved = Path(source)
     if resolved.suffix.lower() not in _SUFFIXES:
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{resolved.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
             f"'.laz' (conventionally '.copc.laz')"
         )
@@ -224,7 +225,7 @@ def _reader(source: Source) -> Iterator[laspy.CopcReader]:
         if "not a valid COPC" not in str(exc):
             raise
         label = resolved.name if isinstance(resolved, Path) else "the given file object"
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{label} carries no COPC octree, so it cannot be read through a window; read it whole with "
             f"PointCloud.read_file() instead ({exc})"
         ) from exc

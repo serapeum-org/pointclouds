@@ -24,6 +24,7 @@ import laspy
 import numpy as np
 from pyproj import CRS
 
+from pointclouds.errors import UnsupportedFormatError
 from pointclouds.io import _records
 
 __all__ = ["LasHeaderInfo", "read_header", "read_points", "read_points_chunked", "write"]
@@ -69,7 +70,7 @@ def _resolve(path: str | Path) -> Path:
     """
     resolved = Path(path)
     if resolved.suffix.lower() not in _SUFFIXES:
-        raise ValueError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
+        raise UnsupportedFormatError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
     if not resolved.is_file():
         raise FileNotFoundError(f"no such point cloud file: {resolved}")
     return resolved
@@ -232,7 +233,7 @@ def write(
     """
     resolved = Path(path)
     if resolved.suffix.lower() not in _SUFFIXES:
-        raise ValueError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
+        raise UnsupportedFormatError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
     z = np.asarray(z, dtype=np.float64)
