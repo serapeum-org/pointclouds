@@ -211,6 +211,24 @@ class TestAxelsson:
         assert frame[:, :2].min(axis=0).tolist() == [-20.0, -20.0]
         np.testing.assert_allclose(frame[:, :2].max(axis=0), [width + 20, height + 20])
 
+    @pytest.mark.parametrize("extent", [106, 26], ids=["36 cells", "4 cells"])
+    @pytest.mark.parametrize("roof", [0.0, 6.0], ids=["no house", "house"])
+    def test_only_a_first_point_on_a_roof_is_left_out(self, extent, roof):
+        """On a slope of 30 percent, 500 up, where a cell of 6 by 6 in the corner is all house or all ground.
+
+        A first point uphill is above most of the others, and one beside the house is above the plane through its
+        neighbours. Neither is a reason to leave it out.
+        """
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(0.0, extent), np.arange(0.0, extent)))
+        house = (gx >= extent - 6) & (gy >= extent - 6)
+        records = PointRecords(gx, gy, 500 + 0.3 * gx + roof * house)
+        classifier = AxelssonGroundClassifier(seed_size=20.0)
+
+        left_out = classifier._lowest(records, 20.0) & ~classifier._seeds(records, records.stack())
+
+        assert left_out.sum() == (1 if roof else 0)
+        assert house[left_out].all()
+
     @pytest.mark.parametrize("n", [1, 2, 3])
     def test_a_handful_of_points(self, n):
         """Too few to triangulate among themselves; they are the lowest there are."""
