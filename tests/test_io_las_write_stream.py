@@ -16,7 +16,8 @@ from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
 from pointclouds.io import _records, las
 from pointclouds.io.base import Encoding
-from pointclouds.io.las import LasReader, LasWriter
+from pointclouds.io.las import LasEncoding, LasReader, LasWriter
+from pointclouds.ops.affine import AffineTransform
 from pointclouds.records import PointRecords
 
 ORIGIN = (155000.0, 463000.0)
@@ -531,8 +532,8 @@ class TestWritingInParts:
 
     def test_what_the_caller_asks_for_wins_over_the_encoding(self, records, tmp_path):
         """And an encoding of another format means nothing here."""
-        stored = Encoding("las", {"scales": (0.5, 0.5, 0.5), "offsets": (7, 7, 7)})
-        other = Encoding("e57", {"scales": (0.5, 0.5, 0.5)})
+        stored = LasEncoding((0.5, 0.5, 0.5), (7, 7, 7))
+        other = Encoding()
 
         asked = LasReader(
             LasWriter().write(records, tmp_path / "a.las", stored, scales=(0.001,) * 3, offsets=(1, 1, 1))
@@ -605,3 +606,103 @@ class TestWritingInParts:
             writer.write(records, tmp_path / "out.laz", scale=0.001)
         with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
             writer.write(records, tmp_path / "out.xyz")
+
+
+class TestThePrecisionTravels:
+    """A cloud written without options is written on the grid its file had."""
+
+    @pytest.fixture
+    def survey(self, tmp_path) -> PointCloud:
+        """A millimetre survey in RD New, read from its file."""
+        rng = np.random.default_rng(0)
+        x, y, z = rng.integers(0, 1_000_000, (3, 500)) * 0.001
+        given = {"intensity": np.arange(500), "classification": np.ones(500)}
+        cloud = PointCloud(x + 155_000, y + 463_000, z, crs=28992, **given)
+        return PointCloud.read_file(cloud.to_file(tmp_path / "survey.laz", scales=(0.001,) * 3))
+
+    @pytest.mark.parametrize(
+        "step",
+        [
+            lambda cloud: cloud,
+            lambda cloud: cloud.clip(bbox=(155_200, 463_200, 155_900, 463_900)).filter(classification=1),
+            lambda cloud: cloud.select(np.arange(0, 500, 7)),
+            lambda cloud: cloud.with_attributes(label=np.zeros(cloud.count)),
+            lambda cloud: PointCloud.merge([cloud, cloud.select(np.zeros(500, bool))]),
+            lambda cloud: PointCloud.merge(
+                [cloud, PointCloud(cloud.x, cloud.y, cloud.z, crs=28992, **cloud.attributes)]
+            ),
+            lambda cloud: PointCloud.merge(list(PointCloud.iter_chunks(cloud.source, 200))),
+        ],
+        ids=["as read", "clip and filter", "select", "with_attributes", "with nothing", "with arrays", "in chunks"],
+    )
+    def test_no_digit_is_lost(self, survey, tmp_path, step):
+        """Until now every one of these came back rounded to the centimetre."""
+        cloud = step(survey)
+
+        back = PointCloud.read_file(cloud.to_file(tmp_path / "back.laz"))
+
+        for axis in ("x", "y", "z"):
+            np.testing.assert_allclose(getattr(back, axis), getattr(cloud, axis), rtol=0, atol=1e-9)
+
+    def test_as_read_it_is_exact(self, survey, tmp_path):
+        """The same offset as well as the same step, so the same numbers."""
+        back = PointCloud.read_file(survey.to_file(tmp_path / "back.laz"))
+
+        np.testing.assert_array_equal(back.records.to_structured(), survey.records.to_structured())
+
+    def test_a_window_has_the_precision_of_its_source(self, sample_copc, sample_ept_binary, tmp_path):
+        """Both kinds."""
+        for source in (sample_copc, sample_ept_binary):
+            window = PointCloud.read_window(source, level=0)
+            back = PointCloud.read_file(window.to_file(tmp_path / "window.laz"))
+
+            np.testing.assert_array_equal(back.x, window.x)
+            assert LasReader(back.source).header.offsets[0] == 155000.0
+
+    def test_longitude_and_latitude_get_a_step_in_degrees(self, survey, tmp_path):
+        """One of 0.01 degrees moved every point by up to 550 metres. The step of the height is still good."""
+        degrees = survey.to_crs("EPSG:4326")
+
+        back = PointCloud.read_file(degrees.to_file(tmp_path / "degrees.laz"))
+
+        assert LasReader(back.source).header.scales == (1e-7, 1e-7, 0.001)
+        np.testing.assert_allclose(back.x, degrees.x, rtol=0, atol=0.51e-7)
+        np.testing.assert_allclose(back.to_crs(28992).y, survey.y, rtol=0, atol=0.02)
+
+    def test_arrays_in_degrees_as_well(self, tmp_path):
+        """No file said anything about them. All of the world fits."""
+        world = PointCloud(x=[-180.0, 5.1234567, 180.0], y=[-90.0, 52.1, 90.0], z=np.zeros(3), crs=4326)
+
+        back = PointCloud.read_file(world.to_file(tmp_path / "world.laz"))
+
+        np.testing.assert_allclose(back.x, world.x, rtol=0, atol=1e-9)
+
+    def test_moved_points_keep_a_step_only_when_it_is_fine(self, tmp_path):
+        """Whole millimetres turned into metres would all be rounded away with a step of one."""
+        whole = PointCloud(x=[0.0, 1500.0, 2750.0], y=np.zeros(3), z=np.zeros(3))
+        millimetres = PointCloud.read_file(whole.to_file(tmp_path / "mm.las", scales=(1, 1, 1e-4)))
+
+        metres = millimetres.apply(AffineTransform(np.diag([0.001, 0.001, 0.001, 1.0])))
+        header = LasReader(metres.to_file(tmp_path / "m.las")).header
+
+        assert header.scales == (0.01, 0.01, 1e-4)
+        assert PointCloud.read_file(tmp_path / "m.las").x.tolist() == [0.0, 1.5, 2.75]
+
+    def test_points_far_apart_get_a_larger_step(self, tmp_path):
+        """800 km in tenths of a millimetre is more than LAS can number. Asked for, it is refused."""
+        tiles = [PointCloud(x=[x], y=[0.0], z=[0.0], crs=32631) for x in (100_000.1234, 900_000.1234)]
+        fine = [
+            PointCloud.read_file(tile.to_file(tmp_path / f"{n}.laz", scales=(1e-4,) * 3))
+            for n, tile in enumerate(tiles)
+        ]
+        merged = PointCloud.merge(fine)
+
+        header = LasReader(merged.to_file(tmp_path / "merged.laz")).header
+
+        assert header.scales == (0.001, 1e-4, 1e-4)
+        with pytest.raises(OverflowError):
+            merged.to_file(tmp_path / "asked.laz", scales=(1e-4,) * 3)
+
+    def test_an_encoding_of_another_format_is_not_merged(self):
+        """There is no telling what it means."""
+        assert LasEncoding((0.001,) * 3).merged_with(Encoding()) is None

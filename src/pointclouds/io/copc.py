@@ -49,8 +49,8 @@ from laspy.errors import LaspyException, LazError
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io.base import Encoding, FileObject, Format, Window, WindowedReader
-from pointclouds.io.las import LasHeaderInfo
+from pointclouds.io.base import FileObject, Format, Window, WindowedReader
+from pointclouds.io.las import LasEncoding, LasHeaderInfo
 from pointclouds.records import PointRecords
 
 __all__ = ["FORMAT", "CopcHeaderInfo", "CopcReader", "FileObject", "Source", "is_copc", "read_header", "read_window"]
@@ -165,11 +165,11 @@ class CopcReader(WindowedReader):
         return CopcHeaderInfo.from_laspy(reader.header, spacing=float(reader.copc_info.spacing))
 
     @property
-    def encoding(self) -> Encoding:
+    def encoding(self) -> LasEncoding:
         """The scales and offsets of the file, which written back give the same coordinates to the last digit."""
         header = self.header
         assert isinstance(header, CopcHeaderInfo)  # noqa: S101 - a COPC file always has one
-        return Encoding("las", {"scales": header.scales, "offsets": header.offsets})
+        return LasEncoding(header.scales, header.offsets)
 
     def _fetch(self, window: Window) -> PointRecords:
         """Run one octree query.

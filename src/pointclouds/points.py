@@ -31,7 +31,7 @@ from pyproj import CRS
 from pointclouds._crs import as_crs
 from pointclouds.classify.ground import GroundClassifier
 from pointclouds.geometry import GridGeometry, Mesh, Surface
-from pointclouds.io.base import FORMATS, ChunkedReader, FileObject, Header, Reader, Window, WindowedReader
+from pointclouds.io.base import FORMATS, ChunkedReader, Encoding, FileObject, Header, Reader, Window, WindowedReader
 from pointclouds.ops.aggregate import Aggregator
 from pointclouds.ops.base import Operation, Selector
 from pointclouds.ops.boundary import ConcaveHull
@@ -107,9 +107,10 @@ class PointCloud:
         """
         self._records: PointRecords | None = PointRecords(x, y, z, attributes, crs=crs)
         self._reader: Reader | None = None
+        self._encoding: Encoding | None = None
 
     @classmethod
-    def from_records(cls, records: PointRecords) -> PointCloud:
+    def from_records(cls, records: PointRecords, *, encoding: Encoding | None = None) -> PointCloud:
         """Wrap a point table as a cloud, the inverse of :attr:`records`.
 
         It goes through the constructor, so a subclass's own `__init__` runs, and then adopts the table itself -
@@ -117,6 +118,8 @@ class PointCloud:
 
         Args:
             records: the points, with their CRS.
+            encoding: how the file they came from stored them, which :meth:`to_file` follows; a reader has it as its
+                `encoding`.
 
         Returns:
             A loaded cloud of this class holding `records`.
@@ -134,7 +137,7 @@ class PointCloud:
                 ```
         """
         cloud = cls(x=records.x, y=records.y, z=records.z, crs=records.crs)
-        cloud._records = records
+        cloud._records, cloud._encoding = records, encoding
         return cloud
 
     @classmethod
@@ -148,7 +151,7 @@ class PointCloud:
             A cloud with no records in memory.
         """
         cloud = cls(x=np.empty(0), y=np.empty(0), z=np.empty(0))
-        cloud._records, cloud._reader = None, reader
+        cloud._records, cloud._reader, cloud._encoding = None, reader, reader.encoding
         return cloud
 
     @property
@@ -280,7 +283,8 @@ class PointCloud:
             (100, 28992)
         """
         window = Window(bbox, resolution, level, dimensions)
-        return cls.from_records(FORMATS.reader_for(source, WindowedReader).window(window))
+        reader = FORMATS.reader_for(source, WindowedReader)
+        return cls.from_records(reader.window(window), encoding=reader.encoding)
 
     @classmethod
     def iter_chunks(
@@ -322,36 +326,43 @@ class PointCloud:
                 ```
         """
         given = as_crs(crs)
-        for records in FORMATS.reader_for(path, ChunkedReader).iter_chunks(points_per_iteration):
+        reader = FORMATS.reader_for(path, ChunkedReader)
+        for records in reader.iter_chunks(points_per_iteration):
             if given is not None:
                 records = records.with_coordinates(records.x, records.y, records.z, crs=given)
-            yield cls.from_records(records)
+            yield cls.from_records(records, encoding=reader.encoding)
 
     def to_file(
         self,
         path: str | Path,
         *,
-        scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
+        scales: tuple[float, float, float] | None = None,
         offsets: tuple[float, float, float] | None = None,
     ) -> Path:
         """Write this cloud to `path`, the suffix picking the container: `.las`/`.laz`, `.splat` or 3DGS `.ply`.
 
         For `.las`/`.laz` the point format is chosen from the attributes present (RGB or NIR preserved) and extra
-        (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation. For
-        `.splat` and `.ply` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`)
+        (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation. Left
+        out, a cloud that came from a LAS, COPC or EPT source is written on the grid it was stored on, so a file that is
+        read, filtered and written keeps every coordinate to the last digit.
+
+        For `.splat` and `.ply` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`)
         and `scales`/`offsets` do not apply. A lazy cloud is loaded first.
 
         Args:
             path: destination file; its suffix decides the container.
-            scales: LAS only - the per-axis quantisation step stored in the header (default centimetre precision).
-            offsets: LAS only - the per-axis header offset; `None` uses each axis's minimum.
+            scales: LAS only - the per-axis quantisation step stored in the header. `None` uses that of the source, and
+                a centimetre for a cloud without one or reprojected from it (1e-7 degrees for longitude and latitude).
+            offsets: LAS only - the per-axis header offset; `None` uses that of the source while the points fit around
+                it, and else each axis's minimum.
 
         Returns:
             The path written, as a :class:`~pathlib.Path`.
 
         Raises:
             ValueError: when no format is written with that suffix (the message lists those that are); or, for a splat
-                container, when the cloud does not carry the splat attributes.
+                container, when the cloud does not carry the splat attributes; or, for LAS, when a point has no place,
+                such as one :meth:`to_crs` masked.
 
         Examples:
             >>> import numpy as np
@@ -363,7 +374,8 @@ class PointCloud:
         """
         writer = FORMATS.writer_for(path)
         options: dict[str, Any] = {"scales": scales, "offsets": offsets}
-        return writer.write(self.records, path, **{name: options[name] for name in writer.options & set(options)})
+        known = {name: options[name] for name in writer.options & set(options)}
+        return writer.write(self.records, path, self._encoding, **known)
 
     def load(self) -> PointCloud:
         """Read this cloud's record arrays if they are not in memory yet.
@@ -746,7 +758,11 @@ class PointCloud:
         """
         if not isinstance(operation, Operation):
             raise TypeError(f"apply needs an operation; got {operation!r}")
-        return self.from_records(operation.apply(self.records).detached_from(self.records))
+        records = operation.apply(self.records).detached_from(self.records)
+        encoding = self._encoding
+        if encoding is not None and operation.moves:
+            encoding = encoding.after_moving(None if records.crs == self.crs else records.crs)
+        return self.from_records(records, encoding=encoding)
 
     def select(self, points: Selector | np.ndarray) -> PointCloud:
         """Keep the chosen points, returning a new cloud.
@@ -785,7 +801,7 @@ class PointCloud:
         """
         if isinstance(points, Selector):
             return self.apply(points)
-        return self.from_records(self.records.take(np.asarray(points)))
+        return self.from_records(self.records.take(np.asarray(points)), encoding=self._encoding)
 
     def filter(self, *, bbox: tuple[float, float, float, float] | None = None, **criteria: Any) -> PointCloud:
         """Keep the points matching every given criterion, returning a new cloud.
@@ -934,7 +950,8 @@ class PointCloud:
             >>> len(PointCloud.merge([a, b]))
             5
         """
-        return cls.from_records(PointRecords.concatenate([cloud.records for cloud in clouds]))
+        records = PointRecords.concatenate([cloud.records for cloud in clouds])
+        return cls.from_records(records, encoding=Encoding.common(cloud._encoding for cloud in clouds if len(cloud)))
 
     def to_grid(
         self,
@@ -1080,7 +1097,8 @@ class PointCloud:
                 ```
         """
         given = {name: np.array(values) for name, values in attributes.items()}
-        return self.from_records(self.records.with_columns(**given).detached_from(self.records))
+        records = self.records.with_columns(**given).detached_from(self.records)
+        return self.from_records(records, encoding=self._encoding)
 
     def to_dataset(
         self,

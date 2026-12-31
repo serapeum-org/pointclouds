@@ -18,8 +18,8 @@ import math
 import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
-from functools import cached_property
+from dataclasses import dataclass
+from functools import cached_property, reduce
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import TracebackType
@@ -108,17 +108,54 @@ class FileObject(Protocol):
         """Return the position."""
 
 
-@dataclass(frozen=True)
 class Encoding:
     """How a file stored its points, so that they can be written back the same way.
 
-    Attributes:
-        format: the name of the format it belongs to; another format's writer ignores it.
-        options: what the format's writer needs to know, by the name of its option.
+    A format with a choice has a frozen dataclass on this one, which its reader fills in and its writer follows. A
+    writer ignores that of another format. A cloud carries the encoding of its file through every operation, and asks it
+    here what is left of it when the points are not those of the file any more.
     """
 
-    format: str
-    options: Mapping[str, Any] = field(default_factory=dict)
+    def after_moving(self, crs: CRS | None = None) -> Encoding | None:
+        """Return what still suits the points after their coordinates have been computed anew.
+
+        Args:
+            crs: the CRS they are in now, when it is another one than before.
+
+        Returns:
+            `None`, for a format that does not say otherwise: the writer chooses.
+        """
+        return None
+
+    def merged_with(self, other: Encoding | None) -> Encoding | None:
+        """Return what suits the points of two clouds in one file.
+
+        Args:
+            other: the encoding of the other cloud; `None` for one that has none, such as one built from arrays.
+
+        Returns:
+            This one when both are equal, and otherwise `None` for a format that does not say otherwise.
+        """
+        return self if self == other else None
+
+    @staticmethod
+    def common(encodings: Iterable[Encoding | None]) -> Encoding | None:
+        """Return what suits the points of any number of clouds in one file.
+
+        Args:
+            encodings: that of each cloud.
+
+        Returns:
+            The encodings merged one after the other; `None` when no cloud has one.
+        """
+        parts = list(encodings)
+        known = [part for part in parts if part is not None]
+        # Those without one count once, and are merged into the others: they have no class to ask.
+        return reduce(
+            lambda one, other: None if one is None else one.merged_with(other),
+            known[1:] + [None] * (len(known) < len(parts)),
+            known[0] if known else None,
+        )
 
 
 @dataclass(frozen=True)

@@ -38,7 +38,8 @@ from pyproj import CRS
 from pointclouds._registry import Registry
 from pointclouds.errors import MissingExtraError
 from pointclouds.geometry import BBox
-from pointclouds.io.base import Encoding, Format, Window, WindowedReader
+from pointclouds.io.base import Format, Window, WindowedReader
+from pointclouds.io.las import LasEncoding
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
@@ -549,14 +550,14 @@ class EptReader(WindowedReader):
         return EptInfo.from_manifest(self._manifest)
 
     @property
-    def encoding(self) -> Encoding | None:
+    def encoding(self) -> LasEncoding | None:
         """The scale and offset of x, y and z in the schema; `None` when it does not give them all."""
         entries = _standard_entries(self._manifest.get("schema", []))
         axes = [entries.get(axis, {}) for axis in ("x", "y", "z")]
         if not all({"scale", "offset"} <= set(axis) for axis in axes):
             return None
         scales, offsets = (tuple(float(axis[part]) for axis in axes) for part in ("scale", "offset"))
-        return Encoding("las", {"scales": scales, "offsets": offsets})
+        return LasEncoding(scales, offsets)
 
     def _check_level(self, level: int | range | None) -> None:
         """Refuse a range of levels: EPT reads down to one depth.

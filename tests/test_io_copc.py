@@ -791,7 +791,7 @@ class TestOneOpen:
 
         assert window.crs.to_epsg() == 28992
         assert reader.header.count == EXPECTED_COUNT
-        assert reader.encoding.options["scales"] == (0.01, 0.01, 0.01)
+        assert reader.encoding.scales == (0.01, 0.01, 0.01)
         assert opened == [sample_copc]
 
     def test_a_malformed_window_opens_nothing(self, sample_copc, opened):

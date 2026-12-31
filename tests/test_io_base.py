@@ -308,12 +308,30 @@ class TestPlugins:
         assert asked == ["pointclouds.formats"]
 
 
-def test_an_encoding_is_a_value():
-    """What a file was stored with, to write it back the same way."""
-    encoding = Encoding("las", {"scales": (0.001, 0.001, 0.001)})
+@dataclass(frozen=True)
+class Compressed(Encoding):
+    """An encoding that says nothing about merging or moving, as a new format's would to begin with."""
 
-    assert encoding == Encoding("las", {"scales": (0.001, 0.001, 0.001)})
-    assert encoding.options["scales"][0] == 0.001
+    level: int
+
+
+class TestEncoding:
+    """What a cloud may still say about its file when its points are not those of the file any more."""
+
+    def test_unless_told_otherwise_nothing_is_left(self):
+        """Which is safe: the writer then chooses. Two files stored alike are the exception."""
+        assert Compressed(3).after_moving() is None
+        assert Compressed(3).merged_with(Compressed(5)) is None
+        assert Compressed(3).merged_with(Compressed(3)) == Compressed(3)
+
+    @pytest.mark.parametrize(
+        ("levels", "expected"), [((), None), ((None, None), None), ((3, 3, 3), 3), ((3, None), None), ((3, 5, 3), None)]
+    )
+    def test_any_number_is_merged(self, levels, expected):
+        """A cloud without one, such as one built from arrays, counts as different from any that has one."""
+        common = Encoding.common(None if level is None else Compressed(level) for level in levels)
+
+        assert common == (None if expected is None else Compressed(expected))
 
 
 @pytest.mark.parametrize("interface", [Reader, ChunkedReader, WindowedReader, Writer, ChunkedWriter, Sink])

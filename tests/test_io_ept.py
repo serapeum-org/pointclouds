@@ -20,6 +20,7 @@ from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError
 from pointclouds.io import _records, ept
 from pointclouds.io.base import Window
+from pointclouds.io.las import LasEncoding
 
 EXPECTED_COUNT = 1600
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155078.0, 463078.0)
@@ -683,11 +684,7 @@ class TestReader:
 
     def test_the_encoding_comes_from_the_schema(self, sample_ept, sample_ept_binary):
         """Where it gives a scale and an offset for all three axes; else there is none to hand on."""
-        encoding = ept.EptReader(sample_ept_binary).encoding
-
-        assert encoding.format == "las"
-        assert encoding.options["scales"] == (0.01, 0.01, 0.01)
-        assert encoding.options["offsets"] == (155000.0, 463000.0, 0.0)
+        assert ept.EptReader(sample_ept_binary).encoding == LasEncoding((0.01,) * 3, (155000.0, 463000.0, 0.0))
         assert ept.EptReader(sample_ept).encoding is None
 
     def test_a_range_of_levels_is_refused(self, sample_ept):

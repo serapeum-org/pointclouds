@@ -133,6 +133,65 @@ def _resolve(path: str | Path) -> Path:
     return resolved
 
 
+@dataclass(frozen=True)
+class LasEncoding(Encoding):
+    """The grid a LAS file stores its coordinates on.
+
+    A coordinate is a whole number of steps from an offset. Written with the scales and offsets it was read with, it is
+    the same number again.
+
+    Attributes:
+        scales: the step of each axis.
+        offsets: what is subtracted from each axis; `None` lets the writer choose.
+
+    Examples:
+        - Two files in one: the finer step of the two, and an offset only when both have the same:
+            ```python
+            >>> survey = LasEncoding((0.001, 0.001, 0.001), (155000.0, 463000.0, 0.0))
+            >>> survey.merged_with(LasEncoding((0.01, 0.01, 0.0001), (155000.0, 463000.0, 0.0)))
+            LasEncoding(scales=(0.001, 0.001, 0.0001), offsets=(155000.0, 463000.0, 0.0))
+
+            ```
+    """
+
+    #: The step a file gets when nothing says otherwise: a centimetre, in degrees where the axis is one.
+    DEFAULT: ClassVar[tuple[float, float, float]] = (0.01, 0.01, 0.01)
+    DEGREES: ClassVar[tuple[float, float, float]] = (1e-7, 1e-7, 0.01)
+
+    scales: tuple[float, ...]
+    offsets: tuple[float, ...] | None = None
+
+    @classmethod
+    def default_for(cls, crs: CRS | None) -> LasEncoding:
+        """Return the encoding for points no file says anything about.
+
+        Args:
+            crs: their CRS.
+
+        Returns:
+            Steps of a centimetre. One of 0.01 degrees would be a kilometre.
+        """
+        return cls(cls.DEGREES if crs is not None and crs.is_geographic else cls.DEFAULT)
+
+    def after_moving(self, crs: CRS | None = None) -> LasEncoding:
+        """Keep a step that is finer than the default one, but in another CRS only that of z.
+
+        The points may have come closer together, so a coarser step is not kept. In another CRS x and y are in other
+        units.
+        """
+        if crs is None:
+            return LasEncoding(tuple(map(min, self.scales, self.DEFAULT)))
+        x, y, z = self.default_for(crs).scales
+        return LasEncoding((x, y, min(z, self.scales[2])))
+
+    def merged_with(self, other: Encoding | None) -> Encoding | None:
+        """Take the finer step of the two on each axis; points no file says anything about have the default one."""
+        if not isinstance(other, LasEncoding):
+            return self.after_moving() if other is None else None
+        offsets = self.offsets if self.offsets == other.offsets else None
+        return LasEncoding(tuple(map(min, self.scales, other.scales)), offsets)
+
+
 class LasReader(ChunkedReader):
     """Reads a `.las` or `.laz` file.
 
@@ -164,11 +223,11 @@ class LasReader(ChunkedReader):
             return LasHeaderInfo.from_laspy(reader.header)
 
     @property
-    def encoding(self) -> Encoding:
+    def encoding(self) -> LasEncoding:
         """The scales and offsets of the file, which written back give the same coordinates to the last digit."""
         header = self.header
         assert isinstance(header, LasHeaderInfo)  # noqa: S101 - a LAS file always has one
-        return Encoding("las", {"scales": header.scales, "offsets": header.offsets})
+        return LasEncoding(header.scales, header.offsets)
 
     def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
         """Read every point.
@@ -311,6 +370,9 @@ class LasWriter(ChunkedWriter):
 
     options: ClassVar[frozenset[str]] = frozenset({"scales", "offsets"})
 
+    #: How many steps from the offset a coordinate can lie, either way: it is stored in 32 bits.
+    _REACH: ClassVar[int] = 2**31 - 1
+
     def open(
         self,
         path: str | Path,
@@ -329,7 +391,9 @@ class LasWriter(ChunkedWriter):
                 they lie decides the offsets when none are given.
             encoding: the scales and offsets of the LAS file the points came from. With the same ones every coordinate
                 is stored as the whole number it was. An offset the points have moved too far away from is not used.
-            scales: the step coordinates are rounded to, per axis; `None` means those of `encoding`, or 0.01.
+            scales: the step coordinates are rounded to, per axis; `None` means those of `encoding`, or else a
+                centimetre (1e-7 degrees for longitude and latitude). Points too far apart for the step get a larger
+                one, unless it is given here.
             offsets: the number subtracted from each axis before it is stored; `None` means those of `encoding`, or the
                 lowest coordinate of `template`, which keeps the stored integers in range.
             **options: none are known.
@@ -349,10 +413,11 @@ class LasWriter(ChunkedWriter):
                 f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}"
             )
         header = laspy.LasHeader(version="1.4", point_format=self._point_format_for(template))
-        stored = encoding.options if encoding is not None and encoding.format == "las" else {}
-        scales = scales or stored.get("scales") or (0.01, 0.01, 0.01)
-        header.scales = np.asarray(scales, dtype=np.float64)
-        header.offsets = np.asarray(offsets or self._offsets_for(template, scales, stored.get("offsets")), np.float64)
+        stored = encoding if isinstance(encoding, LasEncoding) else LasEncoding.default_for(template.crs)
+        steps = self._scales_for(template, stored.scales) if scales is None else scales
+        header.scales = np.asarray(steps, dtype=np.float64)
+        starts = self._offsets_for(template, steps, stored.offsets) if offsets is None else offsets
+        header.offsets = np.asarray(starts, dtype=np.float64)
         if template.crs is not None:
             header.add_crs(template.crs)
         self._declare_extras(header, template)
@@ -377,8 +442,33 @@ class LasWriter(ChunkedWriter):
         return 6
 
     @staticmethod
+    def _extent(values: np.ndarray) -> tuple[float, float]:
+        """Return the lowest and the highest coordinate of an axis; one that is NaN or infinite cannot be written."""
+        placed = values[np.isfinite(values)]
+        return (float(placed.min()), float(placed.max())) if len(placed) else (0.0, 0.0)
+
+    @classmethod
+    def _scales_for(cls, records: PointRecords, scales: Sequence[float]) -> tuple[float, ...]:
+        """Make the steps larger where the points lie too far apart to be numbered in them.
+
+        Args:
+            records: the points to be written.
+            scales: the steps of the file they came from, or the default ones.
+
+        Returns:
+            The step of each axis, ten times as large as often as it takes.
+        """
+        chosen = []
+        for values, scale in zip((records.x, records.y, records.z), scales, strict=True):
+            low, high = cls._extent(values)
+            while (high - low) / scale >= 2 * cls._REACH:
+                scale *= 10
+            chosen.append(scale)
+        return tuple(chosen)
+
+    @classmethod
     def _offsets_for(
-        records: PointRecords, scales: Sequence[float], stored: Sequence[float] | None
+        cls, records: PointRecords, scales: Sequence[float], stored: Sequence[float] | None
     ) -> tuple[float, ...]:
         """Choose the offset of each axis.
 
@@ -388,17 +478,16 @@ class LasWriter(ChunkedWriter):
             stored: the offsets of the file the points came from, or `None`.
 
         Returns:
-            The stored offset where the points still fit around it, else the lowest coordinate, z included. Zeros for a
-            table with no points.
+            The stored offset where the points still fit around it, else the lowest coordinate, z included, or the
+            middle when they do not fit above that. Zeros for a table with no points.
         """
-        if not len(records):
-            return (0.0, 0.0, 0.0) if stored is None else tuple(stored)
         chosen = []
         for axis, (values, scale) in enumerate(zip((records.x, records.y, records.z), scales, strict=True)):
-            low, high = float(values.min()), float(values.max())
-            if stored is not None and max(abs(low - stored[axis]), abs(high - stored[axis])) / scale < 2**31 - 1:
-                low = stored[axis]
-            chosen.append(low)
+            low, high = cls._extent(values)
+            if stored is not None and max(abs(low - stored[axis]), abs(high - stored[axis])) / scale < cls._REACH:
+                chosen.append(stored[axis])
+            else:
+                chosen.append(low if (high - low) / scale < cls._REACH else (low + high) / 2)
         return tuple(chosen)
 
     @staticmethod
