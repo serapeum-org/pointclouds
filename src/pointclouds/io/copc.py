@@ -52,8 +52,9 @@ from pyproj import CRS
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io import _records
 from pointclouds.io.las import LasHeaderInfo
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 __all__ = ["CopcHeaderInfo", "FileObject", "Source", "is_copc", "read_header", "read_window"]
 
@@ -420,7 +421,8 @@ def read_window(
     """
     requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
-        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
+        records = _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
+    return records.as_dict(requested)
 
 
 def _validate_level(level: int | range | None) -> None:
@@ -484,7 +486,7 @@ def _validate_window(
     _validate_level(level)
     if bbox is not None:
         BBox.of(bbox)  # validates shape, finiteness and orientation; needs no file, so it runs before any open
-    return _records.resolve(dimensions)
+    return STANDARD.resolve(dimensions)
 
 
 def _query_window(
@@ -494,11 +496,12 @@ def _query_window(
     resolution: float | None,
     level: int | range | None,
     requested: tuple[str, ...],
-) -> dict[str, np.ndarray]:
-    """Run one octree query on an already-open reader and return the record arrays.
+    crs: CRS | None = None,
+) -> PointRecords:
+    """Run one octree query on an already-open reader and return the points it selects.
 
-    Split out of :func:`read_window` so the one open can be shared: :func:`_read_window_with_crs` reads the CRS
-    and the window from the same reader rather than opening the source twice. The arguments are assumed already
+    Split out of :func:`read_window` so the one open can be shared: :func:`_read_records` reads the CRS and the
+    window from the same reader rather than opening the source twice. The arguments are assumed already
     validated by :func:`_validate_window`, which runs before the open.
 
     Args:
@@ -507,35 +510,30 @@ def _query_window(
         resolution: see :func:`read_window`.
         level: see :func:`read_window`.
         requested: the resolved dimension names from :func:`_validate_window`.
+        crs: the CRS to attach to the table.
 
     Returns:
-        The record-array mapping, as :func:`read_window` documents.
+        The selected points, clipped exactly to `bbox`. laspy rounds the box edges to the file's coordinate scale
+        when it queries, so its result can over-include by a fraction of a step.
     """
-    # An exact bbox clip needs x and y even when the caller did not ask for them; read them, then drop them
-    # again if they were not requested.
-    needed = requested if bbox is None else tuple(dict.fromkeys(("x", "y", *requested)))
     bounds = None if bbox is None else _as_bounds(bbox, reader.header)
     points = reader.query(bounds=bounds, resolution=resolution, level=level)
-    arrays = _records.extract(points, needed)
-    if bbox is not None:
-        arrays = _records.clip_to_box(arrays, bbox)
-        arrays = {name: arrays[name] for name in requested}
-    return arrays
+    records = PointRecords.from_laspy(points, requested, crs=crs)
+    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
 
 
-def _read_window_with_crs(
+def _read_records(
     source: Source,
     *,
     bbox: tuple[float, float, float, float] | None = None,
     resolution: float | None = None,
     level: int | range | None = None,
     dimensions: tuple[str, ...] | None = None,
-) -> tuple[CRS | None, dict[str, np.ndarray]]:
-    """Read a window and the file's CRS from a single open of ``source``.
+) -> PointRecords:
+    """Read a window as a table carrying the file's CRS, from a single open of ``source``.
 
-    :class:`~pointclouds.points.PointCloud` needs both to build a windowed cloud. Doing it in one open avoids a
-    second header parse and hierarchy fetch - a doubled round-trip on the remote source this feature targets,
-    and a TOCTOU window on a path that is rewritten between the two reads.
+    Doing it in one open avoids a second header parse and hierarchy fetch - a doubled round-trip on the remote
+    source this feature targets, and a TOCTOU window on a path that is rewritten between the two reads.
 
     Args:
         source: the COPC file, as a path or an open file object.
@@ -545,10 +543,9 @@ def _read_window_with_crs(
         dimensions: see :func:`read_window`.
 
     Returns:
-        ``(crs, arrays)`` - the file's CRS (or ``None``) and the record-array mapping.
+        The selected points, in the file's CRS.
     """
     requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
         crs = reader.header.parse_crs(prefer_wkt=True)
-        arrays = _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
-        return crs, arrays
+        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested, crs=crs)

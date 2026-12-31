@@ -266,20 +266,14 @@ class PointCloud:
             >>> coarse.count, coarse.crs.to_epsg()  # doctest: +SKIP
             (100, 28992)
         """
-        # x/y/z are forced into the request: a cloud is built from its coordinates, so a caller asking only for
-        # an attribute still needs them. The result is then splatted into the constructor, which is safe because
-        # the record contract's keys are exactly the constructor's point parameters (asserted in the tests).
-        requested = None if dimensions is None else tuple(dict.fromkeys(("x", "y", "z", *dimensions)))
         # EPT sources are only ever a path or URL (a directory holding ept.json); a file object is always COPC.
         if isinstance(source, (str, os.PathLike)) and _ept.is_ept(source):
-            crs, arrays = _ept._read_window_with_crs(
-                source, bbox=bbox, resolution=resolution, depth=_ept_depth(level), dimensions=requested
+            records = _ept._read_records(
+                source, bbox=bbox, resolution=resolution, depth=_ept_depth(level), dimensions=dimensions
             )
         else:
-            crs, arrays = _copc._read_window_with_crs(
-                source, bbox=bbox, resolution=resolution, level=level, dimensions=requested
-            )
-        return cls(crs=crs, **arrays)
+            records = _copc._read_records(source, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
+        return cls(x=records.x, y=records.y, z=records.z, crs=records.crs, **records.attributes)
 
     @classmethod
     def iter_chunks(

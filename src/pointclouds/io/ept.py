@@ -41,7 +41,7 @@ from pyproj import CRS
 
 from pointclouds.errors import MissingExtraError
 from pointclouds.geometry import BBox
-from pointclouds.io import _records
+from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
 __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
@@ -432,19 +432,6 @@ def _select_nodes(
     return selected
 
 
-def _decode_laszip(data: bytes, requested: tuple[str, ...]) -> dict[str, np.ndarray]:
-    """Decode a ``laszip`` node (a standalone LAZ) into the requested record arrays.
-
-    Args:
-        data: the node file's bytes.
-        requested: the resolved canonical dimension names.
-
-    Returns:
-        A record mapping, via the shared :func:`pointclouds.io._records.extract`.
-    """
-    return _records.extract(laspy.read(io.BytesIO(data)), requested)
-
-
 def _binary_dtype(schema: list[dict[str, Any]]) -> np.dtype:
     """Build the structured dtype a ``binary`` node is packed as, from the EPT schema.
 
@@ -503,8 +490,8 @@ def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[s
 
 
 def _decode(
-    data: bytes, data_type: str, schema: list[dict[str, Any]], requested: tuple[str, ...]
-) -> dict[str, np.ndarray]:
+    data: bytes, data_type: str, schema: list[dict[str, Any]], requested: tuple[str, ...], crs: CRS | None = None
+) -> PointRecords:
     """Decode one node's bytes according to the dataset's ``dataType``.
 
     Args:
@@ -512,18 +499,20 @@ def _decode(
         data_type: the manifest's ``dataType`` - ``"laszip"`` or ``"binary"``.
         schema: the manifest's ``schema`` (used by the binary path).
         requested: the resolved canonical dimension names.
+        crs: the dataset's CRS, to attach to the table.
 
     Returns:
-        A record mapping for that node.
+        The node's points.
 
     Raises:
         NotImplementedError: for ``"zstandard"`` - recognised but not decoded here.
         ValueError: for an unknown data type.
     """
-    if data_type == "laszip":
-        return _decode_laszip(data, requested)
+    if data_type == "laszip":  # a standalone LAZ file per node
+        return PointRecords.from_laspy(laspy.read(io.BytesIO(data)), requested, crs=crs)
     if data_type == "binary":
-        return _decode_binary(data, schema, requested)
+        needed = tuple(dict.fromkeys(("x", "y", "z", *requested)))  # a table needs its coordinates
+        return PointRecords.from_mapping(_decode_binary(data, schema, needed), crs=crs)
     if data_type == "zstandard":
         raise NotImplementedError(
             "EPT 'zstandard' node encoding is not supported yet; re-export the dataset as 'laszip' or 'binary'"
@@ -543,20 +532,20 @@ def _node_extension(data_type: str) -> str:
     return "laz" if data_type == "laszip" else "bin"
 
 
-def _concatenate(parts: list[dict[str, np.ndarray]], requested: tuple[str, ...]) -> dict[str, np.ndarray]:
-    """Join per-node record mappings into one, preserving the no-missing-key contract.
+def _no_points(schema: list[dict[str, Any]], requested: tuple[str, ...], crs: CRS | None) -> PointRecords:
+    """Return the table for a window that reaches no node: zero rows, with the columns the schema declares.
 
     Args:
-        parts: one record mapping per node read.
+        schema: the manifest's ``schema``.
         requested: the resolved canonical dimension names.
+        crs: the dataset's CRS.
 
     Returns:
-        A single mapping, each dimension the concatenation of that dimension across nodes. An empty selection
-        gives zero-length arrays throughout.
+        An empty table holding a column for each requested dimension the dataset carries.
     """
-    if not parts:
-        return {name: STANDARD.empty(name) for name in requested}
-    return {name: np.concatenate([part[name] for part in parts]) for name in requested}
+    declared = {_canonical_name(str(entry["name"])) for entry in schema}
+    columns = {name: STANDARD.empty(name) for name in requested if name in declared}
+    return PointRecords.from_mapping({"x": [], "y": [], "z": [], **columns}, crs=crs)
 
 
 def read_window(
@@ -609,7 +598,8 @@ def read_window(
     requested = _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
     store = _store(source)
     manifest = _read_manifest(store)
-    return _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, requested=requested)
+    records = _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, requested=requested)
+    return records.as_dict(requested)
 
 
 def _validate_window(
@@ -644,7 +634,7 @@ def _validate_window(
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
     if bbox is not None:
         BBox.of(bbox)  # validates shape, finiteness and orientation; needs no dataset, so it runs before any read
-    return _records.resolve(dimensions)
+    return STANDARD.resolve(dimensions)
 
 
 def _window_from(
@@ -655,11 +645,12 @@ def _window_from(
     resolution: float | None,
     depth: int | None,
     requested: tuple[str, ...],
-) -> dict[str, np.ndarray]:
+    crs: CRS | None = None,
+) -> PointRecords:
     """Run a window against an already-loaded store and manifest, with pre-validated arguments.
 
-    Shared by :func:`read_window` and :func:`_read_window_with_crs`; both call :func:`_validate_window` first,
-    so this does no validation.
+    Shared by :func:`read_window` and :func:`_read_records`; both call :func:`_validate_window` first, so this
+    does no validation.
 
     Args:
         store: the dataset store.
@@ -668,39 +659,37 @@ def _window_from(
         resolution: see :func:`read_window`.
         depth: see :func:`read_window`.
         requested: the resolved dimension names from :func:`_validate_window`.
+        crs: the CRS to attach to the table.
 
     Returns:
-        The record-array mapping, as :func:`read_window` documents.
+        The selected points, clipped exactly to `bbox`. A node is fetched whole when its cube overlaps the box,
+        so the raw result over-includes.
     """
-    # An exact bbox clip needs x and y even when the caller did not ask for them; read them, then drop them.
-    needed = requested if bbox is None else tuple(dict.fromkeys(("x", "y", *requested)))
-
     data_type = str(manifest["dataType"])
     schema = manifest.get("schema", [])
     extension = _node_extension(data_type)
     hierarchy = _Hierarchy(store)
     keys = _select_nodes(hierarchy, _root_cube(manifest), bbox, _max_depth(manifest, resolution, depth))
+    if not keys:
+        return _no_points(schema, requested, crs)
 
-    parts = [_decode(store.read_bytes(f"ept-data/{key}.{extension}"), data_type, schema, needed) for key in keys]
-    arrays = _concatenate(parts, needed)
-    if bbox is not None:
-        arrays = _records.clip_to_box(arrays, bbox)
-        arrays = {name: arrays[name] for name in requested}
-    return arrays
+    records = PointRecords.concatenate(
+        [_decode(store.read_bytes(f"ept-data/{key}.{extension}"), data_type, schema, requested, crs) for key in keys]
+    )
+    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
 
 
-def _read_window_with_crs(
+def _read_records(
     source: Source,
     *,
     bbox: tuple[float, float, float, float] | None = None,
     resolution: float | None = None,
     depth: int | None = None,
     dimensions: tuple[str, ...] | None = None,
-) -> tuple[CRS | None, dict[str, np.ndarray]]:
-    """Read a window and the dataset's CRS from a single manifest read.
+) -> PointRecords:
+    """Read a window as a table carrying the dataset's CRS, from a single manifest read.
 
-    :class:`~pointclouds.points.PointCloud` needs both to build a windowed cloud; reading the manifest once
-    avoids a second fetch of ``ept.json`` on a remote source.
+    Reading the manifest once avoids a second fetch of ``ept.json`` on a remote source.
 
     Args:
         source: a path or URL to an ``ept.json`` or its directory.
@@ -710,11 +699,17 @@ def _read_window_with_crs(
         dimensions: see :func:`read_window`.
 
     Returns:
-        ``(crs, arrays)`` - the dataset's CRS (or ``None``) and the record-array mapping.
+        The selected points, in the dataset's CRS.
     """
     requested = _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
     store = _store(source)
     manifest = _read_manifest(store)
-    crs = _parse_crs(manifest)
-    arrays = _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, requested=requested)
-    return crs, arrays
+    return _window_from(
+        store,
+        manifest,
+        bbox=bbox,
+        resolution=resolution,
+        depth=depth,
+        requested=requested,
+        crs=_parse_crs(manifest),
+    )

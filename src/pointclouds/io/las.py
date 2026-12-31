@@ -25,7 +25,7 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds.errors import UnsupportedFormatError
-from pointclouds.io import _records
+from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
 __all__ = ["LasHeaderInfo", "read_header", "read_points", "read_points_chunked", "write"]
@@ -125,13 +125,27 @@ def read_points(path: str | Path, dimensions: tuple[str, ...] | None = None) -> 
         ValueError: when the suffix is neither ``.las`` nor ``.laz``.
         KeyError: when a requested dimension is not one this engine knows.
     """
+    records = _read_records(path, dimensions)
+    return records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
+
+
+def _read_records(
+    path: str | Path, dimensions: tuple[str, ...] | None = None, *, crs: CRS | None = None
+) -> PointRecords:
+    """Read the point records of a LAS/LAZ file as a table.
+
+    Args:
+        path: the file to open.
+        dimensions: see :func:`read_points`.
+        crs: the CRS to attach. The caller has usually parsed it from the header already, so it is passed in
+            rather than parsed a second time.
+
+    Returns:
+        The points, with only the dimensions the file's point format declares.
+    """
     resolved = _resolve(path)
-    requested = _records.resolve(dimensions)
-    las = laspy.read(resolved)
-    arrays = _records.extract(las, requested)
-    if dimensions is None:
-        arrays.update(_records.extract_extra(las))
-    return arrays
+    requested = STANDARD.resolve(dimensions)
+    return PointRecords.from_laspy(laspy.read(resolved), requested, extras=dimensions is None, crs=crs)
 
 
 def read_points_chunked(
@@ -160,13 +174,35 @@ def read_points_chunked(
         ValueError: when the suffix is neither ``.las`` nor ``.laz``, or ``points_per_iteration`` is not positive.
         KeyError: when a requested dimension is not one this engine knows.
     """
+    for records in _iter_records(path, points_per_iteration, dimensions):
+        yield records.as_dict(STANDARD.resolve(dimensions))
+
+
+def _iter_records(
+    path: str | Path,
+    points_per_iteration: int,
+    dimensions: tuple[str, ...] | None = None,
+    *,
+    crs: CRS | None = None,
+) -> Iterator[PointRecords]:
+    """Stream a LAS/LAZ file's records as tables of at most `points_per_iteration` points.
+
+    Args:
+        path: the file to open.
+        points_per_iteration: how many points each yielded table holds.
+        dimensions: see :func:`read_points_chunked`.
+        crs: the CRS to attach to each table.
+
+    Yields:
+        One table per chunk, in file order.
+    """
     resolved = _resolve(path)
     if points_per_iteration <= 0:
         raise ValueError(f"points_per_iteration must be positive; got {points_per_iteration!r}")
-    requested = _records.resolve(dimensions)
+    requested = STANDARD.resolve(dimensions)
     with laspy.open(resolved) as reader:
         for chunk in reader.chunk_iterator(points_per_iteration):
-            yield _records.extract(chunk, requested)
+            yield PointRecords.from_laspy(chunk, requested, crs=crs)
 
 
 def _point_format_for(attributes: dict[str, np.ndarray]) -> int:
