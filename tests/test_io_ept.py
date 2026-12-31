@@ -212,6 +212,12 @@ class TestRejections:
         with pytest.raises(FileNotFoundError, match="ept.json"):
             ept.read_window(tmp_path)
 
+    @pytest.mark.parametrize("bbox", [(0.0, 0.0, float("inf"), 1.0), (-float("inf"), 0.0, 1.0, 1.0)])
+    def test_an_infinite_bbox_is_refused(self, sample_ept, bbox):
+        """The box is compared with octree cubes, so a reader needs real corners; `filter` takes open sides."""
+        with pytest.raises(ValueError, match="corners must be finite"):
+            ept.read_window(sample_ept, bbox=bbox)
+
     def test_a_non_finite_bbox_is_refused(self, sample_ept):
         """`nan`/`inf` corners are rejected before any node is fetched."""
         with pytest.raises(ValueError, match="finite"):
