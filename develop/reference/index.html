@@ -882,6 +882,8 @@
       
         
       
+        
+      
     
     
     
@@ -953,6 +955,34 @@
     
   
     ADR-0001 Separate distribution
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0002-one-way-layers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0002 One-way layers
   
 
     
@@ -138650,6 +138680,68 @@ often a misspelling. It is also a <code>KeyError</code>, which is what the packa
 <p>What every format fills in, and the registry that finds the right one for a source. A format is added by writing a
 reader or a writer on one of these interfaces; another package advertises it in the entry-point group
 <code>pointclouds.formats</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Reads</th>
+<th>Header first</th>
+<th>Writes</th>
+<th>CRS</th>
+<th>From a URL</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LAS, LAZ</td>
+<td>in chunks</td>
+<td>yes</td>
+<td>in parts</td>
+<td>yes</td>
+<td>no</td>
+</tr>
+<tr>
+<td>COPC</td>
+<td>in windows</td>
+<td>yes</td>
+<td>whole, as <code>.copc.laz</code></td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+<tr>
+<td>EPT</td>
+<td>in windows</td>
+<td>yes</td>
+<td>no</td>
+<td>yes</td>
+<td>yes</td>
+</tr>
+<tr>
+<td><code>.splat</code>, 3DGS <code>.ply</code></td>
+<td>whole</td>
+<td>no</td>
+<td>whole</td>
+<td>no</td>
+<td>no</td>
+</tr>
+<tr>
+<td>plain <code>.ply</code>, <code>.pcd</code></td>
+<td>whole</td>
+<td>no</td>
+<td>whole</td>
+<td>in a comment</td>
+<td>no</td>
+</tr>
+<tr>
+<td><code>.xyz</code>, <code>.txt</code>, <code>.csv</code></td>
+<td>whole</td>
+<td>no</td>
+<td>whole</td>
+<td>no</td>
+<td>no</td>
+</tr>
+</tbody>
+</table>
 <p>A caller who does not know what a source is opens it and asks the reader what it can do:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pointclouds.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">FORMATS</span><span class="p">,</span> <span class="n">Window</span><span class="p">,</span> <span class="n">WindowedReader</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
