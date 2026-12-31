@@ -1,9 +1,10 @@
 """Tell the points on the terrain from everything standing on it.
 
 - :class:`PmfGroundClassifier` shaves objects off a grid of lowest points with windows of growing size. The one to try
-  first: it copes with slopes and with buildings of different sizes, and runs tile by tile.
+  first: it copes with buildings of different sizes and with cliffs, and runs tile by tile. Where the terrain is
+  steeper than its `slope` setting it loses ground.
 - :class:`AxelssonGroundClassifier` starts from a few sure ground points and adds those that fit the surface through
-  them. It keeps breaks in the terrain sharper, and is slower.
+  them. It loses less on steep hills, needs the whole cloud, and is slower.
 - :class:`ZhangGroundClassifier` is the first with a single window: fast, for fairly flat terrain.
 
 All of them trust the lowest points, so remove or label noise below the ground first; see
@@ -26,6 +27,8 @@ from pointclouds.ops.base import Operation, Scope, require_positive
 from pointclouds.records import PointRecords
 
 if TYPE_CHECKING:
+    from scipy.spatial import Delaunay
+
     from pointclouds.points import PointCloud
 
 __all__ = [
@@ -278,10 +281,12 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
 class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"):
     """Progressive densification of a triangulated surface (after Axelsson 2000).
 
-    The lowest point of each large cell is taken for ground, and the surface through those is triangulated. Then the
-    lowest points of cells half as large are compared with it, and those that fit join it: a point fits when it is
-    close to the triangle over or under it and is seen from the triangle's corners at a low angle. The cells are halved
-    again until they reach `resolution`, and at the end every point that fits the surface is ground.
+    The lowest point of each large cell is taken for ground, unless it stands out above those around it, and the surface
+    through them is triangulated. Then the lowest points of cells half as large are compared with it, and those that fit
+    join it: a point fits when it is close to the triangle over or under it and is seen from the triangle's corners at a
+    low angle, or when that is true of its mirror image about a corner, which is how the ground is followed over the
+    edge of a cliff. The cells are halved again until they reach `resolution`, and at the end every point that fits the
+    surface is ground.
 
     Going from large cells to small ones is what tells a low wall from the ground. From the far corners of a large
     triangle it is seen at a low angle as well, but then the lowest point nearby is one beside it. It is judged when the
@@ -343,7 +348,7 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
             return np.empty(0, dtype=np.uint8)
         records.require_finite()
         xyz = records.stack() - [records.x.min(), records.y.min(), 0.0]
-        ground = self._lowest(records, self.seed_size)
+        ground = self._seeds(records, xyz)
         frame = self._frame(xyz, ground)
         size = self.seed_size / 2
         while size >= self.resolution:
@@ -353,6 +358,36 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
         rest = np.flatnonzero(~ground)
         ground[rest] = self._fits(np.vstack([frame, xyz[ground]]), xyz[rest])
         return self._codes(ground)
+
+    def _seeds(self, records: PointRecords, xyz: np.ndarray) -> np.ndarray:
+        """Return the mask of the first ground points: the lowest of each large cell, without those on an object.
+
+        A cell at the edge of the cloud can be cut so small that a house fills it, and its lowest point is on the roof.
+        Such a point is well above the plane through the first points around it, and well above most of them too. On a
+        slope only the second is true, and beside a roof only the first. A point on a hill top that is left out here
+        joins the ground later like any other.
+
+        Args:
+            records: the points.
+            xyz: the same points as `(N, 3)`, counted from the lower left corner of the cloud.
+
+        Returns:
+            `(N,)` boolean array.
+        """
+        from pointclouds.index import SpatialIndex
+
+        seeds = self._lowest(records, self.seed_size)
+        first = np.flatnonzero(seeds)
+        if len(first) > 3:
+            _, around = SpatialIndex(xyz[first, :2]).neighbours(min(8, len(first) - 1))
+            height, heights = xyz[first, 2], xyz[first, 2][around]
+            apart = xyz[first[around], :2] - xyz[first, None, :2]
+            # The plane is written as z = c + a * dx + b * dy from the point in question, so c is its height there.
+            plane = np.linalg.pinv(np.dstack([np.ones(around.shape), apart])) @ heights[:, :, None]
+            above_plane = height - plane[:, 0, 0] > self.max_distance
+            above_most = np.median(height[:, None] - heights, axis=1) > self.max_distance
+            seeds[first[above_plane & above_most]] = False
+        return seeds
 
     @staticmethod
     def _lowest(records: PointRecords, size: float) -> np.ndarray:
@@ -397,9 +432,14 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
     def _fits(self, ground: np.ndarray, others: np.ndarray) -> np.ndarray:
         """Decide which points fit the surface through the ground.
 
+        A point that does not fit is given a second chance. Beside a cliff the triangles run from its foot to its top,
+        and the ground between their corners and the edge is far above or below them. Such a point is mirrored about
+        the corner on its own level, the highest when it is above the triangle and the lowest when it is below. From
+        the edge of a cliff that lands on the ground behind it, and from a roof deep under the ground.
+
         Args:
             ground: `(M, 3)` points of the surface.
-            others: `(K, 3)` points to judge, all within the hull of the ground.
+            others: `(K, 3)` points to judge.
 
         Returns:
             `(K,)` boolean array.
@@ -407,13 +447,36 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
         from scipy.spatial import Delaunay
 
         surface = Delaunay(ground[:, :2])
-        corners = ground[surface.simplices[surface.find_simplex(others[:, :2])]]
+        fits, level = self._compare(surface, ground, others)
+        doubtful = np.flatnonzero(~fits)
+        fits[doubtful], _ = self._compare(surface, ground, 2 * level[doubtful] - others[doubtful])
+        return fits
+
+    def _compare(self, surface: Delaunay, ground: np.ndarray, others: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Compare points with the triangle over or under each.
+
+        Args:
+            surface: the triangles joining the ground.
+            ground: `(M, 3)` points of the surface.
+            others: `(K, 3)` points to judge.
+
+        Returns:
+            `(fits, level)`: whether each point fits, `(K,)`, and the corner of its triangle nearest to its own level,
+            `(K, 3)`: the highest for a point above the triangle, the lowest for one below. A point beside the surface
+            does not fit.
+        """
+        triangle = surface.find_simplex(others[:, :2])
+        corners = ground[surface.simplices[triangle]]
         normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
-        normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-        distance = np.abs(((others - corners[:, 0]) * normal).sum(axis=1))
+        normal /= np.linalg.norm(normal, axis=1, keepdims=True) * np.sign(normal[:, 2:])
+        height = ((others - corners[:, 0]) * normal).sum(axis=1)
+        distance = np.abs(height)
         reach = np.linalg.norm(others[:, None, :] - corners, axis=2).min(axis=1)
         angle = np.degrees(np.arcsin(np.clip(distance / np.maximum(reach, 1e-12), 0.0, 1.0)))
-        return (distance <= self.tolerance) | ((distance <= self.max_distance) & (angle <= self.max_angle))
+        fits = (distance <= self.tolerance) | ((distance <= self.max_distance) & (angle <= self.max_angle))
+        z = corners[:, :, 2]
+        level = np.where(height > 0, z.argmax(axis=1), z.argmin(axis=1))
+        return fits & (triangle >= 0), corners[np.arange(len(others)), level]
 
 
 def classify_ground(

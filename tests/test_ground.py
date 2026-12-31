@@ -86,6 +86,38 @@ class TestOnSlopingGround:
         np.testing.assert_array_equal(shuffled, codes[order])
 
 
+@pytest.mark.parametrize(
+    "classifier", [PMF, AXELSSON, AxelssonGroundClassifier()], ids=["pmf", "axelsson 30", "axelsson"]
+)
+@pytest.mark.parametrize(("extent", "house"), [(66, 6), (66, 10), (70, 10), (70, 15), (75, 15), (25, 5)])
+def test_a_house_in_the_corner_of_the_cloud_is_no_ground(classifier, extent, house):
+    """It can be all there is of a cell at the edge, and so hold the lowest point of it."""
+    rng = np.random.default_rng(extent + house)
+    x, y = rng.uniform(0, extent, (2, 4 * extent**2))
+    roof = (x > extent - house) & (y > extent - house)
+    cloud = PointCloud(x, y, 0.05 * x + 6.0 * roof + rng.normal(0, 0.03, len(x)))
+
+    codes = cloud.classify_ground(method=classifier)
+
+    assert (codes[roof] == 1).all()
+    assert (codes[~roof] == 2).mean() > 0.99
+
+
+def test_a_long_house_along_the_edge_and_a_cliff():
+    """Several roofs beside each other hold each other up no more than one does; both levels of a cliff are ground."""
+    rng = np.random.default_rng(40)
+    x, y = rng.uniform(0, 100, (2, 40_000))
+    noise = rng.normal(0, 0.03, 40_000)
+    roof = (y > 88) & (x > 20) & (x < 80)
+
+    beside = PointCloud(x, y, 6.0 * roof + noise).classify_ground(method=AxelssonGroundClassifier())
+    cliff = PointCloud(x, y, 15.0 * (x > 47) + noise).classify_ground(method=AxelssonGroundClassifier())
+
+    assert (beside[roof] == 1).all()
+    assert (beside[~roof] == 2).mean() > 0.99
+    assert (cliff == 2).mean() > 0.99
+
+
 def test_one_window_is_not_enough_for_this_town(town):
     """What the multi-scale filter adds: the single window either misses the hall or eats the slope."""
     cloud, ground = town
@@ -173,7 +205,7 @@ class TestAxelsson:
         xyz = np.random.default_rng(5).uniform(0, [60, 90, 5], (200, 3))
         classifier = AxelssonGroundClassifier(seed_size=20.0)
 
-        frame = classifier._frame(xyz, classifier._lowest(PointRecords(*xyz.T), 20.0))
+        frame = classifier._frame(xyz, classifier._seeds(PointRecords(*xyz.T), xyz))
 
         width, height = xyz[:, :2].max(axis=0)
         assert frame[:, :2].min(axis=0).tolist() == [-20.0, -20.0]
@@ -187,7 +219,7 @@ class TestAxelsson:
         assert cloud.classify_ground(method="axelsson").tolist() == [2] * n
 
     def test_a_finer_resolution_follows_the_terrain_more_closely(self):
-        """On gentle waves 60 long, cells of 10 lose a third of the ground and cells of 1 next to none."""
+        """On gentle waves 60 long, cells of 10 lose a good part of the ground and cells of 1 next to none."""
         gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(0, 60, 1.0), np.arange(0, 60, 1.0)))
         cloud = PointCloud(gx, gy, 2 * np.sin(gx / 10))
 
@@ -195,7 +227,7 @@ class TestAxelsson:
             (cloud.classify_ground(method=AxelssonGroundClassifier(resolution=r)) == 2).mean() for r in (10.0, 1.0)
         )
 
-        assert coarse < 0.7
+        assert coarse < 0.8
         assert fine > 0.97
 
 
