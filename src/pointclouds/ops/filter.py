@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError
+from pointclouds.geometry import BBox
 
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
@@ -39,7 +40,7 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
         ``(N,)`` boolean mask, ``True`` where the point falls within ``bbox``.
 
     Raises:
-        ValueError: when ``bbox`` is not four numbers with ``xmin <= xmax`` and ``ymin <= ymax``.
+        ValueError: when ``bbox`` is not four finite numbers with ``xmin <= xmax`` and ``ymin <= ymax``.
 
     Examples:
         >>> import numpy as np
@@ -48,10 +49,7 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
         >>> bbox_mask(x, y, (4.0, -1.0, 10.0, 1.0)).tolist()
         [False, True, True]
     """
-    xmin, ymin, xmax, ymax = bbox
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax) with min <= max; got {bbox}")
-    return (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+    return BBox.of(bbox).contains(x, y)
 
 
 def build_mask(

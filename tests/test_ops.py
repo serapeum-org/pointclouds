@@ -52,8 +52,20 @@ class TestFilter:
 
     def test_a_malformed_bbox_is_refused(self, attributed_cloud):
         """A bbox whose min exceeds its max is refused rather than silently emptied."""
-        with pytest.raises(ValueError, match="min <= max"):
+        with pytest.raises(ValueError, match="bbox is inverted"):
             attributed_cloud.filter(bbox=(2.0, 0.0, 1.0, 1.0))
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_a_non_finite_bbox_is_refused(self, attributed_cloud, operation):
+        """A NaN corner is rejected as the readers reject it, not answered with a silently empty cloud."""
+        with pytest.raises(ValueError, match="corners must be finite"):
+            getattr(attributed_cloud, operation)(bbox=(float("nan"), 0.0, 1.0, 1.0))
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_a_bbox_of_the_wrong_length_is_refused(self, attributed_cloud, operation):
+        """Three values get the package's own message, not Python's unpacking error."""
+        with pytest.raises(ValueError, match=r"bbox must be \(xmin, ymin, xmax, ymax\); got 3 value"):
+            getattr(attributed_cloud, operation)(bbox=(0.0, 0.0, 1.0))
 
     def test_criteria_are_anded_together(self, attributed_cloud):
         """Each criterion narrows the result; here class 2 AND return number 2 leaves one point."""
