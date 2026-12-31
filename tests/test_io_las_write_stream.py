@@ -13,7 +13,11 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
 from pointclouds.io import _records, las
+from pointclouds.io.base import Encoding
+from pointclouds.io.las import LasReader, LasWriter
+from pointclouds.records import PointRecords
 
 ORIGIN = (155000.0, 463000.0)
 
@@ -467,3 +471,106 @@ class TestInputValidationEdges:
                 np.zeros(3),
                 attributes={"cube": np.zeros((3, 2, 2), dtype=np.uint8)},
             )
+
+
+class TestWritingInParts:
+    """`LasWriter.open` gives a sink that takes a table at a time."""
+
+    @pytest.fixture
+    def records(self) -> PointRecords:
+        """100 points with a standard attribute, a colour, a scalar extra and a vector extra."""
+        rng = np.random.default_rng(3)
+        return PointRecords(
+            *(rng.integers(0, 100_000, (3, 100)) * 0.01),
+            {
+                "intensity": rng.integers(0, 60_000, 100),
+                "red": rng.integers(0, 60_000, 100),
+                "amplitude": rng.uniform(0, 1, 100),
+                "normal": rng.uniform(-1, 1, (100, 3)).astype(np.float32),
+            },
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize("suffix", [".las", ".laz"])
+    @pytest.mark.parametrize("size", [1, 33, 100])
+    def test_it_gives_the_file_a_whole_write_gives(self, records, tmp_path, suffix, size):
+        """Header, points and attributes, whatever the size of the parts."""
+        whole, parts = tmp_path / f"whole{suffix}", tmp_path / f"parts{suffix}"
+        LasWriter().write(records, whole)
+
+        with LasWriter().open(parts, records) as sink:
+            for chunk in records.chunks(size):
+                sink.write(chunk)
+
+        assert LasReader(parts).header == LasReader(whole).header
+        np.testing.assert_array_equal(LasReader(parts).read().to_structured(), LasReader(whole).read().to_structured())
+
+    def test_a_file_is_copied_through_without_being_held(self, records, tmp_path):
+        """From `iter_chunks` into a sink; stored as the original was, the copy equals it to the last digit."""
+        original, copy = LasReader(LasWriter().write(records, tmp_path / "original.laz")), tmp_path / "copy.laz"
+        chunks = original.iter_chunks(30)
+        first = next(chunks)
+
+        with LasWriter().open(copy, first, original.encoding) as sink:
+            sink.write(first)
+            for chunk in chunks:
+                sink.write(chunk)
+
+        np.testing.assert_array_equal(LasReader(copy).read().to_structured(), original.read().to_structured())
+
+    def test_an_offset_the_points_have_left_behind_is_not_used(self, records, tmp_path):
+        """2,000 km at a step of 0.1 mm is more than 32 bits hold. The step stays, and the axis that fits as well."""
+        near = LasReader(LasWriter().write(records, tmp_path / "near.laz", scales=(1e-4,) * 3, offsets=(1, 2, 3)))
+        far = records.with_coordinates(records.x + 2_000_000, records.y, records.z)
+
+        moved = LasReader(LasWriter().write(far, tmp_path / "far.laz", near.encoding))
+
+        assert moved.header.scales == near.header.scales == (1e-4,) * 3
+        assert moved.header.offsets == (far.x.min(), 2.0, 3.0)
+        np.testing.assert_allclose(moved.read().x, far.x, atol=1e-4)
+
+    def test_what_the_caller_asks_for_wins_over_the_encoding(self, records, tmp_path):
+        """And an encoding of another format means nothing here."""
+        stored = Encoding("las", {"scales": (0.5, 0.5, 0.5), "offsets": (7, 7, 7)})
+        other = Encoding("e57", {"scales": (0.5, 0.5, 0.5)})
+
+        asked = LasReader(
+            LasWriter().write(records, tmp_path / "a.las", stored, scales=(0.001,) * 3, offsets=(1, 1, 1))
+        )
+        plain = LasReader(LasWriter().write(records, tmp_path / "b.las", other))
+
+        assert (asked.header.scales, asked.header.offsets) == ((0.001,) * 3, (1.0, 1.0, 1.0))
+        assert plain.header.scales == (0.01,) * 3
+
+    def test_a_table_with_other_attributes_is_refused(self, records, tmp_path):
+        """They would be written as zeros, or lost, without a word."""
+        sink = LasWriter().open(tmp_path / "out.laz", records)
+        without = records.select(("intensity",))
+
+        with pytest.raises(MissingDimensionError, match=r"'out.laz' needs the attributes .*'red'.*this one has"):
+            sink.write(without)
+        sink.abandon()
+
+    def test_a_failed_write_leaves_no_file(self, records, tmp_path):
+        """Half a file would read as a whole one."""
+        with pytest.raises(RuntimeError, match="half way"), LasWriter().open(tmp_path / "half.laz", records) as sink:
+            sink.write(records)
+            raise RuntimeError("half way")
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_nothing_written_gives_an_empty_file(self, records, tmp_path):
+        """A pipeline that kept no point still leaves a valid file."""
+        with LasWriter().open(tmp_path / "none.laz", records):
+            pass
+
+        assert LasReader(tmp_path / "none.laz").header.count == 0
+
+    def test_an_unknown_option_is_refused(self, records, tmp_path):
+        """A typo must not change nothing."""
+        writer = LasWriter()
+
+        with pytest.raises(TypeError, match=r"no option\(s\) \['scale'\]"):
+            writer.write(records, tmp_path / "out.laz", scale=0.001)
+        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
+            writer.write(records, tmp_path / "out.xyz")

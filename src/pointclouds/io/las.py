@@ -1,13 +1,16 @@
-"""laspy-backed LAS/LAZ engine: header-first read, chunked record read, write.
+"""LAS and LAZ files, read and written with laspy.
 
-Entry points, deliberately separate, because the split is the point of the design:
+:class:`LasReader` keeps three things apart, because the split is the point of the design:
 
-- :func:`read_header` opens the file and returns metadata only. No point record is decompressed, so the cost is
-  constant whatever the file's size - a 40 GB tile answers as fast as a 40 KB one.
-- :func:`read_points` decompresses the record arrays whole, optionally only the dimensions asked for.
-- :func:`read_points_chunked` streams the record arrays a fixed number of points at a time, for a plain (not
-  COPC/EPT-indexed) tile too large to materialise at once.
-- :func:`write` writes a cloud back out as `.las` / `.laz`, round-tripping the attribute table and CRS.
+- its `header` holds metadata only. No point record is decompressed, so the cost is constant whatever the file's
+  size - a 40 GB tile answers as fast as a 40 KB one;
+- :meth:`~LasReader.read` decompresses the record arrays whole, optionally only the dimensions asked for;
+- :meth:`~LasReader.iter_chunks` goes through them a fixed number of points at a time, for a tile without an octree
+  that is too large to hold at once.
+
+:class:`LasWriter` writes a cloud back out as `.las` / `.laz`, attributes and CRS included, whole or in parts.
+:func:`read_header`, :func:`read_points`, :func:`read_points_chunked` and :func:`write` are the same as functions that
+take and return plain arrays.
 
 Everything here imports with the core dependency set (numpy, laspy, pyproj). Spatially-indexed windowed reads
 live in :mod:`pointclouds.io.copc` (COPC) and :mod:`pointclouds.io.ept` (EPT). Every reader builds the same point
@@ -16,19 +19,31 @@ table, :class:`pointclouds.records.PointRecords`, so they agree on names, dtypes
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Self
 
 import laspy
 import numpy as np
 from pyproj import CRS
 
-from pointclouds.errors import UnsupportedFormatError
+from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
+from pointclouds.io.base import ChunkedReader, ChunkedWriter, Encoding, Format, Sink
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
-__all__ = ["LasHeaderInfo", "read_header", "read_points", "read_points_chunked", "write"]
+__all__ = [
+    "FORMAT",
+    "LasHeaderInfo",
+    "LasReader",
+    "LasSink",
+    "LasWriter",
+    "read_header",
+    "read_points",
+    "read_points_chunked",
+    "write",
+]
 
 _SUFFIXES = {".las", ".laz"}
 
@@ -46,6 +61,8 @@ class LasHeaderInfo:
         dimensions: every dimension name the point format declares, in file order.
         version: the LAS version string, e.g. ``"1.4"``.
         point_format: the point format id, e.g. ``3``.
+        scales: the step each axis is stored in. A coordinate is kept as a whole number of them.
+        offsets: what is subtracted from each axis before that.
     """
 
     count: int
@@ -54,6 +71,34 @@ class LasHeaderInfo:
     dimensions: tuple[str, ...]
     version: str
     point_format: int
+    scales: tuple[float, ...] = field(default=(0.01, 0.01, 0.01), kw_only=True)
+    offsets: tuple[float, ...] = field(default=(0.0, 0.0, 0.0), kw_only=True)
+
+    @classmethod
+    def from_laspy(cls, header: laspy.LasHeader, **more: Any) -> Self:
+        """Take the metadata out of an open file's header.
+
+        Args:
+            header: the header laspy read.
+            **more: the fields a subclass adds.
+
+        Returns:
+            The metadata, independent of the open file.
+        """
+        return cls(
+            count=int(header.point_count),
+            bounds=(float(header.x_min), float(header.y_min), float(header.x_max), float(header.y_max)),
+            # prefer_wkt=True (also laspy's default): an OGC-WKT VLR wins over the legacy GeoTIFF-key VLR when a file
+            # carries both. Stated explicitly so the choice survives a laspy default change, and so that every format
+            # resolves the CRS in the same way.
+            crs=header.parse_crs(prefer_wkt=True),
+            dimensions=tuple(str(name) for name in header.point_format.dimension_names),
+            version=str(header.version),
+            point_format=int(header.point_format.id),
+            scales=tuple(float(step) for step in header.scales),
+            offsets=tuple(float(shift) for shift in header.offsets),
+            **more,
+        )
 
 
 def _resolve(path: str | Path) -> Path:
@@ -77,6 +122,295 @@ def _resolve(path: str | Path) -> Path:
     return resolved
 
 
+class LasReader(ChunkedReader):
+    """Reads a `.las` or `.laz` file.
+
+    Examples:
+        - The header answers before a point is read:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> path = Path(tempfile.mkdtemp()) / "five.laz"
+            >>> write(path, np.arange(5.0), np.zeros(5), np.zeros(5))
+            >>> reader = LasReader(path)
+            >>> reader.header.count, reader.header.bounds
+            (5, (0.0, 0.0, 4.0, 0.0))
+            >>> [len(chunk) for chunk in reader.iter_chunks(2)]
+            [2, 2, 1]
+
+            ```
+    """
+
+    def _read_header(self) -> LasHeaderInfo:
+        """Read the header, touching no point record.
+
+        Raises:
+            FileNotFoundError: when the file does not exist.
+            UnsupportedFormatError: when its suffix is neither `.las` nor `.laz`.
+        """
+        with laspy.open(_resolve(self.source)) as reader:
+            return LasHeaderInfo.from_laspy(reader.header)
+
+    @property
+    def encoding(self) -> Encoding:
+        """The scales and offsets of the file, which written back give the same coordinates to the last digit."""
+        header = self.header
+        assert isinstance(header, LasHeaderInfo)  # noqa: S101 - a LAS file always has one
+        return Encoding("las", {"scales": header.scales, "offsets": header.offsets})
+
+    def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
+        """Read every point.
+
+        Args:
+            dimensions: the standard dimensions to read, in any case. `None` reads all of them and every extra
+                (`ExtraBytes`) dimension the file carries.
+
+        Returns:
+            The points in the file's CRS, with only the dimensions its point format declares.
+
+        Raises:
+            FileNotFoundError: when the file does not exist.
+            UnsupportedFormatError: when its suffix is neither `.las` nor `.laz`.
+            UnknownDimensionError: when a dimension is not one this package knows.
+        """
+        path, requested = _resolve(self.source), STANDARD.resolve(None if dimensions is None else tuple(dimensions))
+        return PointRecords.from_laspy(laspy.read(path), requested, extras=dimensions is None, crs=self._crs)
+
+    def iter_chunks(self, size: int, dimensions: Iterable[str] | None = None) -> Iterator[PointRecords]:
+        """Read the points a number at a time, never holding the whole file.
+
+        Args:
+            size: how many points each table holds; the last holds what remains.
+            dimensions: see :meth:`read`.
+
+        Yields:
+            One table per chunk, in file order.
+
+        Raises:
+            FileNotFoundError: when the file does not exist.
+            UnsupportedFormatError: when its suffix is neither `.las` nor `.laz`.
+            UnknownDimensionError: when a dimension is not one this package knows.
+            ValueError: when `size` is not positive.
+        """
+        path = _resolve(self.source)
+        if size <= 0:
+            raise ValueError(f"points_per_iteration must be positive; got {size!r}")
+        requested, crs = STANDARD.resolve(None if dimensions is None else tuple(dimensions)), self._crs
+        with laspy.open(path) as reader:
+            for chunk in reader.chunk_iterator(size):
+                yield PointRecords.from_laspy(chunk, requested, extras=dimensions is None, crs=crs)
+
+    @property
+    def _crs(self) -> CRS | None:
+        """The CRS in the header, which is read once and kept."""
+        return None if self.header is None else self.header.crs
+
+
+class LasSink(Sink):
+    """Writes point tables to one `.las` or `.laz` file, one after another.
+
+    Built by :meth:`LasWriter.open`. The file has the attributes of the table it was opened with, and every table
+    written has to carry the same ones.
+    """
+
+    def __init__(self, path: Path, header: laspy.LasHeader, attributes: tuple[str, ...]) -> None:
+        """Create the file.
+
+        Args:
+            path: the file to write.
+            header: its header, with the extra dimensions declared.
+            attributes: the attributes every table has to carry.
+        """
+        self.path = path
+        self._attributes = attributes
+        self._file = laspy.open(str(path), mode="w", header=header)
+
+    def write(self, records: PointRecords) -> None:
+        """Add points to the file.
+
+        Args:
+            records: the points, with the attributes the file was opened for.
+
+        Raises:
+            MissingDimensionError: when an attribute of the file is missing, or there is one the file does not have. It
+                is also a `ValueError`.
+            OverflowError: when a value does not fit the stored representation; see :meth:`LasWriter.open`.
+        """
+        if set(records.attributes) != set(self._attributes):
+            raise MissingDimensionError(
+                f"every table written to {self.path.name!r} needs the attributes {sorted(self._attributes)}; this one "
+                f"has {sorted(records.attributes)}"
+            )
+        points = laspy.ScaleAwarePointRecord.zeros(len(records), header=self._file.header)
+        points.x, points.y, points.z = records.x, records.y, records.z
+        for name, values in records.attributes.items():
+            points[name] = values
+        self._file.write_points(points)
+
+    def close(self) -> Path:
+        """Finish the file: the header gets the point count and the extent.
+
+        Returns:
+            The path written.
+        """
+        self._file.close()
+        return self.path
+
+    def abandon(self) -> None:
+        """Remove the unfinished file."""
+        self._file.close()
+        self.path.unlink(missing_ok=True)
+
+
+class LasWriter(ChunkedWriter):
+    """Writes a `.las` or `.laz` file, whole or in parts.
+
+    The suffix picks the container: `.laz` is LAZ-compressed (via the core `lazrs` backend), `.las` is not. The output
+    is always LAS 1.4, in the smallest point format that holds the attributes present, so a cloud with RGB or NIR keeps
+    it. A standard dimension goes to its LAS field; any other attribute is written as an `ExtraBytes` dimension of its
+    own dtype.
+
+    **A written file carries every dimension its point format declares.** All of 6, 7 and 8 mandate `gps_time` (7 and 8
+    add RGB, 8 adds NIR). One the cloud does not carry is written zero-filled, so reading the file back shows it as
+    present.
+
+    Examples:
+        - A file written in parts, none of which knows of the others:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5), {"intensity": np.arange(5)})
+            >>> path = Path(tempfile.mkdtemp()) / "parts.laz"
+            >>> with LasWriter().open(path, records) as sink:
+            ...     for chunk in records.chunks(2):
+            ...         sink.write(chunk)
+            >>> LasReader(path).read().column("intensity").tolist()
+            [0, 1, 2, 3, 4]
+
+            ```
+    """
+
+    def open(
+        self,
+        path: str | Path,
+        template: PointRecords,
+        encoding: Encoding | None = None,
+        *,
+        scales: tuple[float, float, float] | None = None,
+        offsets: tuple[float, float, float] | None = None,
+        **options: Any,
+    ) -> LasSink:
+        """Start a file.
+
+        Args:
+            path: the file to write; its suffix decides whether it is compressed.
+            template: a table with the attributes and the CRS the file will have. Its points are not written, but where
+                they lie decides the offsets when none are given.
+            encoding: the scales and offsets of the LAS file the points came from. With the same ones every coordinate
+                is stored as the whole number it was. An offset the points have moved too far away from is not used.
+            scales: the step coordinates are rounded to, per axis; `None` means those of `encoding`, or 0.01.
+            offsets: the number subtracted from each axis before it is stored; `None` means those of `encoding`, or the
+                lowest coordinate of `template`, which keeps the stored integers in range.
+            **options: none are known.
+
+        Returns:
+            The sink to write to.
+
+        Raises:
+            UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
+            ValueError: when an extra dimension has more than two axes.
+            TypeError: when an option is not known.
+        """
+        if options:
+            raise TypeError(f"a LAS file has no option(s) {sorted(options)}; it takes scales and offsets")
+        resolved = Path(path)
+        if resolved.suffix.lower() not in _SUFFIXES:
+            raise UnsupportedFormatError(
+                f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}"
+            )
+        header = laspy.LasHeader(version="1.4", point_format=self._point_format_for(template))
+        stored = encoding.options if encoding is not None and encoding.format == "las" else {}
+        scales = scales or stored.get("scales") or (0.01, 0.01, 0.01)
+        header.scales = np.asarray(scales, dtype=np.float64)
+        header.offsets = np.asarray(offsets or self._offsets_for(template, scales, stored.get("offsets")), np.float64)
+        if template.crs is not None:
+            header.add_crs(template.crs)
+        self._declare_extras(header, template)
+        return LasSink(resolved, header, tuple(template.attributes))
+
+    @staticmethod
+    def _point_format_for(records: PointRecords) -> int:
+        """Pick the smallest LAS 1.4 point format that carries the attributes present.
+
+        Args:
+            records: the points to be written.
+
+        Returns:
+            A point format id: `8` when `nir` is present, `7` when RGB is present, else `6`. All three are the LAS 1.4
+            formats with `gps_time` and the wide (16-bit) class/return fields, so the canonical attribute table
+            round-trips without truncation.
+        """
+        if "nir" in records:
+            return 8
+        if any(channel in records for channel in ("red", "green", "blue")):
+            return 7
+        return 6
+
+    @staticmethod
+    def _offsets_for(
+        records: PointRecords, scales: Sequence[float], stored: Sequence[float] | None
+    ) -> tuple[float, ...]:
+        """Choose the offset of each axis.
+
+        Args:
+            records: the points to be written.
+            scales: the step of each axis.
+            stored: the offsets of the file the points came from, or `None`.
+
+        Returns:
+            The stored offset where the points still fit around it, else the lowest coordinate, z included. Zeros for a
+            table with no points.
+        """
+        if not len(records):
+            return (0.0, 0.0, 0.0) if stored is None else tuple(stored)
+        chosen = []
+        for axis, (values, scale) in enumerate(zip((records.x, records.y, records.z), scales, strict=True)):
+            low, high = float(values.min()), float(values.max())
+            if stored is not None and max(abs(low - stored[axis]), abs(high - stored[axis])) / scale < 2**31 - 1:
+                low = stored[axis]
+            chosen.append(low)
+        return tuple(chosen)
+
+    @staticmethod
+    def _declare_extras(header: laspy.LasHeader, records: PointRecords) -> None:
+        """Declare every attribute that is no standard dimension as an `ExtraBytes` dimension.
+
+        Args:
+            header: the header to add them to.
+            records: the points to be written.
+
+        Raises:
+            ValueError: when one has more than two axes (a scalar or a vector per point can be stored, no more).
+        """
+        for name, values in records.attributes.items():
+            if name in STANDARD:
+                continue
+            if values.ndim > 2:
+                raise ValueError(
+                    f"{name!r} extra dimension has {values.ndim} axes; write supports a scalar (N,) or vector "
+                    f"(N, k) ExtraBytes dimension only"
+                )
+            # A vector (N, k) extra is declared as a k-element field; a scalar (N,) extra as its plain dtype.
+            extra_type = np.dtype((values.dtype, values.shape[1])) if values.ndim > 1 else values.dtype
+            header.add_extra_dim(laspy.ExtraBytesParams(name=name, type=extra_type))
+
+
+#: LAS and LAZ, as the registry knows them.
+FORMAT = Format("las", frozenset(_SUFFIXES), LasReader, LasWriter)
+
+
 def read_header(path: str | Path) -> LasHeaderInfo:
     """Read the header of a LAS/LAZ file, touching no point records.
 
@@ -90,20 +424,9 @@ def read_header(path: str | Path) -> LasHeaderInfo:
         FileNotFoundError: when the path does not exist.
         ValueError: when the suffix is neither ``.las`` nor ``.laz``.
     """
-    resolved = _resolve(path)
-    with laspy.open(resolved) as reader:
-        header = reader.header
-        return LasHeaderInfo(
-            count=int(header.point_count),
-            bounds=(float(header.x_min), float(header.y_min), float(header.x_max), float(header.y_max)),
-            # prefer_wkt=True (also laspy's default): an OGC-WKT VLR wins over the legacy GeoTIFF-key VLR when a
-            # file carries both. Stated explicitly so the choice survives a laspy default change, and so COPC and
-            # EPT CRS resolution visibly match this one.
-            crs=header.parse_crs(prefer_wkt=True),
-            dimensions=tuple(str(name) for name in header.point_format.dimension_names),
-            version=str(header.version),
-            point_format=int(header.point_format.id),
-        )
+    header = LasReader(path).header
+    assert isinstance(header, LasHeaderInfo)  # noqa: S101 - a LAS file always has one
+    return header
 
 
 def read_points(path: str | Path, dimensions: tuple[str, ...] | None = None) -> dict[str, np.ndarray]:
@@ -139,27 +462,15 @@ def read_points(path: str | Path, dimensions: tuple[str, ...] | None = None) -> 
 
             ```
     """
-    records = _read_records(path, dimensions)
+    records = LasReader(path).read(dimensions)
     return records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
 
 
 def _read_records(
     path: str | Path, dimensions: tuple[str, ...] | None = None, *, crs: CRS | None = None
 ) -> PointRecords:
-    """Read the point records of a LAS/LAZ file as a table.
-
-    Args:
-        path: the file to open.
-        dimensions: see :func:`read_points`.
-        crs: the CRS to attach. The caller has usually parsed it from the header already, so it is passed in
-            rather than parsed a second time.
-
-    Returns:
-        The points, with only the dimensions the file's point format declares.
-    """
-    resolved = _resolve(path)
-    requested = STANDARD.resolve(dimensions)
-    return PointRecords.from_laspy(laspy.read(resolved), requested, extras=dimensions is None, crs=crs)
+    """Read a file as a table; the header is parsed once more, which `crs` used to save. Goes with R-35."""
+    return LasReader(path).read(dimensions)
 
 
 def read_points_chunked(
@@ -202,56 +513,8 @@ def read_points_chunked(
 
             ```
     """
-    for records in _iter_records(path, points_per_iteration, dimensions):
+    for records in LasReader(path).iter_chunks(points_per_iteration, dimensions):
         yield records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
-
-
-def _iter_records(
-    path: str | Path,
-    points_per_iteration: int,
-    dimensions: tuple[str, ...] | None = None,
-    *,
-    crs: CRS | None = None,
-) -> Iterator[PointRecords]:
-    """Stream a LAS/LAZ file's records as tables of at most `points_per_iteration` points.
-
-    Args:
-        path: the file to open.
-        points_per_iteration: how many points each yielded table holds.
-        dimensions: see :func:`read_points_chunked`.
-        crs: the CRS to attach to each table.
-
-    Yields:
-        One table per chunk, in file order.
-
-    Raises:
-        ValueError: when `points_per_iteration` is not positive.
-    """
-    resolved = _resolve(path)
-    if points_per_iteration <= 0:
-        raise ValueError(f"points_per_iteration must be positive; got {points_per_iteration!r}")
-    requested = STANDARD.resolve(dimensions)
-    with laspy.open(resolved) as reader:
-        for chunk in reader.chunk_iterator(points_per_iteration):
-            yield PointRecords.from_laspy(chunk, requested, extras=dimensions is None, crs=crs)
-
-
-def _point_format_for(records: PointRecords) -> int:
-    """Pick the smallest LAS 1.4 point format that carries the attributes present.
-
-    Args:
-        records: the points to be written.
-
-    Returns:
-        A point format id: `8` when `nir` is present, `7` when RGB is present, else `6`. All three are
-        the LAS 1.4 formats with `gps_time` and the wide (16-bit) class/return fields, so the canonical
-        attribute table round-trips without truncation.
-    """
-    if "nir" in records:
-        return 8
-    if any(channel in records for channel in ("red", "green", "blue")):
-        return 7
-    return 6
 
 
 def write(
@@ -268,7 +531,7 @@ def write(
     """Write a point cloud to `path` as `.las` / `.laz`, round-tripping its attributes and CRS.
 
     The suffix picks the container: `.laz` is LAZ-compressed (via the core `lazrs` backend), `.las` is
-    uncompressed. The point format is chosen by :func:`_point_format_for` from the attributes present, so a
+    uncompressed. The point format is chosen from the attributes present, so a
     cloud carrying RGB or NIR is written to a format that can hold it. Standard canonical dimensions go to their
     LAS fields; any other attribute is written as an `ExtraBytes` dimension of its own dtype.
 
@@ -315,91 +578,4 @@ def write(
     # cast=False: the values go to the file as given. laspy range-checks the bit-packed fields and raises
     # OverflowError; casting to the canonical uint8 first would wrap 257 to a valid-looking 1 and hide it.
     records = PointRecords(x, y, z, attributes, crs=crs, cast=False)
-    _write_records(path, records, scales=scales, offsets=offsets)
-
-
-def _write_records(
-    path: str | Path,
-    records: PointRecords,
-    *,
-    scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
-    offsets: tuple[float, float, float] | None = None,
-) -> Path:
-    """Write a point table to `path` as `.las` / `.laz`.
-
-    The table is already validated - its columns line up and only carry what is there - so this checks only what
-    is specific to the format.
-
-    Args:
-        path: destination file; the suffix decides compression.
-        records: the points to write, with their CRS.
-        scales: see :func:`write`.
-        offsets: see :func:`write`.
-
-    Returns:
-        The path written.
-
-    Raises:
-        UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
-        ValueError: when an extra dimension has more than two axes.
-    """
-    resolved = Path(path)
-    if resolved.suffix.lower() not in _SUFFIXES:
-        raise UnsupportedFormatError(f"{resolved.name!r} is not a LAS/LAZ file; expected one of {sorted(_SUFFIXES)}")
-
-    header = laspy.LasHeader(version="1.4", point_format=_point_format_for(records))
-    header.scales = np.asarray(scales, dtype=np.float64)
-    header.offsets = np.asarray(offsets if offsets is not None else _default_offsets(records), dtype=np.float64)
-    if records.crs is not None:
-        header.add_crs(records.crs)
-    _declare_extra_dims(header, records)
-
-    las = laspy.LasData(header)
-    las.x, las.y, las.z = records.x, records.y, records.z
-    # write targets point formats 6-8, which declare every canonical dimension by its canonical name, so each
-    # standard name is the right field here; the extras were declared above under their own names.
-    for name, values in records.attributes.items():
-        setattr(las, name, values)
-    las.write(str(resolved))
-    return resolved
-
-
-def _default_offsets(records: PointRecords) -> tuple[float, float, float]:
-    """Default header offsets: each axis's own minimum (0.0 for a table with no points).
-
-    z is offset by its own minimum like x and y, so a large-magnitude band is representable on every axis alike
-    (a hard-coded z offset of 0.0 would overflow the scaled int32 for a large z while x/y, offset by their min,
-    would not).
-
-    Args:
-        records: the points to be written.
-
-    Returns:
-        The `(x, y, z)` offsets.
-    """
-    if len(records) == 0:
-        return (0.0, 0.0, 0.0)
-    return (float(records.x.min()), float(records.y.min()), float(records.z.min()))
-
-
-def _declare_extra_dims(header: laspy.LasHeader, records: PointRecords) -> None:
-    """Declare every non-standard attribute on `header` as an `ExtraBytes` dimension.
-
-    Args:
-        header: the header to add the extra dimensions to.
-        records: the points to be written.
-
-    Raises:
-        ValueError: when an extra array has more than two axes (write supports scalar or vector extras only).
-    """
-    for name, values in records.attributes.items():
-        if name in STANDARD:
-            continue
-        if values.ndim > 2:
-            raise ValueError(
-                f"{name!r} extra dimension has {values.ndim} axes; write supports a scalar (N,) or vector "
-                f"(N, k) ExtraBytes dimension only"
-            )
-        # A vector (N, k) extra is declared as a k-element field; a scalar (N,) extra as its plain dtype.
-        extra_type = np.dtype((values.dtype, values.shape[1])) if values.ndim > 1 else values.dtype
-        header.add_extra_dim(laspy.ExtraBytesParams(name=name, type=extra_type))
+    LasWriter().write(records, path, scales=scales, offsets=offsets)

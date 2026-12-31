@@ -323,8 +323,10 @@ class PointCloud:
 
                 ```
         """
-        resolved_crs = as_crs(crs) or _las.read_header(path).crs
-        for records in _las._iter_records(path, points_per_iteration, crs=resolved_crs):
+        given = as_crs(crs)
+        for records in _las.LasReader(path).iter_chunks(points_per_iteration):
+            if given is not None:
+                records = records.with_coordinates(records.x, records.y, records.z, crs=given)
             yield cls._from_records(records)
 
     def to_file(
@@ -363,7 +365,7 @@ class PointCloud:
         """
         if Path(path).suffix.lower() in _splat.SUFFIXES:
             return _splat._write_records(path, self.records)
-        return _las._write_records(path, self.records, scales=scales, offsets=offsets)
+        return _las.LasWriter().write(self.records, path, scales=scales, offsets=offsets)
 
     def load(self) -> PointCloud:
         """Read this cloud's record arrays if they are not in memory yet.
