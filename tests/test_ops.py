@@ -14,7 +14,6 @@ from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import Surface
 from pointclouds.ops.filter import AttributeIn
-from pointclouds.ops.merge import merge_arrays
 
 
 @pytest.fixture
@@ -846,16 +845,3 @@ class TestToGridInterpolation:
         for aggregate in ("nn", "tin", "rbf"):
             array, _, _ = empty.to_grid(cell_size=1.0, aggregate=aggregate, bounds=(0.0, 0.0, 2.0, 2.0))
             assert np.isnan(array).all()
-
-
-class TestMergeArrays:
-    """`merge_arrays`, the plain-array form of a merge."""
-
-    def test_it_returns_constructor_keywords_for_the_merged_cloud(self, attributed_cloud):
-        """The mapping splats into `PointCloud` and gives what `PointCloud.merge` gives."""
-        arrays = merge_arrays([attributed_cloud, attributed_cloud])
-        rebuilt, merged = PointCloud(**arrays), PointCloud.merge([attributed_cloud, attributed_cloud])
-
-        assert list(arrays) == ["x", "y", "z", "crs", "intensity", "return_number", "classification"]
-        assert rebuilt.crs == merged.crs
-        assert np.array_equal(rebuilt.to_structured(), merged.to_structured())

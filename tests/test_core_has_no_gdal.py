@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import builtins
 import importlib
+import pkgutil
 import sys
 from pathlib import Path
 
@@ -17,30 +18,11 @@ import pytest
 
 import pointclouds
 
+#: Every module of the package, found and not listed, so that a new one is covered from the start. `convert` is among
+#: them: it can be imported without the extra, and only calling a converter needs it.
 _CORE_MODULES = [
     "pointclouds",
-    "pointclouds._crs",
-    "pointclouds.errors",
-    "pointclouds.schema",
-    "pointclouds.geometry",
-    "pointclouds.index",
-    "pointclouds.records",
-    "pointclouds.points",
-    "pointclouds.io.las",
-    "pointclouds.io.copc",
-    "pointclouds.io.ept",
-    "pointclouds.io._records",
-    "pointclouds.ops.grid",
-    "pointclouds.ops.filter",
-    "pointclouds.ops.decimate",
-    "pointclouds.ops.clip",
-    "pointclouds.ops.merge",
-    "pointclouds.ops.triangulate",
-    "pointclouds.ops.boundary",
-    "pointclouds.classify",
-    "pointclouds.classify.ground",
-    "pointclouds.classify.trees",
-    "pointclouds.convert",  # importable without the extra; only calling a converter needs it
+    *sorted(module.name for module in pkgutil.walk_packages(pointclouds.__path__, prefix="pointclouds.")),
 ]
 
 
@@ -172,6 +154,23 @@ def test_engines_do_not_import_the_facade_at_run_time():
     }
 
     assert {name: hits for name, hits in offenders.items() if hits} == {}
+
+
+def test_operations_do_not_even_name_the_facade():
+    """Nothing under `ops/` mentions `pointclouds.points`, in a type annotation either.
+
+    An operation takes and returns `PointRecords`. The type checker would accept a `PointCloud` in a signature, and
+    from there it is a small step to calling a method of it.
+    """
+    root = Path(pointclouds.__file__).parent
+    offenders = [
+        path.name
+        for path in sorted((root / "ops").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom) and node.module == "pointclouds.points"
+    ]
+
+    assert offenders == []
 
 
 def test_operations_and_classifiers_do_not_import_the_io_layer():
