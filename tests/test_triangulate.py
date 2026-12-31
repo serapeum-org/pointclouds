@@ -87,6 +87,18 @@ class TestTriangulator:
 
         assert all(triangles(rng.permutation(81)) == expected for _ in range(10))
 
+    def test_of_two_heights_at_one_place_the_lower_is_always_the_vertex(self):
+        """Several returns from one location are routine; which one the surface passes through is not left to order."""
+        rng = np.random.default_rng(10)
+        gx, gy = _grid(0, 0, 6, 6)
+        x, y, z = np.tile(gx, 2), np.tile(gy, 2), np.arange(72.0)
+
+        for _ in range(10):
+            order = rng.permutation(72)
+            mesh = Triangulator().triangulate(_records(x[order], y[order], z[order]))
+            used = mesh.vertices[np.unique(mesh.faces)]
+            assert sorted(used[:, 2].tolist()) == list(range(36)), "one vertex per location, the lower of its two"
+
     def test_every_face_is_counter_clockwise(self):
         """One orientation throughout, so neighbouring faces agree which way is up."""
         rng = np.random.default_rng(2)

@@ -68,8 +68,8 @@ class Triangulator:
         """Triangulate a table of points.
 
         Args:
-            records: the points. Those that share an x/y with another are kept as vertices but joined by no
-                triangle, since a 2.5-D surface has one height per location.
+            records: the points. Of several at the same x/y the lowest is joined to its neighbours, since a 2.5-D
+                surface has one height per location; the others are kept as vertices of no triangle.
 
         Returns:
             The mesh. Its vertices are the points in their own order, so vertex `i` is point `i`; each face is
@@ -103,7 +103,10 @@ class Triangulator:
         # Points on a regular grid lie four to a circle, where either diagonal is a valid triangulation and Qhull
         # picks one by the order of its input. Handing it the points sorted makes the choice depend on where they
         # are and not on how the file listed them; the faces are then numbered back to the caller's order.
-        order = np.lexsort((xy[:, 1], xy[:, 0]))
+        order = np.lexsort((records.z, xy[:, 1], xy[:, 0]))
+        # Sorted by height last, the first point at each place is its lowest. Only that one goes in: given several,
+        # Qhull keeps one of its own choosing.
+        order = order[np.concatenate([[True], (np.diff(xy[order], axis=0) != 0).any(axis=1)])]
         try:
             faces = order[Delaunay(xy[order]).simplices]
         except QhullError:
