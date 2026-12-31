@@ -187,7 +187,6 @@ class Encoding:
 
                 ```
         """
-        return None
 
     def merged_with(self, other: Encoding | None) -> Encoding | None:
         """Return what suits the points of two clouds in one file.
@@ -623,19 +622,23 @@ def storable(label: str, values: np.ndarray, kinds: Iterable[str]) -> np.ndarray
         return values
     if values.dtype.kind == "b":
         return values.astype(np.uint8)
+    fitting: Iterator[str]
     if values.dtype.kind == "f":
-        for precision in (precision for precision in ("f4", "f8") if precision in known):
-            with np.errstate(over="ignore"):
-                converted = values.astype(precision)
-            if np.array_equal(converted, values, equal_nan=True):
-                return converted
+        fitting = (code for code in ("f4", "f8") if code in known and _survives(values, code))
     else:
         # Compared as Python numbers: NumPy would turn both sides into fractions first, and find them equal.
         low, high = (int(values.min()), int(values.max())) if len(values) else (0, 0)
-        for code, (least, most) in _WHOLE.items():
-            if code in known and least <= low and high <= most:
-                return values.astype(code)
-    raise ValueError(f"the format has no number type that holds every value of {label!r} ({values.dtype})")
+        fitting = (code for code, (least, most) in _WHOLE.items() if code in known and least <= low <= high <= most)
+    chosen = next(fitting, None)
+    if chosen is None:
+        raise ValueError(f"the format has no number type that holds every value of {label!r} ({values.dtype})")
+    return values.astype(chosen)
+
+
+def _survives(values: np.ndarray, precision: str) -> bool:
+    """Whether every fraction is the same number in a precision, NaN included."""
+    with np.errstate(over="ignore"):
+        return np.array_equal(values.astype(precision), values, equal_nan=True)
 
 
 def single_words(labels: Iterable[str]) -> list[str]:

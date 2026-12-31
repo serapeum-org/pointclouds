@@ -28,6 +28,7 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import product
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
@@ -751,10 +752,8 @@ class _Hierarchy:
             selected.append(f"{d}-{x}-{y}-{z}")
             if max_depth is not None and d >= max_depth:
                 continue
-            for dx in (0, 1):
-                for dy in (0, 1):
-                    for dz in (0, 1):
-                        stack.append((d + 1, 2 * x + dx, 2 * y + dy, 2 * z + dz, cube.child(dx, dy, dz)))
+            for dx, dy, dz in product((0, 1), repeat=3):
+                stack.append((d + 1, 2 * x + dx, 2 * y + dy, 2 * z + dz, cube.child(dx, dy, dz)))
         return selected
 
 

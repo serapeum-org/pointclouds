@@ -72,18 +72,7 @@ class TextReader(WholeReader):
             The words of the heading (none when there is none), the number of columns (`0` when there are no numbers),
             how many lines to skip to get past a heading that is no comment, and the separator (`None` for spaces).
         """
-        before: list[tuple[str, bool]] = []
-        skipped, first = 0, ""
-        for number, line in enumerate(lines, start=1):
-            comment = line.strip().startswith(self._COMMENTS)
-            text = line.strip().lstrip("#/").strip()
-            if not text:
-                continue
-            if not comment and self._is_number(re.split(r"[;,\s]", text)[0]):
-                first = text
-                break
-            before.append((text, comment))
-            skipped = skipped if comment else number
+        before, first, skipped = self._opening(lines)
         sample = first or (before[-1][0] if before else "")
         separator = next((mark for mark in ";,\t" if mark in sample), None)
         columns = len(self._words(first, separator))
@@ -93,6 +82,24 @@ class TextReader(WholeReader):
             if len(words) == (columns or len(words)) and (not comment or {"x", "y", "z"} <= {*map(str.lower, words)}):
                 heading = words
         return heading, columns, skipped, separator
+
+    def _opening(self, lines: Iterable[str]) -> tuple[list[tuple[str, bool]], str, int]:
+        """Return the lines before the first one of numbers, that line, and how many to skip to get past the others.
+
+        Blank lines are left out, and so is the mark of a comment. Whether it had one comes with each line.
+        """
+        before: list[tuple[str, bool]] = []
+        skipped = 0
+        for number, line in enumerate(lines, start=1):
+            comment = line.strip().startswith(self._COMMENTS)
+            text = line.strip().lstrip("#/").strip()
+            if not text:
+                continue
+            if not comment and self._is_number(re.split(r"[;,\s]", text)[0]):
+                return before, text, skipped
+            before.append((text, comment))
+            skipped = skipped if comment else number
+        return before, "", skipped
 
     @staticmethod
     def _words(text: str, separator: str | None) -> list[str]:
