@@ -19,6 +19,7 @@ from pyproj import CRS
 from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError
 from pointclouds.io import _records, ept
+from pointclouds.io.base import Window
 
 EXPECTED_COUNT = 1600
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155078.0, 463078.0)
@@ -26,6 +27,12 @@ EXPECTED_SPAN = 128
 ROOT_COUNT = 100
 CORNER_BBOX = (155000.0, 463000.0, 155020.0, 463020.0)
 CORNER_COUNT = 121
+
+
+def _decode(data: bytes, schema: list, requested: tuple[str, ...]) -> dict[str, np.ndarray]:
+    """Decode a `binary` node into plain arrays, one for every name asked for."""
+    records = ept.BinaryCodec(schema).decode(data, Window(dimensions=requested), None)
+    return records.as_dict(requested)
 
 
 class TestHeader:
@@ -61,8 +68,8 @@ class TestHeader:
                 raise AssertionError("read_header must not read node data")
             return original(self, relative)
 
-        original = ept._Store.read_bytes
-        monkeypatch.setattr(ept._Store, "read_bytes", explode)
+        original = ept.LocalStore.read_bytes
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", explode)
 
         assert ept.read_header(any_ept).count == EXPECTED_COUNT
 
@@ -106,14 +113,14 @@ class TestBoundingBoxWindow:
     def test_it_fetches_fewer_nodes_than_the_whole_dataset(self, sample_ept, monkeypatch):
         """The point of the feature: a corner box must fetch fewer node files, not just return fewer points."""
         fetched: list[str] = []
-        original = ept._Store.read_bytes
+        original = ept.LocalStore.read_bytes
 
         def spy(self, relative):
             if relative.startswith("ept-data"):
                 fetched.append(relative)
             return original(self, relative)
 
-        monkeypatch.setattr(ept._Store, "read_bytes", spy)
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
 
         ept.read_window(sample_ept)
         whole = len(fetched)
@@ -175,14 +182,14 @@ class TestResolutionAndDepth:
     def test_a_coarse_read_fetches_one_node(self, sample_ept, monkeypatch):
         """depth=0 fetches exactly the root data file."""
         fetched: list[str] = []
-        original = ept._Store.read_bytes
+        original = ept.LocalStore.read_bytes
 
         def spy(self, relative):
             if relative.startswith("ept-data"):
                 fetched.append(relative)
             return original(self, relative)
 
-        monkeypatch.setattr(ept._Store, "read_bytes", spy)
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
         ept.read_window(sample_ept, depth=0)
 
         assert fetched == ["ept-data/0-0-0-0.laz"]
@@ -331,17 +338,18 @@ class TestPointCloudWindow:
 class TestBinaryDecoderUnits:
     """Direct unit tests for the binary decoder's edges, which the committed schema does not exercise."""
 
+    XYZ = [{"name": name, "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0} for name in "XYZ"]
+
     def test_an_unsupported_schema_type_is_refused(self):
         """A {type, size} the EPT spec does not define is rejected, naming the dimension."""
         with pytest.raises(ValueError, match="unsupported EPT schema type"):
-            ept._binary_dtype([{"name": "X", "type": "signed", "size": 3}])
+            _ = ept.BinaryCodec([{"name": "X", "type": "signed", "size": 3}]).dtype
 
     def test_a_canonical_dimension_absent_from_the_schema_comes_back_empty(self):
         """A binary node whose schema omits a requested dimension yields a zero-length array, not a KeyError."""
-        schema = [{"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0}]
-        data = np.array([(5,)], dtype=np.dtype([("X", "<i4")])).tobytes()
+        data = np.array([5, 6, 7], dtype="<i4").tobytes()
 
-        arrays = ept._decode_binary(data, schema, ("x", "intensity"))
+        arrays = _decode(data, self.XYZ, ("x", "intensity"))
 
         assert arrays["x"].tolist() == [5.0]
         assert arrays["intensity"].size == 0
@@ -349,13 +357,10 @@ class TestBinaryDecoderUnits:
 
     def test_a_schema_dimension_this_package_does_not_map_is_ignored(self):
         """An EPT dimension with no canonical home (OriginId) is simply not returned, not an error."""
-        schema = [
-            {"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0},
-            {"name": "OriginId", "type": "float", "size": 8},
-        ]
-        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("OriginId", "<f8")]))
+        schema = [*self.XYZ, {"name": "OriginId", "type": "float", "size": 8}]
+        record = np.array([(3, 4, 5, 123.5)], dtype="<i4,<i4,<i4,<f8")
 
-        arrays = ept._decode_binary(record.tobytes(), schema, ("x",))
+        arrays = _decode(record.tobytes(), schema, ("x",))
 
         assert set(arrays) == {"x"}
         assert arrays["x"].tolist() == [3.0]
@@ -383,7 +388,7 @@ class TestBinaryDecoderMapsEveryStandardDimension:
 
     def _node(self) -> bytes:
         """Two records with a distinct value in every field, packed the way the schema says."""
-        records = np.zeros(2, dtype=ept._binary_dtype(self.SCHEMA))
+        records = np.zeros(2, dtype=ept.BinaryCodec(self.SCHEMA).dtype)
         for offset, entry in enumerate(self.SCHEMA):
             records[entry["name"]] = [offset + 1, offset + 2]
         return records.tobytes()
@@ -392,7 +397,7 @@ class TestBinaryDecoderMapsEveryStandardDimension:
         """No standard dimension the schema declares comes back empty."""
         requested = _records.resolve(None)
 
-        arrays = ept._decode_binary(self._node(), self.SCHEMA, requested)
+        arrays = _decode(self._node(), self.SCHEMA, requested)
 
         declared = {"x", "y", "z", "intensity", "return_number", "number_of_returns", "classification",
                     "user_data", "point_source_id", "gps_time", "red", "green", "blue", "nir"}  # fmt: skip
@@ -404,20 +409,20 @@ class TestBinaryDecoderMapsEveryStandardDimension:
     def test_infrared_is_read_as_nir(self):
         """Entwine writes PDAL's names, and PDAL's near-infrared dimension is `Infrared`."""
         schema = [*self.SCHEMA[:3], {"name": "Infrared", "type": "unsigned", "size": 2}]
-        records = np.zeros(2, dtype=ept._binary_dtype(schema))
+        records = np.zeros(2, dtype=ept.BinaryCodec(schema).dtype)
         records["Infrared"] = [500, 600]
 
-        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "nir"))
+        arrays = _decode(records.tobytes(), schema, ("x", "nir"))
 
         assert arrays["nir"].tolist() == [500, 600]
 
     def test_the_legacy_scan_angle_rank_is_not_mapped_onto_scan_angle(self):
         """`ScanAngleRank` is in whole degrees; mapping it onto the 0.006-degree `scan_angle` would rescale it."""
         schema = [*self.SCHEMA[:3], {"name": "ScanAngleRank", "type": "float", "size": 4}]
-        records = np.zeros(1, dtype=ept._binary_dtype(schema))
+        records = np.zeros(1, dtype=ept.BinaryCodec(schema).dtype)
         records["ScanAngleRank"] = 12.0
 
-        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "scan_angle"))
+        arrays = _decode(records.tobytes(), schema, ("x", "scan_angle"))
 
         assert arrays["scan_angle"].size == 0
 
@@ -426,9 +431,9 @@ class TestUnknownDataType:
     """An unrecognised dataType is an error, not a wrong decode."""
 
     def test_decode_refuses_an_unknown_type(self):
-        """`_decode` names the three types it knows when handed something else."""
+        """The message names the types that are known."""
         with pytest.raises(ValueError, match="unknown EPT dataType"):
-            ept._decode(b"", "parquet", [], ("x",))
+            ept.NodeCodec.of("parquet", [])
 
 
 class _FakeFs:
@@ -562,7 +567,7 @@ class TestMoreRejections:
 
     def test_a_local_store_exists_check(self, sample_ept):
         """The store's own existence check works on the local filesystem."""
-        store = ept._store(sample_ept)
+        store = ept.Store.of(sample_ept)
 
         assert store.exists("ept.json") is True
         assert store.exists("ept-data/nope.bin") is False
@@ -622,13 +627,31 @@ class TestTableShape:
         assert ept.read_window(root)["amplitude"].size == 4
         assert "amplitude" not in ept.read_window(root, dimensions=("x", "intensity"))
 
-    def test_a_window_that_reaches_no_node_keeps_the_declared_columns(self, sample_ept):
-        """Outside the dataset there are no nodes to read, but the schema still says what the columns are."""
-        window = PointCloud.read_window(sample_ept, bbox=(0.0, 0.0, 1.0, 1.0))
+    def test_a_window_that_reaches_no_node_has_the_columns_of_a_full_one(self, any_ept):
+        """A LAZ node holds dimensions the manifest does not list; what is filtered next must not depend on the box."""
+        reader = ept.EptReader(any_ept)
 
-        assert window.count == 0
-        assert set(window.attributes) == {"intensity", "return_number", "classification"}
-        assert window.attributes["classification"].dtype == np.uint8
+        window, full = reader.window(Window((0.0, 0.0, 1.0, 1.0))), reader.read()
+
+        assert len(window) == 0
+        assert window.to_structured().dtype == full.to_structured().dtype
+        assert window.crs == full.crs
+
+    def test_an_empty_window_keeps_the_extra_dimensions(self, tmp_path):
+        """And only those asked for, when some are."""
+        reader = ept.EptReader(self._laszip_dataset(tmp_path / "ds", 6))
+        nowhere = (7.0, 7.0, 8.0, 8.0)
+
+        assert "amplitude" in reader.window(Window(nowhere, level=0)).names
+        assert reader.window(Window((90, 90, 91, 91))).names == reader.read().names
+        assert reader.window(Window((90, 90, 91, 91), dimensions=("intensity",))).names == ("x", "y", "z", "intensity")
+
+    def test_a_dataset_with_no_points_has_the_columns_of_its_schema(self, tmp_path):
+        """There is no node to ask."""
+        root = self._laszip_dataset(tmp_path / "ds", 6)
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps({"0-0-0-0": 0}))
+
+        assert ept.EptReader(root).read().names == ("x", "y", "z", "intensity")
 
     def test_nodes_that_declare_different_dimensions_are_refused(self, tmp_path):
         """One node with colour and one without cannot be joined into aligned columns."""
@@ -636,3 +659,48 @@ class TestTableShape:
 
         with pytest.raises(MissingDimensionError, match="'red' is present on some clouds but not others"):
             ept.read_window(root)
+
+
+class TestReader:
+    """What `EptReader` adds to the functions."""
+
+    def test_the_manifest_is_fetched_once(self, any_ept, monkeypatch):
+        """For the header, the CRS, the encoding and every window; on a URL each would be a request."""
+        fetched, real = [], ept.LocalStore.read_bytes
+
+        def spy(self, relative):
+            fetched.append(relative)
+            return real(self, relative)
+
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
+        reader = ept.EptReader(any_ept)
+
+        _ = reader.header, reader.encoding
+        reader.window(Window(level=0))
+        reader.window(Window(CORNER_BBOX))
+
+        assert fetched.count("ept.json") == 1
+
+    def test_the_encoding_comes_from_the_schema(self, sample_ept, sample_ept_binary):
+        """Where it gives a scale and an offset for all three axes; else there is none to hand on."""
+        encoding = ept.EptReader(sample_ept_binary).encoding
+
+        assert encoding.format == "las"
+        assert encoding.options["scales"] == (0.01, 0.01, 0.01)
+        assert encoding.options["offsets"] == (155000.0, 463000.0, 0.0)
+        assert ept.EptReader(sample_ept).encoding is None
+
+    def test_a_range_of_levels_is_refused(self, sample_ept):
+        """EPT is read down to one depth."""
+        reader = ept.EptReader(sample_ept)
+        window = Window(level=range(0, 2))
+
+        with pytest.raises(ValueError, match="maximum depth"):
+            reader.window(window)
+
+    def test_the_format_claims_a_dataset_and_not_a_file(self, sample_ept, sample_copc):
+        """An open file has no manifest beside it."""
+        assert ept.FORMAT.claims(sample_ept)
+        assert not ept.FORMAT.claims(sample_copc)
+        with open(sample_copc, "rb") as handle:
+            assert not ept.FORMAT.claims(handle)

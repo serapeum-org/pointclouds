@@ -54,13 +54,13 @@ class LasHeaderInfo:
 
     Attributes:
         count: the header's point count. On a lazy cloud this is known before any record is read, which is why it
-            is not simply ``len(cloud)``.
-        bounds: ``(xmin, ymin, xmax, ymax)`` as recorded in the header.
-        crs: the file's CRS as a :class:`pyproj.CRS`, or ``None`` when the header carries no SRS. Never a GDAL or
+            is not simply `len(cloud)`.
+        bounds: `(xmin, ymin, xmax, ymax)` as recorded in the header.
+        crs: the file's CRS as a :class:`pyproj.CRS`, or `None` when the header carries no SRS. Never a GDAL or
             pyramids object - that is the dependency boundary this package exists to keep.
         dimensions: every dimension name the point format declares, in file order.
-        version: the LAS version string, e.g. ``"1.4"``.
-        point_format: the point format id, e.g. ``3``.
+        version: the LAS version string, e.g. `"1.4"`.
+        point_format: the point format id, e.g. `3`.
         scales: the step each axis is stored in. A coordinate is kept as a whole number of them.
         offsets: what is subtracted from each axis before that.
     """
@@ -422,7 +422,7 @@ def read_header(path: str | Path) -> LasHeaderInfo:
 
     Raises:
         FileNotFoundError: when the path does not exist.
-        ValueError: when the suffix is neither ``.las`` nor ``.laz``.
+        ValueError: when the suffix is neither `.las` nor `.laz`.
     """
     header = LasReader(path).header
     assert isinstance(header, LasHeaderInfo)  # noqa: S101 - a LAS file always has one

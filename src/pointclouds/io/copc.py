@@ -57,26 +57,26 @@ from pointclouds.records import PointRecords
 __all__ = ["FORMAT", "CopcHeaderInfo", "CopcReader", "FileObject", "Source", "is_copc", "read_header", "read_window"]
 
 #: A COPC file is LAZ-compressed by definition (the octree is a chunk layout, and chunks only exist in LAZ), so
-#: an uncompressed ``.las`` can never be one.
+#: an uncompressed `.las` can never be one.
 _SUFFIXES = {".laz"}
 
 
 @runtime_checkable
 class FileObject(Protocol):
-    """The file-object contract a COPC source may satisfy: ``read`` / ``seek`` / ``tell``.
+    """The file-object contract a COPC source may satisfy: `read` / `seek` / `tell`.
 
-    Deliberately structural rather than ``io.IOBase``: laspy's own remote reader (``HttpRangeStream``) and an
-    ``fsspec`` handle are not ``io.IOBase`` subclasses, so an ``isinstance(io.IOBase)`` test would reject
-    exactly the remote sources this package exists to support. These three methods are what ``laspy.CopcReader``
+    Deliberately structural rather than `io.IOBase`: laspy's own remote reader (`HttpRangeStream`) and an
+    `fsspec` handle are not `io.IOBase` subclasses, so an `isinstance(io.IOBase)` test would reject
+    exactly the remote sources this package exists to support. These three methods are what `laspy.CopcReader`
     documents as sufficient.
     """
 
     def read(self, size: int = ..., /) -> bytes:
-        """Read up to ``size`` bytes (all remaining when ``size`` is negative or omitted)."""
+        """Read up to `size` bytes (all remaining when `size` is negative or omitted)."""
         ...
 
     def seek(self, offset: int, whence: int = ..., /) -> int:
-        """Move to byte ``offset`` relative to ``whence`` and return the new absolute position."""
+        """Move to byte `offset` relative to `whence` and return the new absolute position."""
         ...
 
     def tell(self) -> int:
@@ -84,18 +84,18 @@ class FileObject(Protocol):
         ...
 
 
-#: What a source may be: a path, or an already-open file object (an ``fsspec`` handle, a ``BytesIO``, ...).
+#: What a source may be: a path, or an already-open file object (an `fsspec` handle, a `BytesIO`, ...).
 Source = str | os.PathLike[str] | FileObject
 
 
 def _is_file_object(source: Source) -> bool:
-    """Whether ``source`` is a file object (has ``read``/``seek``/``tell``) rather than a path.
+    """Whether `source` is a file object (has `read`/`seek`/`tell`) rather than a path.
 
     Args:
         source: the value to classify.
 
     Returns:
-        ``True`` for a read/seek/tell object, ``False`` for a path-like. A ``str`` / ``Path`` has none of the
+        `True` for a read/seek/tell object, `False` for a path-like. A `str` / `Path` has none of the
         three, so it never matches.
     """
     return all(callable(getattr(source, name, None)) for name in ("read", "seek", "tell"))
@@ -103,18 +103,18 @@ def _is_file_object(source: Source) -> bool:
 
 @dataclass(frozen=True)
 class CopcHeaderInfo(LasHeaderInfo):
-    """A COPC file's header, plus the one octree property a caller needs to choose a ``resolution``.
+    """A COPC file's header, plus the one octree property a caller needs to choose a `resolution`.
 
     Everything :class:`~pointclouds.io.las.LasHeaderInfo` carries is answered the same way here, from the
     header alone. This subclass adds:
 
     Attributes:
         spacing: the root node's point spacing, in the data's own units (metres for a projected CRS). The octree
-            halves it at every level, so a level ``n`` node has spacing ``spacing / 2**n``. This is the number
-            ``resolution=`` is measured against - ask for ``resolution=spacing`` and only the root is read.
+            halves it at every level, so a level `n` node has spacing `spacing / 2**n`. This is the number
+            `resolution=` is measured against - ask for `resolution=spacing` and only the root is read.
 
     Examples:
-        ``spacing`` is what turns a target resolution into an octree depth, so a caller can work out how deep a
+        `spacing` is what turns a target resolution into an octree depth, so a caller can work out how deep a
         view will have to go before paying for the read:
 
         >>> info = CopcHeaderInfo(
@@ -309,7 +309,7 @@ FORMAT = Format("copc", frozenset(_SUFFIXES), CopcReader, claims=_is_file_object
 
 
 def is_copc(source: Source) -> bool:
-    """Report whether ``source`` carries a COPC octree.
+    """Report whether `source` carries a COPC octree.
 
     This is the cheap question: it reads the header, the VLRs and the octree's root hierarchy page, never a
     point record. On a remote source that is two range requests, not one - the root page sits past the point
@@ -319,15 +319,15 @@ def is_copc(source: Source) -> bool:
         source: the file to inspect, as a path or an open file object.
 
     Returns:
-        ``True`` when the file is a valid COPC, ``False`` when it is a plain LAS/LAZ with no octree.
+        `True` when the file is a valid COPC, `False` when it is a plain LAS/LAZ with no octree.
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when a path's suffix is not ``.laz`` - an uncompressed ``.las`` is never COPC.
-        laspy.errors.LazError: when the ``lazrs`` backend is missing. A predicate must not answer ``False`` to a
+        ValueError: when a path's suffix is not `.laz` - an uncompressed `.las` is never COPC.
+        laspy.errors.LazError: when the `lazrs` backend is missing. A predicate must not answer `False` to a
             question it could not evaluate, so a backend failure surfaces rather than being swallowed.
         laspy.errors.LaspyException: when the file is structurally broken (truncated or corrupt) - distinct from
-            "a valid file with no octree", which is the only case that returns ``False``.
+            "a valid file with no octree", which is the only case that returns `False`.
 
     Examples:
         An indexed cloud answers yes, and a plain LAZ answers no rather than raising - that is the question:
@@ -361,11 +361,11 @@ def read_header(source: Source) -> CopcHeaderInfo:
         source: the COPC file to open, as a path or an open file object.
 
     Returns:
-        A :class:`CopcHeaderInfo` with count, bounds, CRS, dimensions, format metadata and the root ``spacing``.
+        A :class:`CopcHeaderInfo` with count, bounds, CRS, dimensions, format metadata and the root `spacing`.
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when a path's suffix is not ``.laz``, or the file carries no COPC octree.
+        ValueError: when a path's suffix is not `.laz`, or the file carries no COPC octree.
 
     Examples:
         The size and extent of a cloud are answerable before deciding whether to read any of it:
@@ -374,7 +374,7 @@ def read_header(source: Source) -> CopcHeaderInfo:
         >>> info.count, info.spacing  # header only - no records touched  # doctest: +SKIP
         (1600, 7.8)
 
-        ``spacing`` says what a coarse read will cost: asking for it reads the root node alone:
+        `spacing` says what a coarse read will cost: asking for it reads the root node alone:
 
         >>> info = read_header("examples/data/sample.copc.laz")  # doctest: +SKIP
         >>> read_window("examples/data/sample.copc.laz", resolution=info.spacing)["x"].size  # doctest: +SKIP

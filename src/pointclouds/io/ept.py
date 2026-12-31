@@ -6,23 +6,17 @@ of one file per node. That shape is what a windowed read exploits - given a boun
 octree cube overlaps it are fetched; given a target resolution, only the shallow octree depths are visited. The
 alternative, reading every node and masking, defeats the point of the tiling.
 
-`laspy` has no EPT reader, so this module walks the tree itself:
+`laspy` has no EPT reader, so :class:`EptReader` walks the tree itself. It is put together from three parts:
 
-- :func:`read_header` reads `ept.json` alone - `count` / `bounds` / `crs` / `span` - touching no node
-  data, the same header-first contract the LAS and COPC engines keep.
-- :func:`read_window` selects nodes from the hierarchy, fetches and decodes each, and returns record arrays taken
-  from the point table every reader builds (:class:`pointclouds.records.PointRecords`), so an EPT window maps onto
-  :class:`~pointclouds.points.PointCloud` exactly as every other read does.
+- a :class:`Store` fetches a dataset's files by name, from a directory (:class:`LocalStore`) or, behind the `[cloud]`
+  extra, from an `http(s)://` / `s3://` URL through `fsspec` (:class:`RemoteStore`);
+- the hierarchy says which nodes there are, page by page as the walk reaches them;
+- a :class:`NodeCodec` turns the bytes of a node into points. EPT names three encodings: `laszip`, a LAZ file per node
+  (:class:`LaszipCodec`); `binary`, the schema's dimensions packed little-endian (:class:`BinaryCodec`); and
+  `zstandard`, which is `binary` compressed (:class:`ZstandardCodec`).
 
-**Data types.** EPT stores each node as `laszip` (a standalone LAZ, read with `laspy`), `binary` (the
-schema's dimensions packed little-endian, read with `numpy`), or `zstandard` (binary under zstd framing).
-The first two are supported; `zstandard` raises a clear error naming what is missing, rather than returning
-wrong data.
-
-**Local and remote.** A source may be a path to an `ept.json` or to the directory holding it, or an
-`http(s)://` / `s3://` URL to either. Remote access goes through `fsspec` behind the `[cloud]` extra;
-the core imports with `numpy` / `laspy` / `pyproj` alone and never touches GDAL. A node's data is fetched
-through one indirection (:class:`_Store`), so the local and remote paths differ only in how bytes are read.
+:func:`read_header` and :func:`read_window` do the same as functions that return plain arrays. Everything imports with
+`numpy` / `laspy` / `pyproj` alone and never touches GDAL.
 """
 
 from __future__ import annotations
@@ -31,20 +25,38 @@ import io
 import json
 import math
 import os
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar, Self
 
 import laspy
 import numpy as np
 from pyproj import CRS
 
+from pointclouds._registry import Registry
 from pointclouds.errors import MissingExtraError
 from pointclouds.geometry import BBox
+from pointclouds.io.base import Encoding, Format, Window, WindowedReader
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
-__all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
+__all__ = [
+    "FORMAT",
+    "BinaryCodec",
+    "EptInfo",
+    "EptReader",
+    "LaszipCodec",
+    "LocalStore",
+    "NodeCodec",
+    "RemoteStore",
+    "Store",
+    "ZstandardCodec",
+    "is_ept",
+    "read_header",
+    "read_window",
+]
 
 #: The one standard dimension an EPT schema name is never mapped onto. EPT spells a dimension in PascalCase
 #: (`ReturnNumber`, `GpsTime`) where this package uses snake_case, and
@@ -54,22 +66,7 @@ __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
 #: 1.4 field in 0.006-degree increments, and reading one as the other would silently rescale it.
 _UNMAPPED = frozenset({"scan_angle"})
 
-
-def _canonical_name(schema_name: str) -> str | None:
-    """Map an EPT schema dimension name onto this package's canonical name.
-
-    Args:
-        schema_name: the `name` of an entry in the manifest's `schema`, e.g. `"ReturnNumber"`.
-
-    Returns:
-        The canonical name (`"return_number"`), or `None` for a dimension with no canonical home - it is then
-        simply not read.
-    """
-    canonical = STANDARD.from_external(schema_name)
-    return None if canonical in _UNMAPPED else canonical
-
-
-#: NumPy dtype for each EPT schema ``{type, size}`` pair. EPT types are ``signed`` / ``unsigned`` / ``float``.
+#: NumPy dtype for each EPT schema `{type, size}` pair. EPT types are `signed` / `unsigned` / `float`.
 _NUMPY_TYPES: dict[tuple[str, int], type] = {
     ("signed", 1): np.int8,
     ("signed", 2): np.int16,
@@ -89,99 +86,137 @@ _MANIFEST = "ept.json"
 #: A source may be a path or a URL to the manifest or its directory.
 Source = str | os.PathLike[str]
 
+#: The `schema` of a manifest: one `{name, type, size}` entry per dimension, some with a `scale` and an `offset`.
+_Schema = list[dict[str, Any]]
 
-class _Store:
-    """Read-only access to an EPT dataset's files, local or remote, by path relative to the dataset root.
 
-    The one indirection the local and remote paths share: :func:`read_header` and :func:`read_window` ask for
-    ``ept.json``, ``ept-hierarchy/<key>.json`` and ``ept-data/<key>.<ext>`` by relative path, and this resolves
-    each against the root - a local directory, or a URL through ``fsspec``.
+class Store(ABC):
+    """Read-only access to the files of a dataset, by their path relative to its root.
+
+    The local and the remote way to read a dataset differ in this and in nothing else.
     """
 
-    def __init__(self, root: str, fs: Any | None) -> None:
-        """Build a store.
+    @staticmethod
+    def of(source: Source) -> Store:
+        """Return the store for a source.
 
         Args:
-            root: the dataset root - a local directory path, or a URL (with a trailing-slash-insensitive join).
-            fs: an ``fsspec`` filesystem for a remote root, or ``None`` for the local filesystem.
+            source: a path or URL to an `ept.json` or to the directory containing it.
+
+        Returns:
+            A store whose root is the dataset's directory.
+
+        Raises:
+            FileNotFoundError: when a local path has no `ept.json`.
+            MissingExtraError: when a URL is given but the `[cloud]` extra is not installed.
+        """
+        text = str(source)
+        if "://" in text:
+            try:
+                import fsspec
+            except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
+                raise MissingExtraError(
+                    "reading a remote EPT needs the optional cloud stack (fsspec). Install it with: "
+                    "pip install pointclouds[cloud]"
+                ) from exc
+            fs, _, (path,) = fsspec.get_fs_token_paths(text.removesuffix(_MANIFEST).rstrip("/"))
+            return RemoteStore(path, fs)
+        path = Path(source)
+        root = path.parent if path.name == _MANIFEST else path
+        if not (root / _MANIFEST).is_file():
+            raise FileNotFoundError(f"no EPT manifest at {root / _MANIFEST}")
+        return LocalStore(root)
+
+    @abstractmethod
+    def read_bytes(self, relative: str) -> bytes:
+        """Return the content of a file.
+
+        Args:
+            relative: its path relative to the dataset root, e.g. `"ept-data/0-0-0-0.laz"`.
+
+        Returns:
+            The raw bytes.
+        """
+
+    @abstractmethod
+    def exists(self, relative: str) -> bool:
+        """Whether there is such a file.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            `True` if there is.
+        """
+
+    def read_json(self, relative: str) -> dict[str, Any]:
+        """Return the content of a JSON file.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            The parsed object.
+        """
+        return json.loads(self.read_bytes(relative).decode("utf-8"))
+
+
+class LocalStore(Store):
+    """A dataset in a directory."""
+
+    def __init__(self, root: str | Path) -> None:
+        """Remember where the dataset is.
+
+        Args:
+            root: its directory.
+        """
+        self._root = Path(root)
+
+    def read_bytes(self, relative: str) -> bytes:
+        """Read a file of the directory."""
+        return (self._root / relative).read_bytes()
+
+    def exists(self, relative: str) -> bool:
+        """Look for a file in the directory."""
+        return (self._root / relative).is_file()
+
+
+class RemoteStore(Store):
+    """A dataset behind an `fsspec` filesystem."""
+
+    def __init__(self, root: str, fs: Any) -> None:
+        """Remember where the dataset is.
+
+        Args:
+            root: its directory, as the filesystem names it.
+            fs: the `fsspec` filesystem.
         """
         self._root = root.rstrip("/")
         self._fs = fs
 
     def read_bytes(self, relative: str) -> bytes:
-        """Return the bytes of the file at ``relative`` under the root.
-
-        Args:
-            relative: a path relative to the dataset root, e.g. ``"ept-data/0-0-0-0.laz"``.
-
-        Returns:
-            The file's raw bytes.
-        """
-        if self._fs is None:
-            return Path(self._root, relative).read_bytes()
+        """Fetch a file."""
         with self._fs.open(f"{self._root}/{relative}", "rb") as handle:
             return handle.read()
 
     def exists(self, relative: str) -> bool:
-        """Whether the file at ``relative`` exists.
-
-        Args:
-            relative: a path relative to the dataset root.
-
-        Returns:
-            ``True`` if it exists.
-        """
-        if self._fs is None:
-            return Path(self._root, relative).is_file()
+        """Ask the filesystem for a file."""
         return bool(self._fs.exists(f"{self._root}/{relative}"))
-
-
-def _store(source: Source) -> _Store:
-    """Resolve a source to a :class:`_Store` rooted at the dataset directory.
-
-    Args:
-        source: a path or URL to an `ept.json` or to the directory containing it.
-
-    Returns:
-        A store whose root is the dataset directory.
-
-    Raises:
-        FileNotFoundError: when a local path has no `ept.json`.
-        MissingExtraError: when a remote URL is given but the `[cloud]` extra is not installed.
-    """
-    text = str(source)
-    if "://" in text:
-        try:
-            import fsspec
-        except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-            raise MissingExtraError(
-                "reading a remote EPT needs the optional cloud stack (fsspec). Install it with: "
-                "pip install pointclouds[cloud]"
-            ) from exc
-        root = text[: -len(_MANIFEST)] if text.endswith(_MANIFEST) else text
-        fs, _, (path,) = fsspec.get_fs_token_paths(root.rstrip("/"))
-        return _Store(path, fs)
-
-    path = Path(source)
-    base = path.parent if path.name == _MANIFEST else path
-    if not (base / _MANIFEST).is_file():
-        raise FileNotFoundError(f"no EPT manifest at {base / _MANIFEST}")
-    return _Store(str(base), None)
 
 
 @dataclass(frozen=True)
 class EptInfo:
-    """Everything an EPT ``ept.json`` answers without reading a single node.
+    """Everything an EPT `ept.json` answers without reading a single node.
 
     Attributes:
         count: the dataset's total point count, from the manifest.
-        bounds: ``(xmin, ymin, xmax, ymax)`` of the *conforming* (tight) bounds, in the dataset's CRS.
-        crs: the dataset's CRS as a :class:`pyproj.CRS`, or ``None`` when the manifest carries no SRS.
+        bounds: `(xmin, ymin, xmax, ymax)` of the *conforming* (tight) bounds, in the dataset's CRS.
+        crs: the dataset's CRS as a :class:`pyproj.CRS`, or `None` when the manifest carries no SRS.
         dimensions: every dimension name the schema declares, in schema order.
-        version: the EPT version string, e.g. ``"1.0.0"``.
-        span: the octree's points-per-edge resolution (e.g. ``128``); the number ``resolution=`` is measured
-            against. A node at depth ``d`` has point spacing roughly ``cube_side / (span * 2**d)``.
-        data_type: the node encoding - ``"laszip"``, ``"binary"`` or ``"zstandard"``.
+        version: the EPT version string, e.g. `"1.0.0"`.
+        span: the octree's points-per-edge resolution (e.g. `128`); the number `resolution=` is measured
+            against. A node at depth `d` has point spacing roughly `cube_side / (span * 2**d)`.
+        data_type: the node encoding - `"laszip"`, `"binary"` or `"zstandard"`.
     """
 
     count: int
@@ -192,93 +227,175 @@ class EptInfo:
     span: int
     data_type: str
 
+    @classmethod
+    def from_manifest(cls, manifest: dict[str, Any]) -> Self:
+        """Take the metadata out of a manifest.
 
-def _parse_crs(manifest: dict[str, Any]) -> CRS | None:
-    """Build a :class:`pyproj.CRS` from an EPT ``srs`` block, or ``None`` when absent.
+        Args:
+            manifest: the parsed `ept.json`.
 
-    Args:
-        manifest: the parsed ``ept.json``.
+        Returns:
+            The metadata.
+        """
+        tight = manifest.get("boundsConforming") or manifest["bounds"]
+        return cls(
+            count=int(manifest.get("points", 0)),
+            bounds=(float(tight[0]), float(tight[1]), float(tight[3]), float(tight[4])),
+            crs=cls._crs_of(manifest.get("srs") or {}),
+            dimensions=tuple(str(entry["name"]) for entry in manifest.get("schema", [])),
+            version=str(manifest.get("version", "")),
+            span=int(manifest.get("span", 0)),
+            data_type=str(manifest["dataType"]),
+        )
 
-    Returns:
-        The CRS, or ``None``. A WKT string is preferred; else an ``authority``/``horizontal`` code pair.
+    @staticmethod
+    def _crs_of(srs: dict[str, Any]) -> CRS | None:
+        """Build a CRS from a manifest's `srs` block: from its WKT, else from its authority code, else none."""
+        if srs.get("wkt"):
+            return CRS.from_wkt(srs["wkt"])
+        if srs.get("authority") and srs.get("horizontal"):
+            return CRS.from_authority(srs["authority"], srs["horizontal"])
+        return None
+
+
+class NodeCodec(ABC):
+    """Turns the bytes of a node into points.
+
+    A new encoding is one subclass; its class line names the manifest's `dataType` it reads.
+
+    Attributes:
+        extension: the suffix of the node files, without the dot.
+        self_describing: whether a node can hold dimensions the manifest does not list.
     """
-    srs = manifest.get("srs") or {}
-    if srs.get("wkt"):
-        return CRS.from_wkt(srs["wkt"])
-    if srs.get("authority") and srs.get("horizontal"):
-        return CRS.from_authority(srs["authority"], srs["horizontal"])
-    return None
+
+    extension: ClassVar[str] = "bin"
+    self_describing: ClassVar[bool] = False
+    _registry: ClassVar[Registry[NodeCodec]] = Registry("EPT data type")
+
+    def __init_subclass__(cls, *, data_type: str | None = None, **kwargs: Any) -> None:
+        """Register the encoding a subclass reads.
+
+        Args:
+            data_type: the `dataType` of the manifests it is for.
+            **kwargs: passed on to the next class in line.
+        """
+        super().__init_subclass__(**kwargs)
+        if data_type is not None:
+            NodeCodec._registry.add(data_type, cls)
+
+    def __init__(self, schema: _Schema) -> None:
+        """Remember what a point consists of.
+
+        Args:
+            schema: the manifest's `schema`.
+        """
+        self.schema = schema
+
+    @staticmethod
+    def of(data_type: str, schema: _Schema) -> NodeCodec:
+        """Return the codec for a dataset.
+
+        Args:
+            data_type: the manifest's `dataType`.
+            schema: the manifest's `schema`.
+
+        Returns:
+            The codec.
+
+        Raises:
+            ValueError: when no codec reads that type.
+        """
+        codec = NodeCodec._registry.find(data_type)
+        if codec is None:
+            known = ", ".join(repr(name) for name in NodeCodec._registry)
+            raise ValueError(f"unknown EPT dataType {data_type!r}; expected one of {known}")
+        return codec(schema)
+
+    @abstractmethod
+    def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
+        """Decode a node.
+
+        Args:
+            data: the content of the node's file.
+            window: which attributes to return; its box is not looked at.
+            crs: the dataset's CRS.
+
+        Returns:
+            The points of the node.
+        """
+
+    def standard_entries(self) -> dict[str, dict[str, Any]]:
+        """Return the schema entry that feeds each standard dimension, by its name in this package.
+
+        One with no home here is left out. The first entry wins when two map onto one name.
+        """
+        found: dict[str, dict[str, Any]] = {}
+        for entry in self.schema:
+            name = STANDARD.from_external(str(entry["name"]))
+            if name is not None and name not in _UNMAPPED:
+                found.setdefault(name, entry)
+        return found
 
 
-def _read_manifest(store: _Store) -> dict[str, Any]:
-    """Read and parse ``ept.json``.
+class LaszipCodec(NodeCodec, data_type="laszip"):
+    """A LAZ file per node. The only encoding whose nodes can hold extra (`ExtraBytes`) dimensions."""
 
-    Args:
-        store: the dataset store.
+    extension: ClassVar[str] = "laz"
+    self_describing: ClassVar[bool] = True
 
-    Returns:
-        The parsed manifest.
-    """
-    return json.loads(store.read_bytes(_MANIFEST).decode("utf-8"))
-
-
-def is_ept(source: Source) -> bool:
-    """Report whether ``source`` is an EPT dataset.
-
-    Cheap: it checks for an ``ept.json``, reading no node data.
-
-    Args:
-        source: a path or URL to inspect.
-
-    Returns:
-        ``True`` when an ``ept.json`` is present at or under ``source``, ``False`` otherwise.
-
-    Examples:
-        >>> is_ept("examples/data/sample-ept")  # doctest: +SKIP
-        True
-    """
-    text = str(source)
-    if "://" in text:
-        try:
-            return _store(source).exists(_MANIFEST)
-        except (ModuleNotFoundError, FileNotFoundError, ValueError):
-            return False
-    path = Path(source)
-    if path.name == _MANIFEST:
-        return path.is_file()
-    return (path / _MANIFEST).is_file()
+    def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
+        """Read the node with laspy."""
+        extras = window.dimensions is None
+        return PointRecords.from_laspy(laspy.read(io.BytesIO(data)), window.standard, extras=extras, crs=crs)
 
 
-def read_header(source: Source) -> EptInfo:
-    """Read an EPT dataset's manifest, touching no node data.
+class BinaryCodec(NodeCodec, data_type="binary"):
+    """The dimensions of the schema packed little-endian, one record per point."""
 
-    Args:
-        source: a path or URL to an ``ept.json`` or its directory.
+    @cached_property
+    def dtype(self) -> np.dtype:
+        """The structured dtype of a record: one field per schema entry, in order.
 
-    Returns:
-        An :class:`EptInfo` with count, bounds, CRS, dimensions, version, span and data type.
+        Raises:
+            ValueError: when an entry's `{type, size}` is not an EPT numeric type.
+        """
+        fields = []
+        for entry in self.schema:
+            key = (str(entry["type"]), int(entry["size"]))
+            if key not in _NUMPY_TYPES:
+                raise ValueError(f"unsupported EPT schema type {key} for dimension {entry.get('name')!r}")
+            fields.append((str(entry["name"]), np.dtype(_NUMPY_TYPES[key]).newbyteorder("<")))
+        return np.dtype(fields)
 
-    Raises:
-        FileNotFoundError: when there is no ``ept.json`` at the source.
-        ModuleNotFoundError: for a remote URL without the ``[cloud]`` extra.
+    def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
+        """Unpack the records, applying each dimension's scale and offset."""
+        records, entries = np.frombuffer(data, dtype=self.dtype), self.standard_entries()
+        # A table needs its coordinates, whatever else is asked for.
+        wanted = [name for name in dict.fromkeys(("x", "y", "z", *window.standard)) if name in entries]
+        return PointRecords.from_mapping({name: self._column(records, entries[name], name) for name in wanted}, crs=crs)
 
-    Examples:
-        >>> info = read_header("examples/data/sample-ept")  # doctest: +SKIP
-        >>> info.count, info.span  # doctest: +SKIP
-        (1600, 128)
-    """
-    manifest = _read_manifest(_store(source))
-    conforming = manifest.get("boundsConforming") or manifest["bounds"]
-    schema = manifest.get("schema", [])
-    return EptInfo(
-        count=int(manifest.get("points", 0)),
-        bounds=(float(conforming[0]), float(conforming[1]), float(conforming[3]), float(conforming[4])),
-        crs=_parse_crs(manifest),
-        dimensions=tuple(str(entry["name"]) for entry in schema),
-        version=str(manifest.get("version", "")),
-        span=int(manifest.get("span", 0)),
-        data_type=str(manifest["dataType"]),
-    )
+    @staticmethod
+    def _column(records: np.ndarray, entry: dict[str, Any], name: str) -> np.ndarray:
+        """Return one dimension as this package stores it."""
+        column = records[str(entry["name"])]
+        scale, offset = entry.get("scale"), entry.get("offset")
+        if scale is not None or offset is not None:
+            column = column * (1.0 if scale is None else float(scale)) + (0.0 if offset is None else float(offset))
+        return np.array(column, dtype=STANDARD[name].dtype)
+
+
+class ZstandardCodec(BinaryCodec, data_type="zstandard"):
+    """`binary` records compressed with Zstandard."""
+
+    def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
+        """Refuse the node: it is recognised but cannot be decompressed yet.
+
+        Raises:
+            NotImplementedError: always.
+        """
+        raise NotImplementedError(
+            "EPT 'zstandard' node encoding is not supported yet; re-export the dataset as 'laszip' or 'binary'"
+        )
 
 
 @dataclass(frozen=True)
@@ -289,7 +406,7 @@ class _Cube:
     maxs: np.ndarray
 
     def child(self, dx: int, dy: int, dz: int) -> _Cube:
-        """Return the child sub-cube in octant ``(dx, dy, dz)`` (each 0 or 1).
+        """Return the child sub-cube in octant `(dx, dy, dz)` (each 0 or 1).
 
         Args:
             dx: x octant, 0 (low) or 1 (high).
@@ -304,64 +421,28 @@ class _Cube:
         hi = np.where([dx, dy, dz], self.maxs, mid)
         return _Cube(lo, hi)
 
-    def overlaps_xy(self, bbox: tuple[float, float, float, float]) -> bool:
+    def overlaps_xy(self, bbox: BBox) -> bool:
         """Whether this cube's x/y footprint overlaps a 2-D bounding box.
 
         Args:
-            bbox: ``(xmin, ymin, xmax, ymax)``.
+            bbox: the box.
 
         Returns:
-            ``True`` if the footprints intersect (touching edges count).
+            `True` if the footprints intersect (touching edges count).
         """
         footprint = BBox(self.mins[0], self.mins[1], self.maxs[0], self.maxs[1])
         return footprint.intersects(bbox)
 
 
-def _root_cube(manifest: dict[str, Any]) -> _Cube:
-    """The octree root cube, from the manifest's cubic ``bounds``.
-
-    Args:
-        manifest: the parsed ``ept.json``.
-
-    Returns:
-        The root :class:`_Cube`.
-    """
-    b = manifest["bounds"]
-    return _Cube(np.array([b[0], b[1], b[2]], dtype=float), np.array([b[3], b[4], b[5]], dtype=float))
-
-
-def _max_depth(manifest: dict[str, Any], resolution: float | None, depth: int | None) -> int | None:
-    """Translate a ``resolution`` or an explicit ``depth`` into the deepest octree level to visit.
-
-    Args:
-        manifest: the parsed ``ept.json`` (for ``span`` and the cube side).
-        resolution: target point spacing in CRS units, or ``None``.
-        depth: an explicit maximum depth, or ``None``.
-
-    Returns:
-        The maximum depth (inclusive) to descend to, or ``None`` for "no limit - the full dataset".
-    """
-    if depth is not None:
-        return depth
-    if resolution is None:
-        return None
-    b = manifest["bounds"]
-    side = float(b[3]) - float(b[0])
-    span = int(manifest.get("span", 0)) or 1
-    # Spacing at depth d is side / (span * 2**d); descend until it is <= resolution.
-    ratio = side / (span * resolution)
-    return max(0, math.ceil(math.log2(ratio))) if ratio > 1 else 0
-
-
 class _Hierarchy:
     """The EPT octree index, loaded page by page on demand.
 
-    The root page (``ept-hierarchy/0-0-0-0.json``) maps ``"d-x-y-z"`` keys to point counts; a count of ``-1``
+    The root page (`ept-hierarchy/0-0-0-0.json`) maps `"d-x-y-z"` keys to point counts; a count of `-1`
     means that node's subtree lives in its own page, fetched lazily the first time the walk reaches it.
     """
 
-    def __init__(self, store: _Store) -> None:
-        """Build a hierarchy over ``store``, loading only the root page.
+    def __init__(self, store: Store) -> None:
+        """Build a hierarchy over `store`, loading only the root page.
 
         Args:
             store: the dataset store.
@@ -371,22 +452,22 @@ class _Hierarchy:
         self._load_page("0-0-0-0")
 
     def _load_page(self, key: str) -> None:
-        """Merge the hierarchy page named ``key`` into the known counts.
+        """Merge the hierarchy page named `key` into the known counts.
 
         Args:
-            key: the ``"d-x-y-z"`` key whose page to load.
+            key: the `"d-x-y-z"` key whose page to load.
         """
-        page = json.loads(self._store.read_bytes(f"ept-hierarchy/{key}.json").decode("utf-8"))
+        page = self._store.read_json(f"ept-hierarchy/{key}.json")
         self._counts.update({str(k): int(v) for k, v in page.items()})
 
     def count(self, key: str) -> int:
-        """Return the point count for ``key``, loading a nested page if the index points to one.
+        """Return the point count for `key`, loading a nested page if the index points to one.
 
         Args:
-            key: the ``"d-x-y-z"`` node key.
+            key: the `"d-x-y-z"` node key.
 
         Returns:
-            The node's point count, ``0`` when the node is absent. A ``-1`` placeholder is resolved by loading
+            The node's point count, `0` when the node is absent. A `-1` placeholder is resolved by loading
             the node's own page and re-reading the count.
         """
         value = self._counts.get(key, 0)
@@ -395,164 +476,185 @@ class _Hierarchy:
             value = self._counts.get(key, 0)
         return value
 
+    def nodes(self, root: _Cube, bbox: BBox | None, max_depth: int | None) -> list[str]:
+        """Walk the octree and return the keys of every node to read.
 
-def _select_nodes(
-    hierarchy: _Hierarchy,
-    root: _Cube,
-    bbox: tuple[float, float, float, float] | None,
-    max_depth: int | None,
-) -> list[str]:
-    """Walk the octree and return the keys of every node to read.
+        Args:
+            root: the root cube.
+            bbox: a box to prune against, or `None` for the whole extent.
+            max_depth: the deepest level to descend to, or `None` for no limit.
 
-    Args:
-        hierarchy: the loaded hierarchy index.
-        root: the root cube.
-        bbox: a 2-D bounding box to prune against, or ``None`` for the whole extent.
-        max_depth: the deepest level to descend to, or ``None`` for no limit.
+        Returns:
+            The `"d-x-y-z"` keys of the nodes that hold points, overlap `bbox` and are no deeper than `max_depth`.
+        """
+        selected: list[str] = []
+        stack: list[tuple[int, int, int, int, _Cube]] = [(0, 0, 0, 0, root)]
+        while stack:
+            d, x, y, z, cube = stack.pop()
+            if bbox is not None and not cube.overlaps_xy(bbox):
+                continue
+            if self.count(f"{d}-{x}-{y}-{z}") <= 0:
+                continue
+            selected.append(f"{d}-{x}-{y}-{z}")
+            if max_depth is not None and d >= max_depth:
+                continue
+            for dx in (0, 1):
+                for dy in (0, 1):
+                    for dz in (0, 1):
+                        stack.append((d + 1, 2 * x + dx, 2 * y + dy, 2 * z + dz, cube.child(dx, dy, dz)))
+        return selected
 
-    Returns:
-        The ``"d-x-y-z"`` keys of the non-empty nodes whose cube overlaps ``bbox`` and whose depth is within
-        ``max_depth``.
+
+class EptReader(WindowedReader):
+    """Reads an EPT dataset, or a part of it, through its octree.
+
+    The manifest is fetched once and kept, so the header, the CRS and any number of windows cost one read of it. A level
+    is a maximum depth: `0` is the root alone.
+
+    Examples:
+        - The header, and a corner of the dataset:
+            ```python
+            >>> reader = EptReader("examples/data/sample-ept")  # doctest: +SKIP
+            >>> reader.header.count, reader.header.span  # doctest: +SKIP
+            (1600, 128)
+            >>> len(reader.window(Window((155000, 463000, 155020, 463020))))  # doctest: +SKIP
+            121
+
+            ```
     """
-    selected: list[str] = []
-    stack: list[tuple[int, int, int, int, _Cube]] = [(0, 0, 0, 0, root)]
-    while stack:
-        d, x, y, z, cube = stack.pop()
-        if bbox is not None and not cube.overlaps_xy(bbox):
-            continue
-        if hierarchy.count(f"{d}-{x}-{y}-{z}") <= 0:
-            continue
-        selected.append(f"{d}-{x}-{y}-{z}")
-        if max_depth is not None and d >= max_depth:
-            continue
-        for dx in (0, 1):
-            for dy in (0, 1):
-                for dz in (0, 1):
-                    stack.append((d + 1, 2 * x + dx, 2 * y + dy, 2 * z + dz, cube.child(dx, dy, dz)))
-    return selected
+
+    @cached_property
+    def _store(self) -> Store:
+        """Where the files are."""
+        return Store.of(self.source)
+
+    @cached_property
+    def _manifest(self) -> dict[str, Any]:
+        """The parsed `ept.json`."""
+        return self._store.read_json(_MANIFEST)
+
+    def _read_header(self) -> EptInfo:
+        """Read the manifest, touching no node.
+
+        Raises:
+            FileNotFoundError: when there is no `ept.json` at the source.
+            MissingExtraError: for a URL without the `[cloud]` extra.
+        """
+        return EptInfo.from_manifest(self._manifest)
+
+    @property
+    def encoding(self) -> Encoding | None:
+        """The scale and offset of x, y and z in the schema; `None` when it does not give them all."""
+        entries = NodeCodec.of(str(self._manifest["dataType"]), self._manifest.get("schema", [])).standard_entries()
+        axes = [entries.get(axis, {}) for axis in ("x", "y", "z")]
+        if not all({"scale", "offset"} <= set(axis) for axis in axes):
+            return None
+        scales, offsets = (tuple(float(axis[part]) for axis in axes) for part in ("scale", "offset"))
+        return Encoding("las", {"scales": scales, "offsets": offsets})
+
+    def _check_level(self, level: int | range | None) -> None:
+        """Refuse a range of levels: EPT reads down to one depth.
+
+        Raises:
+            ValueError: when `level` is a `range`.
+        """
+        if isinstance(level, range):
+            raise ValueError(
+                "an EPT source takes a maximum depth, not a level range; pass level=<int> (a max depth) or "
+                "resolution=<spacing>"
+            )
+
+    def _fetch(self, window: Window) -> PointRecords:
+        """Fetch the nodes that reach into the box, whole.
+
+        A window that reaches none has the columns a full one has. Where only a node knows them, that costs the root.
+        """
+        manifest, crs = self._manifest, self.header.crs if self.header is not None else None
+        codec = NodeCodec.of(str(manifest["dataType"]), manifest.get("schema", []))
+        hierarchy = _Hierarchy(self._store)
+        low, high = np.array(manifest["bounds"][:3], dtype=float), np.array(manifest["bounds"][3:], dtype=float)
+        keys = hierarchy.nodes(_Cube(low, high), window.bbox, self._max_depth(window))
+
+        def read(key: str) -> PointRecords:
+            return codec.decode(self._store.read_bytes(f"ept-data/{key}.{codec.extension}"), window, crs)
+
+        if keys:
+            return PointRecords.concatenate([read(key) for key in keys])
+        if codec.self_describing and hierarchy.count("0-0-0-0") > 0:
+            return read("0-0-0-0").take(slice(0))
+        declared = {name: STANDARD.empty(name) for name in window.standard if name in codec.standard_entries()}
+        return PointRecords.from_mapping({"x": [], "y": [], "z": [], **declared}, crs=crs)
+
+    def _max_depth(self, window: Window) -> int | None:
+        """Return the deepest level to visit, or `None` for no limit.
+
+        The points of a node at depth `d` are about `cube_side / (span * 2**d)` apart, so a resolution is reached at the
+        first depth where that is small enough.
+        """
+        if window.resolution is None:
+            return window.level if isinstance(window.level, int) else None
+        bounds, span = self._manifest["bounds"], int(self._manifest.get("span", 0)) or 1
+        ratio = (float(bounds[3]) - float(bounds[0])) / (span * window.resolution)
+        return max(0, math.ceil(math.log2(ratio))) if ratio > 1 else 0
 
 
-def _binary_dtype(schema: list[dict[str, Any]]) -> np.dtype:
-    """Build the structured dtype a ``binary`` node is packed as, from the EPT schema.
+def is_ept(source: Source) -> bool:
+    """Report whether `source` is an EPT dataset.
+
+    Cheap: it checks for an `ept.json`, reading no node data.
 
     Args:
-        schema: the manifest's ``schema`` list of ``{name, type, size}`` entries.
+        source: a path or URL to inspect.
 
     Returns:
-        A little-endian structured :class:`numpy.dtype`, one field per schema entry in order.
+        `True` when an `ept.json` is present at or under `source`, `False` otherwise.
+
+    Examples:
+        >>> is_ept("examples/data/sample-ept")  # doctest: +SKIP
+        True
+    """
+    text = str(source)
+    if "://" in text:
+        try:
+            return Store.of(source).exists(_MANIFEST)
+        except (ModuleNotFoundError, FileNotFoundError, ValueError):
+            return False
+    path = Path(source)
+    if path.name == _MANIFEST:
+        return path.is_file()
+    return (path / _MANIFEST).is_file()
+
+
+def _claims(source: Any) -> bool:
+    """Whether a source is an EPT dataset; an open file never is."""
+    return isinstance(source, str | os.PathLike) and is_ept(source)
+
+
+#: EPT, as the registry knows it: a directory or a URL, recognised by its manifest.
+FORMAT = Format("ept", frozenset(), EptReader, claims=_claims)
+
+
+def read_header(source: Source) -> EptInfo:
+    """Read an EPT dataset's manifest, touching no node data.
+
+    Args:
+        source: a path or URL to an `ept.json` or its directory.
+
+    Returns:
+        An :class:`EptInfo` with count, bounds, CRS, dimensions, version, span and data type.
 
     Raises:
-        ValueError: when an entry's ``{type, size}`` is not an EPT numeric type.
+        FileNotFoundError: when there is no `ept.json` at the source.
+        ModuleNotFoundError: for a remote URL without the `[cloud]` extra.
+
+    Examples:
+        >>> info = read_header("examples/data/sample-ept")  # doctest: +SKIP
+        >>> info.count, info.span  # doctest: +SKIP
+        (1600, 128)
     """
-    fields = []
-    for entry in schema:
-        key = (str(entry["type"]), int(entry["size"]))
-        if key not in _NUMPY_TYPES:
-            raise ValueError(f"unsupported EPT schema type {key} for dimension {entry.get('name')!r}")
-        fields.append((str(entry["name"]), np.dtype(_NUMPY_TYPES[key]).newbyteorder("<")))
-    return np.dtype(fields)
-
-
-def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[str, ...]) -> dict[str, np.ndarray]:
-    """Decode a ``binary`` node into the requested record arrays, applying each dimension's scale/offset.
-
-    Args:
-        data: the node file's bytes - the schema's dimensions packed little-endian, one record per point.
-        schema: the manifest's ``schema`` list, which defines the packing and any per-dimension scale/offset.
-        requested: the resolved canonical dimension names.
-
-    Returns:
-        A record mapping under the shared contract: every requested name present, a dimension the schema does
-        not carry coming back as a zero-length array of the canonical dtype.
-    """
-    records = np.frombuffer(data, dtype=_binary_dtype(schema))
-    # canonical name -> the schema entry that feeds it (first match wins).
-    by_canonical: dict[str, dict[str, Any]] = {}
-    for entry in schema:
-        canonical = _canonical_name(str(entry["name"]))
-        if canonical is not None:
-            by_canonical.setdefault(canonical, entry)
-
-    arrays: dict[str, np.ndarray] = {}
-    for name in requested:
-        feed = by_canonical.get(name)
-        if feed is None:
-            arrays[name] = STANDARD.empty(name)
-            continue
-        column = records[str(feed["name"])]
-        scale, offset = feed.get("scale"), feed.get("offset")
-        if scale is not None or offset is not None:
-            factor = float(scale) if scale is not None else 1.0
-            shift = float(offset) if offset is not None else 0.0
-            column = column * factor + shift
-        arrays[name] = np.array(column, dtype=STANDARD[name].dtype, copy=True)
-    return arrays
-
-
-def _decode(
-    data: bytes,
-    data_type: str,
-    schema: list[dict[str, Any]],
-    requested: tuple[str, ...],
-    *,
-    extras: bool = False,
-    crs: CRS | None = None,
-) -> PointRecords:
-    """Decode one node's bytes according to the dataset's `dataType`.
-
-    Args:
-        data: the node file's bytes.
-        data_type: the manifest's `dataType` - `"laszip"` or `"binary"`.
-        schema: the manifest's `schema` (used by the binary path).
-        requested: the resolved canonical dimension names.
-        extras: whether a laszip node's `ExtraBytes` dimensions are read too.
-        crs: the dataset's CRS, to attach to the table.
-
-    Returns:
-        The node's points.
-
-    Raises:
-        NotImplementedError: for `"zstandard"` - recognised but not decoded here.
-        ValueError: for an unknown data type.
-    """
-    if data_type == "laszip":  # a standalone LAZ file per node
-        return PointRecords.from_laspy(laspy.read(io.BytesIO(data)), requested, extras=extras, crs=crs)
-    if data_type == "binary":
-        needed = tuple(dict.fromkeys(("x", "y", "z", *requested)))  # a table needs its coordinates
-        return PointRecords.from_mapping(_decode_binary(data, schema, needed), crs=crs)
-    if data_type == "zstandard":
-        raise NotImplementedError(
-            "EPT 'zstandard' node encoding is not supported yet; re-export the dataset as 'laszip' or 'binary'"
-        )
-    raise ValueError(f"unknown EPT dataType {data_type!r}; expected 'laszip', 'binary' or 'zstandard'")
-
-
-def _node_extension(data_type: str) -> str:
-    """The data-file extension for a given ``dataType``.
-
-    Args:
-        data_type: the manifest's ``dataType``.
-
-    Returns:
-        ``"laz"`` for laszip, else ``"bin"``.
-    """
-    return "laz" if data_type == "laszip" else "bin"
-
-
-def _no_points(schema: list[dict[str, Any]], requested: tuple[str, ...], crs: CRS | None) -> PointRecords:
-    """Return the table for a window that reaches no node: zero rows, with the columns the schema declares.
-
-    Args:
-        schema: the manifest's `schema`.
-        requested: the resolved canonical dimension names.
-        crs: the dataset's CRS.
-
-    Returns:
-        An empty table holding a column for each requested dimension the dataset carries.
-    """
-    declared = {_canonical_name(str(entry["name"])) for entry in schema}
-    columns = {name: STANDARD.empty(name) for name in requested if name in declared}
-    return PointRecords.from_mapping({"x": [], "y": [], "z": [], **columns}, crs=crs)
+    header = EptReader(source).header
+    assert isinstance(header, EptInfo)  # noqa: S101 - a dataset always has one
+    return header
 
 
 def read_window(
@@ -602,100 +704,10 @@ def read_window(
         >>> arrays["x"].size  # doctest: +SKIP
         121
     """
-    requested = _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
-    store = _store(source)
-    manifest = _read_manifest(store)
-    records = _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, dimensions=dimensions)
-    return records.as_dict(None if dimensions is None else requested)
-
-
-def _validate_window(
-    bbox: tuple[float, float, float, float] | None,
-    resolution: float | None,
-    depth: int | None,
-    dimensions: tuple[str, ...] | None,
-) -> tuple[str, ...]:
-    """Run every source-independent window check and resolve the dimension list, before any file is read.
-
-    None of these needs the dataset, so running them first lets a malformed window be rejected before paying
-    the manifest, hierarchy and node fetches - which matters on a remote source.
-
-    Args:
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        depth: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-
-    Returns:
-        The resolved, lower-cased, de-duplicated dimension names.
-
-    Raises:
-        ValueError: on a bad bbox, resolution, depth, or both resolution and depth.
-        KeyError: when a requested dimension is not one this package reads.
-    """
-    if resolution is not None and depth is not None:
-        raise ValueError("pass either resolution= or depth=, not both; they are two ways to say the same thing")
-    if resolution is not None and not (math.isfinite(resolution) and resolution > 0):
-        raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
     if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
-    if bbox is not None:
-        # Validates shape, finiteness and orientation; needs no dataset, so it runs before any read
-        BBox.of(bbox, finite=True)
-    return STANDARD.resolve(dimensions)
-
-
-def _window_from(
-    store: _Store,
-    manifest: dict[str, Any],
-    *,
-    bbox: tuple[float, float, float, float] | None,
-    resolution: float | None,
-    depth: int | None,
-    dimensions: tuple[str, ...] | None,
-    crs: CRS | None = None,
-) -> PointRecords:
-    """Run a window against an already-loaded store and manifest, with pre-validated arguments.
-
-    Shared by :func:`read_window` and :func:`_read_records`; both call :func:`_validate_window` first, so this
-    does no validation.
-
-    Args:
-        store: the dataset store.
-        manifest: the parsed `ept.json`.
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        depth: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-        crs: the CRS to attach to the table.
-
-    Returns:
-        The selected points, clipped exactly to `bbox`. A node is fetched whole when its cube overlaps the box,
-        so the raw result over-includes.
-    """
-    requested = STANDARD.resolve(dimensions)
-    data_type = str(manifest["dataType"])
-    schema = manifest.get("schema", [])
-    extension = _node_extension(data_type)
-    hierarchy = _Hierarchy(store)
-    keys = _select_nodes(hierarchy, _root_cube(manifest), bbox, _max_depth(manifest, resolution, depth))
-    if not keys:
-        return _no_points(schema, requested, crs)
-
-    records = PointRecords.concatenate(
-        [
-            _decode(
-                store.read_bytes(f"ept-data/{key}.{extension}"),
-                data_type,
-                schema,
-                requested,
-                extras=dimensions is None,
-                crs=crs,
-            )
-            for key in keys
-        ]
-    )
-    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
+    window = Window(bbox, resolution, depth, dimensions)  # checked here, before anything is fetched
+    return EptReader(source).window(window).as_dict(None if dimensions is None else window.dimensions)
 
 
 def _read_records(
@@ -706,29 +718,5 @@ def _read_records(
     depth: int | None = None,
     dimensions: tuple[str, ...] | None = None,
 ) -> PointRecords:
-    """Read a window as a table carrying the dataset's CRS, from a single manifest read.
-
-    Reading the manifest once avoids a second fetch of `ept.json` on a remote source.
-
-    Args:
-        source: a path or URL to an `ept.json` or its directory.
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        depth: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-
-    Returns:
-        The selected points, in the dataset's CRS.
-    """
-    _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
-    store = _store(source)
-    manifest = _read_manifest(store)
-    return _window_from(
-        store,
-        manifest,
-        bbox=bbox,
-        resolution=resolution,
-        depth=depth,
-        dimensions=dimensions,
-        crs=_parse_crs(manifest),
-    )
+    """Read a window as a table. Goes with R-35."""
+    return EptReader(source).window(Window(bbox, resolution, depth, dimensions))
