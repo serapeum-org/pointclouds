@@ -453,6 +453,9 @@ class PointRecords:
     def copy(self) -> PointRecords:
         """Return a table that owns independent copies of every array.
 
+        Returns:
+            The copy, with the same columns and CRS. Its spatial index is built afresh when first asked for.
+
         Examples:
             - Editing the copy does not reach the original:
                 ```python

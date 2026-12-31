@@ -57,7 +57,7 @@ class LasHeaderInfo:
 
 
 def _resolve(path: str | Path) -> Path:
-    """Return ``path`` as a :class:`~pathlib.Path`, rejecting what this engine cannot read.
+    """Return `path` as a :class:`~pathlib.Path`, rejecting what this engine cannot read.
 
     Args:
         path: the LAS/LAZ file to open.
@@ -67,7 +67,7 @@ def _resolve(path: str | Path) -> Path:
 
     Raises:
         FileNotFoundError: when the path does not exist, naming the path rather than surfacing laspy's error.
-        ValueError: when the suffix is neither ``.las`` nor ``.laz``.
+        UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
     """
     resolved = Path(path)
     if resolved.suffix.lower() not in _SUFFIXES:
@@ -111,19 +111,33 @@ def read_points(path: str | Path, dimensions: tuple[str, ...] | None = None) -> 
 
     Args:
         path: the file to open.
-        dimensions: dimension names to read, case-insensitive. ``None`` reads every standard dimension this
-            engine maps (the canonical attribute table) **plus** every extra/``ExtraBytes`` dimension the file
+        dimensions: dimension names to read, case-insensitive. `None` reads every standard dimension this
+            engine maps (the canonical attribute table) **plus** every extra/`ExtraBytes` dimension the file
             carries. A given list reads exactly those standard dimensions.
 
     Returns:
         A mapping of lower-case dimension name to array. A standard dimension the file's point format does not
         declare comes back as a zero-length array of the right dtype, never as a missing key; extra dimensions
-        (only included when ``dimensions`` is ``None``) keep their own native dtype.
+        (only included when `dimensions` is `None`) keep their own native dtype.
 
     Raises:
         FileNotFoundError: when the path does not exist.
-        ValueError: when the suffix is neither ``.las`` nor ``.laz``.
+        ValueError: when the suffix is neither `.las` nor `.laz`.
         KeyError: when a requested dimension is not one this engine knows.
+
+    Examples:
+        - Read one dimension, and see that one the file does not declare comes back empty:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> path = Path(tempfile.mkdtemp()) / "three.las"
+            >>> write(path, np.arange(3.0), np.zeros(3), np.zeros(3))
+            >>> arrays = read_points(path, dimensions=("X", "red"))
+            >>> arrays["x"].tolist(), arrays["red"].size
+            ([0.0, 1.0, 2.0], 0)
+
+            ```
     """
     records = _read_records(path, dimensions)
     return records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
@@ -155,15 +169,15 @@ def read_points_chunked(
 ) -> Iterator[dict[str, np.ndarray]]:
     """Stream a LAS/LAZ file's records in fixed-size chunks, without materialising the whole cloud.
 
-    This is the linear-streaming counterpart to :func:`read_points`, for a plain ``.laz`` tile of 10^7-10^8
+    This is the linear-streaming counterpart to :func:`read_points`, for a plain `.laz` tile of 10^7-10^8
     points that is *not* COPC/EPT-indexed: COPC/EPT windowing gives spatial access, but a non-indexed tile still
-    needs a way to be read a slice at a time. Built on ``laspy.open(...).chunk_iterator``.
+    needs a way to be read a slice at a time. Built on `laspy.open(...).chunk_iterator`.
 
     Args:
         path: the file to open.
         points_per_iteration: how many points each yielded chunk holds (the last is whatever remains).
-        dimensions: dimension names to read, case-insensitive. ``None`` reads every standard dimension this
-            engine maps **plus** every extra/``ExtraBytes`` dimension the file carries, as :func:`read_points`
+        dimensions: dimension names to read, case-insensitive. `None` reads every standard dimension this
+            engine maps **plus** every extra/`ExtraBytes` dimension the file carries, as :func:`read_points`
             does. A given list reads exactly those standard dimensions.
 
     Yields:
@@ -172,8 +186,21 @@ def read_points_chunked(
 
     Raises:
         FileNotFoundError: when the path does not exist.
-        ValueError: when the suffix is neither ``.las`` nor ``.laz``, or ``points_per_iteration`` is not positive.
+        ValueError: when the suffix is neither `.las` nor `.laz`, or `points_per_iteration` is not positive.
         KeyError: when a requested dimension is not one this engine knows.
+
+    Examples:
+        - Five points, two at a time:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> path = Path(tempfile.mkdtemp()) / "five.las"
+            >>> write(path, np.arange(5.0), np.zeros(5), np.zeros(5))
+            >>> [arrays["x"].tolist() for arrays in read_points_chunked(path, 2)]
+            [[0.0, 1.0], [2.0, 3.0], [4.0]]
+
+            ```
     """
     for records in _iter_records(path, points_per_iteration, dimensions):
         yield records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
@@ -196,6 +223,9 @@ def _iter_records(
 
     Yields:
         One table per chunk, in file order.
+
+    Raises:
+        ValueError: when `points_per_iteration` is not positive.
     """
     resolved = _resolve(path)
     if points_per_iteration <= 0:
@@ -213,8 +243,8 @@ def _point_format_for(records: PointRecords) -> int:
         records: the points to be written.
 
     Returns:
-        A point format id: ``8`` when ``nir`` is present, ``7`` when RGB is present, else ``6``. All three are
-        the LAS 1.4 formats with ``gps_time`` and the wide (16-bit) class/return fields, so the canonical
+        A point format id: `8` when `nir` is present, `7` when RGB is present, else `6`. All three are
+        the LAS 1.4 formats with `gps_time` and the wide (16-bit) class/return fields, so the canonical
         attribute table round-trips without truncation.
     """
     if "nir" in records:
@@ -235,38 +265,52 @@ def write(
     scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
     offsets: tuple[float, float, float] | None = None,
 ) -> None:
-    """Write a point cloud to ``path`` as ``.las`` / ``.laz``, round-tripping its attributes and CRS.
+    """Write a point cloud to `path` as `.las` / `.laz`, round-tripping its attributes and CRS.
 
-    The suffix picks the container: ``.laz`` is LAZ-compressed (via the core ``lazrs`` backend), ``.las`` is
+    The suffix picks the container: `.laz` is LAZ-compressed (via the core `lazrs` backend), `.las` is
     uncompressed. The point format is chosen by :func:`_point_format_for` from the attributes present, so a
     cloud carrying RGB or NIR is written to a format that can hold it. Standard canonical dimensions go to their
-    LAS fields; any other attribute is written as an ``ExtraBytes`` dimension of its own dtype.
+    LAS fields; any other attribute is written as an `ExtraBytes` dimension of its own dtype.
 
     **A written file carries every dimension its point format declares.** The output is always a LAS 1.4 format
-    (6, 7 or 8), all of which mandate ``gps_time`` (7/8 add RGB, 8 adds NIR). A dimension the cloud does not
-    carry is written **zero-filled**, so reading the file back shows that dimension present (length ``N``) rather
+    (6, 7 or 8), all of which mandate `gps_time` (7/8 add RGB, 8 adds NIR). A dimension the cloud does not
+    carry is written **zero-filled**, so reading the file back shows that dimension present (length `N`) rather
     than absent - the "empty means absent" convention describes a *fresh* read, not a round-trip, since the file
     on disk genuinely has the field. Only the dimensions the cloud populated carry meaningful values.
 
     Args:
-        path: destination file; the suffix (``.las`` / ``.laz``) decides compression.
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        z: ``(N,)`` z-coordinates.
-        attributes: a mapping of lower-case dimension name to ``(N,)`` array for every non-coordinate dimension
-            to write; ``None`` or an empty array for an absent one.
-        crs: the CRS to record, as a :class:`pyproj.CRS`, or ``None`` to write no SRS.
+        path: destination file; the suffix (`.las` / `.laz`) decides compression.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` z-coordinates.
+        attributes: a mapping of lower-case dimension name to `(N,)` array for every non-coordinate dimension
+            to write; `None` or an empty array for an absent one.
+        crs: the CRS to record, as a :class:`pyproj.CRS`, or `None` to write no SRS.
         scales: the per-axis quantisation step stored in the header (default centimetre precision).
-        offsets: the per-axis offset stored in the header; ``None`` uses each axis's minimum, which keeps the
+        offsets: the per-axis offset stored in the header; `None` uses each axis's minimum, which keeps the
             scaled integer coordinates in range for a large extent.
 
     Raises:
-        ValueError: when the suffix is neither ``.las`` nor ``.laz``, or an attribute's length is neither 0 nor
-            ``len(x)``.
+        ValueError: when the suffix is neither `.las` nor `.laz`, or an attribute's length is neither 0 nor
+            `len(x)`.
         OverflowError: propagated from laspy when a value does not fit the stored representation - a coordinate
-            outside the scaled ``int32`` range for the given ``scales`` / ``offsets``, or a field beyond its LAS
-            bit width (e.g. ``return_number`` above 15 on a point format with a 4-bit return field). The write
-            path does no range clamping; pick ``scales`` / ``offsets`` (or values) that fit.
+            outside the scaled `int32` range for the given `scales` / `offsets`, or a field beyond its LAS
+            bit width (e.g. `return_number` above 15 on a point format with a 4-bit return field). The write
+            path does no range clamping; pick `scales` / `offsets` (or values) that fit.
+
+    Examples:
+        - Write two points and read them back:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> path = Path(tempfile.mkdtemp()) / "two.laz"
+            >>> write(path, np.array([1.0, 2.0]), np.zeros(2), np.zeros(2), attributes={"intensity": np.array([7, 8])})
+            >>> arrays = read_points(path)
+            >>> arrays["x"].tolist(), arrays["intensity"].tolist()
+            ([1.0, 2.0], [7, 8])
+
+            ```
     """
     # cast=False: the values go to the file as given. laspy range-checks the bit-packed fields and raises
     # OverflowError; casting to the canonical uint8 first would wrap 257 to a valid-looking 1 and hide it.
@@ -281,7 +325,7 @@ def _write_records(
     scales: tuple[float, float, float] = (0.01, 0.01, 0.01),
     offsets: tuple[float, float, float] | None = None,
 ) -> Path:
-    """Write a point table to `path` as ``.las`` / ``.laz``.
+    """Write a point table to `path` as `.las` / `.laz`.
 
     The table is already validated - its columns line up and only carry what is there - so this checks only what
     is specific to the format.
@@ -296,7 +340,7 @@ def _write_records(
         The path written.
 
     Raises:
-        UnsupportedFormatError: when the suffix is neither ``.las`` nor ``.laz``.
+        UnsupportedFormatError: when the suffix is neither `.las` nor `.laz`.
         ValueError: when an extra dimension has more than two axes.
     """
     resolved = Path(path)
@@ -331,7 +375,7 @@ def _default_offsets(records: PointRecords) -> tuple[float, float, float]:
         records: the points to be written.
 
     Returns:
-        The ``(x, y, z)`` offsets.
+        The `(x, y, z)` offsets.
     """
     if len(records) == 0:
         return (0.0, 0.0, 0.0)
@@ -339,7 +383,7 @@ def _default_offsets(records: PointRecords) -> tuple[float, float, float]:
 
 
 def _declare_extra_dims(header: laspy.LasHeader, records: PointRecords) -> None:
-    """Declare every non-standard attribute on ``header`` as an ``ExtraBytes`` dimension.
+    """Declare every non-standard attribute on `header` as an `ExtraBytes` dimension.
 
     Args:
         header: the header to add the extra dimensions to.

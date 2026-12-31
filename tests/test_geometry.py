@@ -281,6 +281,14 @@ class TestGridGeometryIndexing:
 class TestGridGeometryFromTransform:
     """Recovering a grid from a geotransform and an array shape."""
 
+    def test_a_grid_is_a_value(self):
+        """Equal grids compare equal, and none can be edited in place."""
+        grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+
+        assert len({grid, GridGeometry(xmin=0.0, ymax=1.0, cell_size=1.0, ncols=2, nrows=1)}) == 1
+        with pytest.raises(AttributeError):
+            grid.ncols = 5
+
     def test_a_round_trip_recovers_the_grid(self):
         """`from_transform(grid.transform, grid.shape)` is the grid it came from."""
         grid = GridGeometry.from_extent((155000.0, 463000.0, 155009.0, 463004.0), cell_size=1.5)

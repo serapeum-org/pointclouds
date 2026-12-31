@@ -267,6 +267,17 @@ float32 (width 1)
         Returns:
             The array, cast to the dimension's dtype when the schema holds `name`. A name the schema does not
             hold - an extra, per-file dimension - is converted to an array and keeps its own dtype.
+
+        Examples:
+            - A standard dimension is cast, an extra is left alone:
+                ```python
+                >>> import numpy as np
+                >>> STANDARD.cast("classification", [2, 5]).dtype
+                dtype('uint8')
+                >>> STANDARD.cast("amplitude", np.array([1.5], "f4")).dtype
+                dtype('float32')
+
+                ```
         """
         dimension = self._dimensions.get(name.lower())
         return np.asarray(values) if dimension is None else np.asarray(values, dtype=dimension.dtype)

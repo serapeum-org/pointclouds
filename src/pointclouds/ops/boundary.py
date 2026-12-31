@@ -57,6 +57,19 @@ class ConcaveHull:
             ValueError: when the points cannot be triangulated (see
                 :meth:`~pointclouds.ops.triangulate.Triangulator.triangulate`), `max_edge` is not positive, or
                 it is smaller than the point spacing, so that no triangle is left to outline.
+
+        Examples:
+            - The outline follows a notch that the convex hull bridges:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.records import PointRecords
+                >>> x, y = (axis.ravel() for axis in np.meshgrid(np.arange(5.0), np.arange(5.0)))
+                >>> notch = (x == 2) & (y > 1)
+                >>> records = PointRecords(x[~notch], y[~notch], np.zeros(22))
+                >>> len(ConcaveHull(max_edge=1.5).ring(records)) > len(ConcaveHull().ring(records))
+                True
+
+                ```
         """
         mesh = Triangulator(max_edge=self.max_edge).triangulate(records)
         if len(mesh.faces) == 0:

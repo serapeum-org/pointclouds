@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 #: Standard LAS dimensions the engines map onto :class:`~pointclouds.points.PointCloud` fields, with the dtype
-#: each array is cast to. Keys are lower-case; callers may pass any case (``"X"`` and ``"x"`` are one dimension).
+#: each array is cast to. Keys are lower-case; callers may pass any case (`"X"` and `"x"` are one dimension).
 #: This is the full standard attribute table; a given file's point format carries only some of these, and a
 #: dimension the format omits reads back as a zero-length array (the "empty means absent" convention).
 #:
@@ -59,7 +59,7 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
     """Normalise a caller's dimension list to lower-case names this package reads.
 
     Args:
-        dimensions: dimension names, case-insensitive, or ``None`` for every canonical dimension.
+        dimensions: dimension names, case-insensitive, or `None` for every canonical dimension.
 
     Returns:
         The requested names, lower-cased, in the order given.
@@ -74,7 +74,7 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
         >>> resolve(("Z", "Intensity"))
         ('z', 'intensity')
 
-        ``None`` is the "everything this package maps" request, which is what both engines pass by default:
+        `None` is the "everything this package maps" request, which is what both engines pass by default:
 
         >>> resolve(None)[:4]
         ('x', 'y', 'z', 'intensity')

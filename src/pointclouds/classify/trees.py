@@ -72,31 +72,31 @@ def detect_trees(
 ) -> TreeTops:
     """Detect individual tree tops on a canopy height model.
 
-    For every cell whose height is at least ``min_height``, a square window is scanned whose half-width is
-    ``radius_fn(height)`` map units (rounded to at least one cell); the cell is reported as a tree top when its
-    height is the maximum within that window. Non-finite (``NaN``) cells are never candidates and are skipped when
+    For every cell whose height is at least `min_height`, a square window is scanned whose half-width is
+    `radius_fn(height)` map units (rounded to at least one cell); the cell is reported as a tree top when its
+    height is the maximum within that window. Non-finite (`NaN`) cells are never candidates and are skipped when
     taking a window's maximum, so a nodata hole neither seeds a spurious top nor suppresses a real neighbour.
 
     Args:
-        chm: the canopy height model, in height units (e.g. metres), with nodata marked as ``NaN``. Either a
-            ``(rows, cols)`` array, or a :class:`~pointclouds.geometry.Surface` - what
+        chm: the canopy height model, in height units (e.g. metres), with nodata marked as `NaN`. Either a
+            `(rows, cols)` array, or a :class:`~pointclouds.geometry.Surface` - what
             :meth:`~pointclouds.points.PointCloud.to_grid` returns - which brings its own transform and CRS.
-        transform: the CHM's GDAL-style affine 6-tuple ``(x_origin, pixel_width, 0, y_origin, 0, -pixel_height)``.
-            Required when ``chm`` is an array; taken from the surface when ``chm`` is a ``Surface``. The cell size
-            used to convert the window half-width from map units to cells is ``abs(pixel_width)``.
-        crs: the CRS the CHM (and so the returned ``x``/``y``) is in, as anything :class:`pyproj.CRS` accepts, or
-            ``None``. It is carried onto the result unchanged; it does not affect which cells are tops. When
-            ``chm`` is a ``Surface`` and this is ``None``, the surface's own CRS is used.
+        transform: the CHM's GDAL-style affine 6-tuple `(x_origin, pixel_width, 0, y_origin, 0, -pixel_height)`.
+            Required when `chm` is an array; taken from the surface when `chm` is a `Surface`. The cell size
+            used to convert the window half-width from map units to cells is `abs(pixel_width)`.
+        crs: the CRS the CHM (and so the returned `x`/`y`) is in, as anything :class:`pyproj.CRS` accepts, or
+            `None`. It is carried onto the result unchanged; it does not affect which cells are tops. When
+            `chm` is a `Surface` and this is `None`, the surface's own CRS is used.
         min_height: the minimum canopy height for a cell to be a candidate tree top.
         radius_fn: a callable mapping a cell's height to the window half-width in map units; defaults to
-            ``0.5 + 0.05 * height`` (Popescu & Wynne 2004).
+            `0.5 + 0.05 * height` (Popescu & Wynne 2004).
 
     Returns:
-        A :class:`TreeTops` of parallel arrays - row, col, height, x, y - plus the ``crs``. Empty (every array of
-        length ``0``) when no cell clears ``min_height`` as a window maximum.
+        A :class:`TreeTops` of parallel arrays - row, col, height, x, y - plus the `crs`. Empty (every array of
+        length `0`) when no cell clears `min_height` as a window maximum.
 
     Raises:
-        ValueError: when ``chm`` is not two-dimensional, or is an array and no ``transform`` is given.
+        ValueError: when `chm` is not two-dimensional, or is an array and no `transform` is given.
 
     Examples:
         >>> import numpy as np

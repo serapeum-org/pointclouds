@@ -1,28 +1,28 @@
-"""Grid a cloud to a raster surface (``to_grid``). (Phase 2 - T-11).
+"""Grid a cloud to a raster surface (`to_grid`). (Phase 2 - T-11).
 
 NumPy binning plus a k-d tree (:class:`~pointclouds.index.SpatialIndex`) for the radius window, no GDAL. The
-aggregation names follow PDAL's ``writers.gdal`` vocabulary - ``min``, ``max``, ``mean``, ``count``, ``stdev``,
-``median``, ``idw`` and ``p<n>`` - so a reader arriving from PDAL meets the same words.
+aggregation names follow PDAL's `writers.gdal` vocabulary - `min`, `max`, `mean`, `count`, `stdev`,
+`median`, `idw` and `p<n>` - so a reader arriving from PDAL meets the same words.
 
-Alongside those block/window reductions there are three **spatial interpolators** - ``nn`` (nearest neighbour),
-``tin`` (barycentric interpolation on the Delaunay triangulation) and ``rbf`` (radial basis function) - ported
+Alongside those block/window reductions there are three **spatial interpolators** - `nn` (nearest neighbour),
+`tin` (barycentric interpolation on the Delaunay triangulation) and `rbf` (radial basis function) - ported
 from digital-rivers (issue #25). They are a different shape of operation: instead of reducing the points that
 fall in (or near) a cell, they evaluate a surface fitted to *every* point at each cell centre, so they fill cells
-no point lands in - ``tin`` within the convex hull, ``nn`` and ``rbf`` everywhere. They draw on all points
-regardless of cell membership, so ``mode`` does not apply to them. All three use ``scipy`` alone.
+no point lands in - `tin` within the convex hull, `nn` and `rbf` everywhere. They draw on all points
+regardless of cell membership, so `mode` does not apply to them. All three use `scipy` alone.
 
-Decision - the default window is ``mode="bin"`` (the §6/§9 open question, settled here).
-    PDAL defaults to a radius window with a ``binmode`` opt-in; this package does the opposite, because a DSM/DTM
+Decision - the default window is `mode="bin"` (the §6/§9 open question, settled here).
+    PDAL defaults to a radius window with a `binmode` opt-in; this package does the opposite, because a DSM/DTM
     caller almost always means "the points that fall in this pixel", and digital-rivers' bare-earth path only
-    ever uses bin mode. The choice is made explicit in the signature rather than implied: pass ``mode="radius"``
-    for PDAL's behaviour, where every point within ``radius`` of a cell centre contributes.
+    ever uses bin mode. The choice is made explicit in the signature rather than implied: pass `mode="radius"`
+    for PDAL's behaviour, where every point within `radius` of a cell centre contributes.
 
 Cost: bin mode is a single vectorised pass over the points. Radius mode issues one KD-tree ball query per cell,
 so its cost grows with the number of cells - prefer bin mode for a large grid unless the radius window is needed.
 
-The result is ``(array, transform, crs)``: a plain NumPy array, a GDAL-style affine 6-tuple
-``(x_origin, cell_size, 0, y_origin, 0, -cell_size)``, and the cloud's :class:`pyproj.CRS` (or ``None``) - never a
-GDAL object. Turning that into a pyramids ``Dataset`` is the separate ``[gis]`` step in
+The result is `(array, transform, crs)`: a plain NumPy array, a GDAL-style affine 6-tuple
+`(x_origin, cell_size, 0, y_origin, 0, -cell_size)`, and the cloud's :class:`pyproj.CRS` (or `None`) - never a
+GDAL object. Turning that into a pyramids `Dataset` is the separate `[gis]` step in
 :mod:`pointclouds.convert` (T-12).
 """
 
@@ -74,41 +74,41 @@ def to_grid(
         cloud: the cloud to grid; its records are loaded if they are not in memory yet.
         cell_size: the pixel edge length in CRS units; must be positive.
         aggregate: how each cell's value is formed. A **block/window reduction** of the z-values in (or near) a
-            cell - one of ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``, ``idw``, or a percentile
-            ``p<n>`` such as ``p95`` - or a **spatial interpolation** of a surface fitted to every point,
-            evaluated at each cell centre: ``nn`` (nearest neighbour), ``tin`` (barycentric interpolation on the
-            Delaunay triangulation) or ``rbf`` (radial basis function).
-        mode: ``"bin"`` (the default) counts only points inside the pixel; ``"radius"`` counts every point within
-            ``radius`` of the pixel centre. Applies to the block/window reductions only; ``nn``/``tin``/``rbf``
+            cell - one of `min`, `max`, `mean`, `count`, `stdev`, `median`, `idw`, or a percentile
+            `p<n>` such as `p95` - or a **spatial interpolation** of a surface fitted to every point,
+            evaluated at each cell centre: `nn` (nearest neighbour), `tin` (barycentric interpolation on the
+            Delaunay triangulation) or `rbf` (radial basis function).
+        mode: `"bin"` (the default) counts only points inside the pixel; `"radius"` counts every point within
+            `radius` of the pixel centre. Applies to the block/window reductions only; `nn`/`tin`/`rbf`
             always draw on every point and ignore it.
-        radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` (PDAL's default)
-            when ``None``. Ignored in bin mode and by the interpolators.
-        bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds. When its width
-            or height is not a whole multiple of ``cell_size``, the grid is rounded up to whole cells and so
-            extends past ``bounds``; points within that physical extent are kept, not dropped.
-        nodata: the value written to empty cells. The default ``NaN`` forces a float grid. ``count`` is the one
-            exception - an empty cell counts ``0``, not ``nodata``. For ``tin`` it also fills cells outside the
-            convex hull (linear interpolation does not extrapolate). ``nn`` reaches every cell, so it writes
-            ``nodata`` only for a point-less cloud; ``rbf`` too, except that a singular system (e.g. coincident
-            xy under the default exact smoothing) yields an all-``nodata`` grid, and any one cell the kernel
-            evaluates to a non-finite value is likewise written ``nodata``.
-        rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for ``aggregate="rbf"``.
-            Only the shape-parameter-free kernels are available - ``"thin_plate_spline"`` (the default),
-            ``"linear"``, ``"cubic"`` and ``"quintic"`` - because no ``epsilon`` is exposed; a kernel that needs
-            one (``"gaussian"``, ``"multiquadric"``, ...) raises ``ValueError`` from scipy. Ignored otherwise.
-        rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` (the default) interpolates exactly.
-            Ignored unless ``aggregate="rbf"``.
+        radius: the search radius for `mode="radius"`; defaults to `cell_size * sqrt(2)` (PDAL's default)
+            when `None`. Ignored in bin mode and by the interpolators.
+        bounds: `(xmin, ymin, xmax, ymax)` extent to grid; defaults to the cloud's own bounds. When its width
+            or height is not a whole multiple of `cell_size`, the grid is rounded up to whole cells and so
+            extends past `bounds`; points within that physical extent are kept, not dropped.
+        nodata: the value written to empty cells. The default `NaN` forces a float grid. `count` is the one
+            exception - an empty cell counts `0`, not `nodata`. For `tin` it also fills cells outside the
+            convex hull (linear interpolation does not extrapolate). `nn` reaches every cell, so it writes
+            `nodata` only for a point-less cloud; `rbf` too, except that a singular system (e.g. coincident
+            xy under the default exact smoothing) yields an all-`nodata` grid, and any one cell the kernel
+            evaluates to a non-finite value is likewise written `nodata`.
+        rbf_kernel: the kernel passed to :class:`scipy.interpolate.RBFInterpolator` for `aggregate="rbf"`.
+            Only the shape-parameter-free kernels are available - `"thin_plate_spline"` (the default),
+            `"linear"`, `"cubic"` and `"quintic"` - because no `epsilon` is exposed; a kernel that needs
+            one (`"gaussian"`, `"multiquadric"`, ...) raises `ValueError` from scipy. Ignored otherwise.
+        rbf_smoothing: the smoothing parameter for the rbf kernel; `0.0` (the default) interpolates exactly.
+            Ignored unless `aggregate="rbf"`.
 
     Returns:
-        A :class:`~pointclouds.geometry.Surface`, which unpacks as ``(array, transform, crs)``: an
-        ``(nrows, ncols)`` float64 array (row 0 is the northernmost), a GDAL-style affine 6-tuple
-        ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
+        A :class:`~pointclouds.geometry.Surface`, which unpacks as `(array, transform, crs)`: an
+        `(nrows, ncols)` float64 array (row 0 is the northernmost), a GDAL-style affine 6-tuple
+        `(xmin, cell_size, 0, ymax, 0, -cell_size)`, and the cloud's CRS.
 
     Raises:
-        ValueError: when ``cell_size`` is not positive; when the extent has a non-positive area - either a
-            ``bounds`` with ``xmax <= xmin`` or ``ymax <= ymin``, or the default extent of a flat cloud whose
-            points share a single x or a single y; when ``mode`` is neither ``"bin"`` nor ``"radius"``; or when
-            ``aggregate`` is not a recognised name.
+        ValueError: when `cell_size` is not positive; when the extent has a non-positive area - either a
+            `bounds` with `xmax <= xmin` or `ymax <= ymin`, or the default extent of a flat cloud whose
+            points share a single x or a single y; when `mode` is neither `"bin"` nor `"radius"`; or when
+            `aggregate` is not a recognised name.
 
     Examples:
         >>> import numpy as np
@@ -154,20 +154,20 @@ def _bin_contributions(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Assign each point to the one cell it falls in, dropping points outside the grid.
 
-    The grid spans whole cells, so the area it covers (:attr:`GridGeometry.extent`) reaches past a ``bounds`` that
+    The grid spans whole cells, so the area it covers (:attr:`GridGeometry.extent`) reaches past a `bounds` that
     is not a whole multiple of the cell size. Membership is that covered area, and the cell index is then clamped
     into the grid, so a point on any edge - the ceil-rounded overhang as well as the max-x / min-y edge of the
-    default extent (where ``bounds`` is the data's own min/max) - folds into the cell that visually covers it
-    (the closed-last-edge rule ``np.histogram2d`` uses) instead of being discarded.
+    default extent (where `bounds` is the data's own min/max) - folds into the cell that visually covers it
+    (the closed-last-edge rule `np.histogram2d` uses) instead of being discarded.
 
     Args:
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        z: ``(N,)`` values to grid.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` values to grid.
         grid: the grid to bin into.
 
     Returns:
-        ``(cell, values, distance)``: the flat cell index, the z-value and the distance to that cell's centre,
+        `(cell, values, distance)`: the flat cell index, the z-value and the distance to that cell's centre,
         one entry per kept point.
     """
     inside = grid.extent.contains(x, y)
@@ -181,19 +181,19 @@ def _bin_contributions(
 def _radius_contributions(
     x: np.ndarray, y: np.ndarray, z: np.ndarray, grid: GridGeometry, radius: float
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Let every point within ``radius`` of a cell centre contribute to that cell.
+    """Let every point within `radius` of a cell centre contribute to that cell.
 
     A point can land in several cells.
 
     Args:
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        z: ``(N,)`` values to grid.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` values to grid.
         grid: the grid whose cell centres are searched around.
         radius: the search radius, in CRS units.
 
     Returns:
-        ``(cell, values, distance)``: the flat cell index, the z-value and the point-to-centre distance, one
+        `(cell, values, distance)`: the flat cell index, the z-value and the point-to-centre distance, one
         entry per (cell, point) pair.
     """
     ncells = grid.ncells
@@ -301,30 +301,30 @@ def _interpolate(
     rbf_kernel: str,
     rbf_smoothing: float,
 ) -> np.ndarray:
-    """Fit a surface to every point and sample it at each cell centre (``nn`` / ``tin`` / ``rbf``).
+    """Fit a surface to every point and sample it at each cell centre (`nn` / `tin` / `rbf`).
 
     These do not bin: each cell centre is evaluated against a surface built from all points, so they fill cells
-    that hold no point. ``nn`` takes the nearest point's z everywhere; ``tin`` interpolates linearly within the
-    Delaunay hull and leaves ``nodata`` outside it; ``rbf`` fits a radial-basis surface over the whole plane.
+    that hold no point. `nn` takes the nearest point's z everywhere; `tin` interpolates linearly within the
+    Delaunay hull and leaves `nodata` outside it; `rbf` fits a radial-basis surface over the whole plane.
 
-    An empty cloud has no surface to sample, so every cell is ``nodata``. A ``tin`` whose points cannot be
-    triangulated (fewer than three, or all collinear) is likewise all ``nodata`` rather than a Qhull error.
+    An empty cloud has no surface to sample, so every cell is `nodata`. A `tin` whose points cannot be
+    triangulated (fewer than three, or all collinear) is likewise all `nodata` rather than a Qhull error.
 
     The cell centres come from :meth:`GridGeometry.centres`, the same anchoring the binning path uses, so an
     interpolated grid lines up with a binned one over the same bounds.
 
     Args:
-        aggregate: ``"nn"``, ``"tin"`` or ``"rbf"``.
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        z: ``(N,)`` values to interpolate.
+        aggregate: `"nn"`, `"tin"` or `"rbf"`.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        z: `(N,)` values to interpolate.
         grid: the grid whose cell centres are sampled.
         nodata: the value for cells the surface does not reach.
-        rbf_kernel: the kernel for ``rbf``.
-        rbf_smoothing: the smoothing parameter for ``rbf``.
+        rbf_kernel: the kernel for `rbf`.
+        rbf_smoothing: the smoothing parameter for `rbf`.
 
     Returns:
-        The flat ``(ncells,)`` float64 grid, ready to reshape.
+        The flat `(ncells,)` float64 grid, ready to reshape.
     """
     surface = np.full(grid.ncells, float(nodata), dtype=np.float64)
     if x.size == 0:

@@ -44,8 +44,8 @@ class PointCloudError(Exception):
             >>> try:
             ...     cloud.to_array(("X", "not_a_dimension"))
             ... except PointCloudError as error:
-            ...     print(type(error).__name__)
-            UnknownDimensionError
+            ...     print("the package said:", error.args[0])
+            the package said: unknown dimension 'not_a_dimension'; this cloud holds ['x', 'y', 'z']
 
             ```
     """
@@ -66,8 +66,8 @@ class UnknownDimensionError(PointCloudError, KeyError):
             >>> try:
             ...     cloud.to_array(("X", "not_a_dimension"))
             ... except KeyError as error:
-            ...     print(isinstance(error, UnknownDimensionError))
-            True
+            ...     print(error.args[0])
+            unknown dimension 'not_a_dimension'; this cloud holds ['x', 'y', 'z']
 
             ```
     """
@@ -108,8 +108,8 @@ class UnsupportedFormatError(PointCloudError, ValueError):
             >>> try:
             ...     PointCloud.read_file("survey.xyz")
             ... except UnsupportedFormatError as error:
-            ...     print(isinstance(error, ValueError))
-            True
+            ...     print(error)
+            'survey.xyz' is not a LAS/LAZ file; expected one of ['.las', '.laz']
 
             ```
     """
@@ -123,12 +123,13 @@ class MissingExtraError(PointCloudError, ModuleNotFoundError):
     what the package raised here before.
 
     Examples:
-        - It carries the built-in type, so an `except ModuleNotFoundError` still catches it:
+        - An `except ModuleNotFoundError` written before this class existed still catches it:
             ```python
-            >>> issubclass(MissingExtraError, ModuleNotFoundError)
-            True
-            >>> issubclass(MissingExtraError, PointCloudError)
-            True
+            >>> try:
+            ...     raise MissingExtraError("Install it with: pip install pointclouds[gis]")
+            ... except ModuleNotFoundError as error:
+            ...     print(error)
+            Install it with: pip install pointclouds[gis]
 
             ```
     """

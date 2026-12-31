@@ -85,23 +85,23 @@ class PointCloud:
     ) -> None:
         """Build a cloud from arrays, rejecting coordinate arrays that disagree in length.
 
-        Any per-point attribute is passed by keyword: the standard LAS dimensions (``intensity``,
-        ``classification``, ``return_number``, ``number_of_returns``, ``scan_angle``, ``point_source_id``,
-        ``gps_time``, ``red``/``green``/``blue``, ``nir``, ``user_data``) are cast to their canonical dtype;
-        any other keyword is kept as an extra dimension of its own dtype. A ``None`` or zero-length attribute
+        Any per-point attribute is passed by keyword: the standard LAS dimensions (`intensity`,
+        `classification`, `return_number`, `number_of_returns`, `scan_angle`, `point_source_id`,
+        `gps_time`, `red`/`green`/`blue`, `nir`, `user_data`) are cast to their canonical dtype;
+        any other keyword is kept as an extra dimension of its own dtype. A `None` or zero-length attribute
         means "absent", and is simply not carried: it does not appear in :attr:`attributes`, and its property
         reads as an empty array.
 
         Args:
-            x: ``(N,)`` x-coordinates.
-            y: ``(N,)`` y-coordinates.
-            z: ``(N,)`` z-coordinates.
+            x: `(N,)` x-coordinates.
+            y: `(N,)` y-coordinates.
+            z: `(N,)` z-coordinates.
             crs: a :class:`pyproj.CRS`, or anything it accepts (an authority string, WKT, an integer EPSG code),
-                or ``None``.
-            **attributes: per-point arrays by dimension name, e.g. ``classification=...``, ``gps_time=...``.
+                or `None`.
+            **attributes: per-point arrays by dimension name, e.g. `classification=...`, `gps_time=...`.
 
         Raises:
-            ValueError: if ``x``, ``y`` and ``z`` do not all share one length, or if an attribute array is
+            ValueError: if `x`, `y` and `z` do not all share one length, or if an attribute array is
                 neither empty (absent) nor exactly one value per point.
         """
         self._records: PointRecords | None = PointRecords(x, y, z, attributes, crs=crs)
@@ -220,11 +220,11 @@ class PointCloud:
     ) -> PointCloud:
         """Read only part of a cloud-optimised source - a COPC file or an EPT dataset - using its octree.
 
-        This is the path a large cloud is meant to be read through: ``bbox`` prunes the octree to the nodes
-        whose cube overlaps the box, and ``resolution`` stops the descent at the coarsest level that still
+        This is the path a large cloud is meant to be read through: `bbox` prunes the octree to the nodes
+        whose cube overlaps the box, and `resolution` stops the descent at the coarsest level that still
         satisfies it. Reading the whole thing and masking it afterwards costs the full decode; this does not.
 
-        The source is dispatched by shape: an EPT dataset (a directory or URL holding an ``ept.json``) goes to
+        The source is dispatched by shape: an EPT dataset (a directory or URL holding an `ept.json`) goes to
         :func:`pointclouds.io.ept.read_window`, anything else to :func:`pointclouds.io.copc.read_window`.
 
         The returned cloud is **eager and header-less**: :attr:`count` and :attr:`bounds` describe the points
@@ -233,27 +233,27 @@ class PointCloud:
 
         Args:
             source: a COPC file (path or open file object) or an EPT dataset (path or URL to the directory or
-                its ``ept.json``). A remote source goes through ``fsspec`` (the ``[cloud]`` extra).
-            bbox: ``(xmin, ymin, xmax, ymax)`` in the source's CRS. 2-D: the full z range is kept.
-            resolution: target point spacing, measured against the octree's root spacing (COPC) or ``span``
-                (EPT). Mutually exclusive with ``level``.
-            level: the level-of-detail knob. For COPC, an exact octree level or a ``range``. For EPT, an ``int``
-                read as a maximum depth (``0`` = root), inclusive; a ``range`` is not accepted for EPT. Mutually
-                exclusive with ``resolution``.
-            dimensions: which attribute arrays to carry, case-insensitive. ``None`` reads every mapped
-                dimension and any extra (``ExtraBytes``) dimension the source's LAZ data carries. ``x`` / ``y`` /
-                ``z`` are always read whatever is asked for, since a cloud needs its coordinates. Selects what is
+                its `ept.json`). A remote source goes through `fsspec` (the `[cloud]` extra).
+            bbox: `(xmin, ymin, xmax, ymax)` in the source's CRS. 2-D: the full z range is kept.
+            resolution: target point spacing, measured against the octree's root spacing (COPC) or `span`
+                (EPT). Mutually exclusive with `level`.
+            level: the level-of-detail knob. For COPC, an exact octree level or a `range`. For EPT, an `int`
+                read as a maximum depth (`0` = root), inclusive; a `range` is not accepted for EPT. Mutually
+                exclusive with `resolution`.
+            dimensions: which attribute arrays to carry, case-insensitive. `None` reads every mapped
+                dimension and any extra (`ExtraBytes`) dimension the source's LAZ data carries. `x` / `y` /
+                `z` are always read whatever is asked for, since a cloud needs its coordinates. Selects what is
                 returned, not what is decoded.
 
         Returns:
             A cloud holding only the selected points, with the source's CRS. A window that selects nothing gives
-            an empty cloud, whose :attr:`count` is ``0``.
+            an empty cloud, whose :attr:`count` is `0`.
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the source is malformed for its kind; when ``bbox`` is malformed; when
-                ``resolution`` is not positive; when ``resolution`` and ``level`` are both given; or when
-                ``level`` is a ``range`` against an EPT source.
+            ValueError: when the source is malformed for its kind; when `bbox` is malformed; when
+                `resolution` is not positive; when `resolution` and `level` are both given; or when
+                `level` is a `range` against an EPT source.
 
         Examples:
             A box reads a corner of the cloud, and the resulting cloud describes the window it holds:
@@ -296,15 +296,28 @@ class PointCloud:
         Args:
             path: the LAS/LAZ file to stream.
             points_per_iteration: how many points each yielded cloud holds (the last holds the remainder).
-            crs: the CRS to attach to each chunk; ``None`` reads it from the file header once, up front.
+            crs: the CRS to attach to each chunk; `None` reads it from the file header once, up front.
 
         Yields:
             One eager :class:`PointCloud` per chunk, in file order.
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the suffix is neither ``.las`` nor ``.laz``, or ``points_per_iteration`` is not
+            ValueError: when the suffix is neither `.las` nor `.laz`, or `points_per_iteration` is not
                 positive.
+
+        Examples:
+            - Count the ground points of a file without holding it in memory:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(5.0), y=np.zeros(5), z=np.zeros(5), classification=[2, 1, 2, 2, 5])
+                >>> path = cloud.to_file(Path(tempfile.mkdtemp()) / "five.laz")
+                >>> sum(len(chunk.filter(classification=2)) for chunk in PointCloud.iter_chunks(path, 2))
+                3
+
+                ```
         """
         resolved_crs = as_crs(crs) or _las.read_header(path).crs
         for records in _las._iter_records(path, points_per_iteration, crs=resolved_crs):
@@ -352,11 +365,24 @@ class PointCloud:
         """Read this cloud's record arrays if they are not in memory yet.
 
         Returns:
-            ``self``, so a read can be chained (``PointCloud.read_file(p).load()``).
+            `self`, so a read can be chained (`PointCloud.read_file(p).load()`).
 
         Raises:
             RuntimeError: when the cloud has no source file to load from, which cannot happen for a cloud built
                 by :meth:`read_file` and always holds for one built from arrays (already loaded).
+
+        Examples:
+            - A cloud read from a file is lazy until something needs its points:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import numpy as np
+                >>> three = PointCloud(x=np.arange(3.0), y=np.zeros(3), z=np.zeros(3))
+                >>> cloud = PointCloud.read_file(three.to_file(Path(tempfile.mkdtemp()) / "three.las"))
+                >>> cloud.loaded, cloud.load().loaded
+                (False, True)
+
+                ```
         """
         if self._records is None:
             if self._source is None or self._header is None:  # pragma: no cover - unreachable via the public API
@@ -601,18 +627,28 @@ class PointCloud:
         return ("X", "Y", "Z", *self.records.attributes)
 
     def to_array(self, dimensions: tuple[str, ...] = ("X", "Y", "Z")) -> np.ndarray:
-        """Stack the requested dimensions column-wise into an ``(N, k)`` array.
+        """Stack the requested dimensions column-wise into an `(N, k)` array.
 
         Args:
-            dimensions: dimension names, case-insensitive (``"X"``/``"Y"``/``"Z"`` map to the coordinate arrays).
+            dimensions: dimension names, case-insensitive (`"X"`/`"Y"`/`"Z"` map to the coordinate arrays).
 
         Returns:
-            ``(N, k)`` float64 array, one column per requested dimension.
+            `(N, k)` float64 array, one column per requested dimension.
 
         Raises:
             KeyError: when a requested dimension is not one this container holds.
             ValueError: when a requested dimension is empty (the file/caller carried none of it) while others
                 are populated, which would otherwise surface as an opaque numpy broadcast error.
+
+        Examples:
+            - Two columns, in the order asked for:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.array([1.0, 2.0]), y=np.zeros(2), z=np.zeros(2), intensity=np.array([7, 8]))
+                >>> cloud.to_array(("intensity", "X")).tolist()
+                [[7.0, 1.0], [8.0, 2.0]]
+
+                ```
         """
         return self.records.stack(dimensions)
 
@@ -763,35 +799,35 @@ class PointCloud:
     ) -> Surface:
         """Grid the cloud onto a regular raster surface, without GDAL.
 
-        The block/window aggregation names follow PDAL's ``writers.gdal`` vocabulary, and the window defaults to
-        ``"bin"`` (only points inside the pixel contribute). Three spatial interpolators - ``nn``, ``tin`` and
-        ``rbf`` - instead fit a surface to every point and sample it at each cell centre, filling cells no point
+        The block/window aggregation names follow PDAL's `writers.gdal` vocabulary, and the window defaults to
+        `"bin"` (only points inside the pixel contribute). Three spatial interpolators - `nn`, `tin` and
+        `rbf` - instead fit a surface to every point and sample it at each cell centre, filling cells no point
         lands in; see :mod:`pointclouds.ops.grid` for the full rationale.
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
-            aggregate: a block/window reduction - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``,
-                ``idw``, or a percentile ``p<n>`` - or a spatial interpolation - ``nn`` (nearest neighbour),
-                ``tin`` (Delaunay barycentric) or ``rbf`` (radial basis function).
-            mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
-                The interpolators ``nn``/``tin``/``rbf`` ignore it - they always draw on every point.
-            radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
-            bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
-            nodata: the value written to empty cells (``count`` excepted, which writes ``0``). For ``tin`` it
+            aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
+                `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn` (nearest neighbour),
+                `tin` (Delaunay barycentric) or `rbf` (radial basis function).
+            mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
+                The interpolators `nn`/`tin`/`rbf` ignore it - they always draw on every point.
+            radius: the search radius for `mode="radius"`; defaults to `cell_size * sqrt(2)` when `None`.
+            bounds: `(xmin, ymin, xmax, ymax)` extent to grid; defaults to the cloud's own bounds.
+            nodata: the value written to empty cells (`count` excepted, which writes `0`). For `tin` it
                 also fills cells outside the convex hull.
-            rbf_kernel: the kernel for ``aggregate="rbf"`` (e.g. ``"thin_plate_spline"``, ``"linear"``); ignored
+            rbf_kernel: the kernel for `aggregate="rbf"` (e.g. `"thin_plate_spline"`, `"linear"`); ignored
                 otherwise.
-            rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
+            rbf_smoothing: the smoothing parameter for the rbf kernel; `0.0` interpolates exactly.
 
         Returns:
-            A :class:`~pointclouds.geometry.Surface`, which unpacks as ``(array, transform, crs)``: an
-            ``(nrows, ncols)`` float64 array with row 0 northernmost, a GDAL-style affine 6-tuple
-            ``(xmin, cell_size, 0, ymax, 0, -cell_size)``, and the cloud's CRS.
+            A :class:`~pointclouds.geometry.Surface`, which unpacks as `(array, transform, crs)`: an
+            `(nrows, ncols)` float64 array with row 0 northernmost, a GDAL-style affine 6-tuple
+            `(xmin, cell_size, 0, ymax, 0, -cell_size)`, and the cloud's CRS.
 
         Raises:
-            ValueError: on a non-positive ``cell_size``; a non-positive-area extent (a degenerate ``bounds``, or
+            ValueError: on a non-positive `cell_size`; a non-positive-area extent (a degenerate `bounds`, or
                 the default extent of a flat cloud whose points share a single x or a single y); an unknown
-                ``mode``; or an unrecognised ``aggregate``.
+                `mode`; or an unrecognised `aggregate`.
 
         Examples:
             >>> import numpy as np
@@ -867,32 +903,42 @@ class PointCloud:
         rbf_kernel: str = "thin_plate_spline",
         rbf_smoothing: float = 0.0,
     ) -> Any:
-        """Grid the cloud and wrap it as a pyramids ``Dataset`` (needs the ``[gis]`` extra).
+        """Grid the cloud and wrap it as a pyramids `Dataset` (needs the `[gis]` extra).
 
         A convenience wrapper over :func:`pointclouds.convert.to_dataset` with the same arguments as
-        :meth:`to_grid`; unlike ``to_grid`` (which is GDAL-free and returns a raw ``(array, transform, crs)``
+        :meth:`to_grid`; unlike `to_grid` (which is GDAL-free and returns a raw `(array, transform, crs)`
         tuple), this calls into pyramids and so requires the optional GIS stack.
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
-            aggregate: a block/window reduction - ``min``, ``max``, ``mean``, ``count``, ``stdev``, ``median``,
-                ``idw``, or a percentile ``p<n>`` - or a spatial interpolation - ``nn``, ``tin`` or ``rbf``.
-            mode: ``"bin"`` (points inside the pixel) or ``"radius"`` (points within ``radius`` of the centre).
+            aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
+                `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn`, `tin` or `rbf`.
+            mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
                 The interpolators ignore it.
-            radius: the search radius for ``mode="radius"``; defaults to ``cell_size * sqrt(2)`` when ``None``.
-            bounds: ``(xmin, ymin, xmax, ymax)`` extent to grid; defaults to the cloud's own bounds.
-            nodata: the value written to empty cells and recorded as the ``Dataset``'s no-data value
-                (``count`` excepted, which writes ``0``, so the recorded no-data does not apply there).
-            rbf_kernel: the kernel for ``aggregate="rbf"``; ignored otherwise.
-            rbf_smoothing: the smoothing parameter for the rbf kernel; ``0.0`` interpolates exactly.
+            radius: the search radius for `mode="radius"`; defaults to `cell_size * sqrt(2)` when `None`.
+            bounds: `(xmin, ymin, xmax, ymax)` extent to grid; defaults to the cloud's own bounds.
+            nodata: the value written to empty cells and recorded as the `Dataset`'s no-data value
+                (`count` excepted, which writes `0`, so the recorded no-data does not apply there).
+            rbf_kernel: the kernel for `aggregate="rbf"`; ignored otherwise.
+            rbf_smoothing: the smoothing parameter for the rbf kernel; `0.0` interpolates exactly.
 
         Returns:
-            A ``pyramids.dataset.Dataset`` wrapping the gridded surface.
+            A `pyramids.dataset.Dataset` wrapping the gridded surface.
 
         Raises:
-            ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
-            ValueError: for a non-positive ``cell_size``, an empty extent, an unknown ``mode`` or an
-                unrecognised ``aggregate``.
+            ModuleNotFoundError: when pyramids is not installed (names the `[gis]` extra).
+            ValueError: for a non-positive `cell_size`, an empty extent, an unknown `mode` or an
+                unrecognised `aggregate`.
+
+        Examples:
+            - Grid to a raster and read its CRS (needs the `[gis]` extra):
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.array([0.0, 2]), y=np.array([0.0, 2]), z=np.array([5.0, 7]), crs=28992)
+                >>> cloud.to_dataset(cell_size=1.0, aggregate="max").epsg  # doctest: +SKIP
+                28992
+
+                ```
         """
         from pointclouds import convert
 
@@ -1040,7 +1086,7 @@ class PointCloud:
         """Return a new cloud holding the selected points, every coordinate and attribute subset in step.
 
         Args:
-            selector: a boolean mask of length ``len(self)``, or an integer index array into the points.
+            selector: a boolean mask of length `len(self)`, or an integer index array into the points.
 
         Returns:
             A new, eager cloud of the same class as this one. Selecting no points gives a cloud with zero
@@ -1057,27 +1103,27 @@ class PointCloud:
     ) -> PointCloud:
         """Reproject the cloud into another CRS with pyproj, returning a new cloud.
 
-        The transform is built with ``Transformer.from_crs(..., always_xy=True)``, so coordinates are always
-        read and written in ``(x, y)`` / easting-northing / longitude-latitude order regardless of the axis
+        The transform is built with `Transformer.from_crs(..., always_xy=True)`, so coordinates are always
+        read and written in `(x, y)` / easting-northing / longitude-latitude order regardless of the axis
         order the EPSG registry declares for either CRS (e.g. EPSG:4326's registry order is lat/lon, yet this
-        returns lon in ``x`` and lat in ``y``).
+        returns lon in `x` and lat in `y`).
 
-        **Vertical datum.** By default (``vertical=False``) only x and y are transformed; z is carried over
+        **Vertical datum.** By default (`vertical=False`) only x and y are transformed; z is carried over
         unchanged, still in the source vertical datum. This is the right choice when the target is a 2-D
         horizontal CRS - there is no vertical transformation to apply - but it means a 3-D reprojection is never
-        done implicitly. To shift z as well, pass ``vertical=True``; this requires a compound or 3-D CRS on both
-        sides (one that carries a vertical axis) and raises ``ValueError`` otherwise. The most accurate vertical
+        done implicitly. To shift z as well, pass `vertical=True`; this requires a compound or 3-D CRS on both
+        sides (one that carries a vertical axis) and raises `ValueError` otherwise. The most accurate vertical
         operation is then used, and if its grid (e.g. a geoid model) is not installed the transform is refused
-        with ``ValueError`` rather than falling back to a less-accurate operation or to one that passes z through
+        with `ValueError` rather than falling back to a less-accurate operation or to one that passes z through
         untouched. The trade-off is strict - a legitimate vertical reprojection is refused on an install lacking
         that grid - but it guarantees z is never silently left in the source datum when a vertical transform was
         asked for, and it does so the same way on every pyproj/PROJ build.
 
-        **Out-of-domain points** are handled by ``on_invalid``. By default (``"raise"``) a coordinate outside the
-        transform's area of use raises ``ProjError``, and because that is all-or-nothing a single non-computable
+        **Out-of-domain points** are handled by `on_invalid`. By default (`"raise"`) a coordinate outside the
+        transform's area of use raises `ProjError`, and because that is all-or-nothing a single non-computable
         point aborts the whole reprojection. A cloud that may carry sentinel or noise coordinates (e.g. stray
-        ``0, 0``) can instead pass ``on_invalid="mask"`` to set each unreprojectable point to ``NaN`` in x/y/z
-        (keeping the point count and attribute alignment), or ``on_invalid="drop"`` to remove those points and
+        `0, 0`) can instead pass `on_invalid="mask"` to set each unreprojectable point to `NaN` in x/y/z
+        (keeping the point count and attribute alignment), or `on_invalid="drop"` to remove those points and
         their attribute rows (shrinking the cloud). Both lenient modes keep every other point.
 
         Present attribute arrays (intensity, classification, return number) are carried over by value - the
@@ -1088,23 +1134,23 @@ class PointCloud:
 
         Args:
             crs: the target CRS, as anything :class:`pyproj.CRS` accepts (an int or string EPSG code, WKT, a
-                ``CRS``).
-            vertical: when ``True``, transform z as well as x/y; requires a vertical/compound CRS on both sides.
-            on_invalid: what to do with points outside the transform's domain - ``"raise"`` (the default; one bad
-                point raises ``ProjError``), ``"mask"`` (set them to ``NaN``, preserving count and alignment), or
-                ``"drop"`` (remove them and their attribute rows).
+                `CRS`).
+            vertical: when `True`, transform z as well as x/y; requires a vertical/compound CRS on both sides.
+            on_invalid: what to do with points outside the transform's domain - `"raise"` (the default; one bad
+                point raises `ProjError`), `"mask"` (set them to `NaN`, preserving count and alignment), or
+                `"drop"` (remove them and their attribute rows).
 
         Returns:
-            A new, loaded cloud of the same class as this one, in ``crs``, with x/y (and z when ``vertical``)
-            transformed. With ``on_invalid="drop"`` it holds only the points that reprojected; otherwise it has
-            the same count as ``self``.
+            A new, loaded cloud of the same class as this one, in `crs`, with x/y (and z when `vertical`)
+            transformed. With `on_invalid="drop"` it holds only the points that reprojected; otherwise it has
+            the same count as `self`.
 
         Raises:
-            ValueError: when ``on_invalid`` is not one of ``"raise"``/``"mask"``/``"drop"``; when :attr:`crs` is
-                ``None`` (no source CRS to transform from); when ``vertical`` is ``True`` but the source or target
-                CRS carries no vertical axis; or when ``vertical`` is ``True`` and the required vertical-datum
+            ValueError: when `on_invalid` is not one of `"raise"`/`"mask"`/`"drop"`; when :attr:`crs` is
+                `None` (no source CRS to transform from); when `vertical` is `True` but the source or target
+                CRS carries no vertical axis; or when `vertical` is `True` and the required vertical-datum
                 operation (e.g. a geoid grid) is not installed.
-            pyproj.exceptions.ProjError: when ``on_invalid="raise"`` and a point falls outside the transform's
+            pyproj.exceptions.ProjError: when `on_invalid="raise"` and a point falls outside the transform's
                 domain (a single such point aborts the whole reprojection).
 
         Examples:
@@ -1118,7 +1164,7 @@ class PointCloud:
                 32631
 
                 ```
-            - ``always_xy=True`` means longitude lands in ``x`` and latitude in ``y`` even for EPSG:4326,
+            - `always_xy=True` means longitude lands in `x` and latitude in `y` even for EPSG:4326,
               whose registry order is lat/lon:
                 ```python
                 >>> import numpy as np

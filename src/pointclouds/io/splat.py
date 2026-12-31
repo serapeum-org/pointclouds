@@ -41,7 +41,23 @@ def read(path: str | Path) -> dict[str, np.ndarray]:
         The mapping of `x`/`y`/`z` and splat attribute arrays, ready to splat into `PointCloud(**mapping)`.
 
     Raises:
-        ValueError: when the suffix is not one this module reads.
+        UnsupportedFormatError: when the suffix is not one this module reads.
+
+    Examples:
+        - The suffix picks the decoder:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> splat = {"x": np.zeros(1), "y": np.zeros(1), "z": np.ones(1), "scale": np.array([[0.1, 0.2, 0.4]]),
+            ...          "rotation": np.array([[1.0, 0.0, 0.0, 0.0]]), "opacity": np.array([0.5]),
+            ...          "color": np.array([[1.0, 0.0, 0.0]])}
+            >>> path = Path(tempfile.mkdtemp()) / "one.ply"
+            >>> _ = write(path, **splat)
+            >>> read(path)["scale"].round(3).tolist()
+            [[0.10000000149011612, 0.20000000298023224, 0.4000000059604645]]
+
+            ```
     """
     suffix = Path(path).suffix.lower()
     if suffix == _SPLAT_SUFFIX:
@@ -79,7 +95,7 @@ def read_splat(path: str | Path) -> dict[str, np.ndarray]:
         `rotation` `(N, 4)`, `opacity` `(N,)` and `color` `(N, 3)`, all float32.
 
     Raises:
-        ValueError: when the file size is not a whole multiple of the 32-byte splat record.
+        UnsupportedFormatError: when the file size is not a whole multiple of the 32-byte splat record.
 
     Examples:
         - A one-splat buffer decodes to a single point with 0-1 color and opacity:
@@ -168,7 +184,7 @@ def _parse_ply_header(data: bytes) -> tuple[str, int, dict[str, list]]:
         `[count, [(property_name, property_type), ...]]` (a `list` property records its type as `"list"`).
 
     Raises:
-        ValueError: when the `ply` magic, the `format` line or the `end_header` terminator is missing.
+        UnsupportedFormatError: when the `ply` magic, the `format` line or the `end_header` terminator is missing.
     """
     if data[:3] != b"ply":
         raise UnsupportedFormatError("not a PLY file: it does not start with the 'ply' magic line")
@@ -219,8 +235,24 @@ def read_3dgs_ply(path: str | Path) -> dict[str, np.ndarray]:
         `rotation` `(N, 4)`, `opacity` `(N,)` and `color` `(N, 3)`, all float32.
 
     Raises:
-        ValueError: when the file is not a PLY, has a `face` element (a mesh, not a splat set), is missing the
-            required 3DGS vertex fields, is ASCII, or declares a vertex property type this reader does not know.
+        UnsupportedFormatError: when the file is not a PLY, has a `face` element (a mesh, not a splat set), is
+            missing the required 3DGS vertex fields, is ASCII, or declares a vertex property type this reader
+            does not know.Examples:
+        - The stored log-scale and logit opacity come back in plain units:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> splat = {"x": np.zeros(1), "y": np.zeros(1), "z": np.ones(1), "scale": np.array([[0.1, 0.2, 0.4]]),
+            ...          "rotation": np.array([[1.0, 0.0, 0.0, 0.0]]), "opacity": np.array([0.5]),
+            ...          "color": np.array([[1.0, 0.0, 0.0]])}
+            >>> path = Path(tempfile.mkdtemp()) / "one.ply"
+            >>> _ = write_3dgs_ply(path, **splat)
+            >>> arrays = read_3dgs_ply(path)
+            >>> round(float(arrays["opacity"][0]), 3), round(float(arrays["scale"][0, 2]), 3)
+            (0.5, 0.4)
+
+            ```
     """
     data = Path(path).read_bytes()
     fmt, body_offset, elements = _parse_ply_header(data)
@@ -296,6 +328,21 @@ def write(
 
     Raises:
         ValueError: when the suffix is not a splat container, or an attribute array is absent (empty).
+
+    Examples:
+        - The suffix picks the container:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> splat = {"x": np.zeros(1), "y": np.zeros(1), "z": np.ones(1), "scale": np.array([[0.1, 0.2, 0.4]]),
+            ...          "rotation": np.array([[1.0, 0.0, 0.0, 0.0]]), "opacity": np.array([0.5]),
+            ...          "color": np.array([[1.0, 0.0, 0.0]])}
+            >>> path = Path(tempfile.mkdtemp()) / "one.splat"
+            >>> write(path, **splat).stat().st_size  # one 32-byte record
+            32
+
+            ```
     """
     records = PointRecords(
         x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False
@@ -419,6 +466,21 @@ def write_splat(
 
     Raises:
         ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
+
+    Examples:
+        - Color survives to within one byte step:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> splat = {"x": np.zeros(1), "y": np.zeros(1), "z": np.ones(1), "scale": np.array([[0.1, 0.2, 0.4]]),
+            ...          "rotation": np.array([[1.0, 0.0, 0.0, 0.0]]), "opacity": np.array([0.5]),
+            ...          "color": np.array([[1.0, 0.0, 0.0]])}
+            >>> path = Path(tempfile.mkdtemp()) / "one.splat"
+            >>> read_splat(write_splat(path, **splat))["color"].tolist()
+            [[1.0, 0.0, 0.0]]
+
+            ```
     """
     records = PointRecords(
         x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False
@@ -459,6 +521,21 @@ def write_3dgs_ply(
 
     Raises:
         ValueError: when any of `scale`, `rotation`, `opacity` or `color` is absent (empty).
+
+    Examples:
+        - The file is a binary PLY with the 3DGS fields:
+            ```python
+            >>> import tempfile
+            >>> from pathlib import Path
+            >>> import numpy as np
+            >>> splat = {"x": np.zeros(1), "y": np.zeros(1), "z": np.ones(1), "scale": np.array([[0.1, 0.2, 0.4]]),
+            ...          "rotation": np.array([[1.0, 0.0, 0.0, 0.0]]), "opacity": np.array([0.5]),
+            ...          "color": np.array([[1.0, 0.0, 0.0]])}
+            >>> path = Path(tempfile.mkdtemp()) / "one.ply"
+            >>> write_3dgs_ply(path, **splat).read_bytes().splitlines()[1]
+            b'format binary_little_endian 1.0'
+
+            ```
     """
     records = PointRecords(
         x, y, z, {"scale": scale, "rotation": rotation, "opacity": opacity, "color": color}, cast=False

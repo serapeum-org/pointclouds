@@ -78,6 +78,18 @@ class Triangulator:
         Raises:
             ValueError: when the points cannot be triangulated: fewer than three, all on one line, or a
                 coordinate that is not finite.
+
+        Examples:
+            - The vertices are the points, heights included:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.records import PointRecords
+                >>> records = PointRecords(np.array([0.0, 1, 0]), np.array([0.0, 0, 1]), np.array([5.0, 6, 7]))
+                >>> mesh = Triangulator().triangulate(records)
+                >>> mesh.vertices[:, 2].tolist(), sorted(mesh.faces[0].tolist())
+                ([5.0, 6.0, 7.0], [0, 1, 2])
+
+                ```
         """
         # Centred first: projected coordinates are in the hundreds of thousands, and the differences that decide
         # a triangulation are better conditioned around zero.

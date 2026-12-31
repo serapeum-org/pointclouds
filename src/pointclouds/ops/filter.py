@@ -32,15 +32,15 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
     """Return the mask of points inside an axis-aligned bounding box, edges included.
 
     Args:
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        bbox: ``(xmin, ymin, xmax, ymax)``; a point on an edge counts as inside.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        bbox: `(xmin, ymin, xmax, ymax)`; a point on an edge counts as inside.
 
     Returns:
-        ``(N,)`` boolean mask, ``True`` where the point falls within ``bbox``.
+        `(N,)` boolean mask, `True` where the point falls within `bbox`.
 
     Raises:
-        ValueError: when ``bbox`` is not four finite numbers with ``xmin <= xmax`` and ``ymin <= ymax``.
+        ValueError: when `bbox` is not four finite numbers with `xmin <= xmax` and `ymin <= ymax`.
 
     Examples:
         >>> import numpy as np
@@ -63,7 +63,7 @@ def build_mask(
     """Combine the given criteria into one boolean mask, ANDing every criterion together.
 
     Each attribute criterion is a membership test: a scalar keeps points equal to it, an iterable keeps points
-    whose value is in the set. ``bbox`` keeps points inside the extent. A criterion left ``None`` is ignored; with
+    whose value is in the set. `bbox` keeps points inside the extent. A criterion left `None` is ignored; with
     no criteria at all the mask keeps everything.
 
     Args:
@@ -71,14 +71,15 @@ def build_mask(
         classification: an ASPRS class code, or an iterable of them, to keep.
         return_number: a return number, or an iterable of them, to keep.
         intensity: an intensity value, or an iterable of them, to keep.
-        bbox: ``(xmin, ymin, xmax, ymax)`` extent to keep, edges included.
+        bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included.
 
     Returns:
-        ``(N,)`` boolean mask over the cloud's points.
+        `(N,)` boolean mask over the cloud's points.
 
     Raises:
-        ValueError: when a criterion names an attribute a non-empty cloud does not carry (an empty array), or
-            when ``bbox`` is malformed. A cloud with no points is never refused: filtering it gives an empty mask.
+        MissingDimensionError: when a criterion names an attribute a non-empty cloud does not carry. A cloud with
+            no points is never refused: filtering it gives an empty mask.
+        ValueError: when `bbox` is malformed.
 
     Examples:
         >>> import numpy as np

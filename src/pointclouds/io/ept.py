@@ -140,14 +140,14 @@ def _store(source: Source) -> _Store:
     """Resolve a source to a :class:`_Store` rooted at the dataset directory.
 
     Args:
-        source: a path or URL to an ``ept.json`` or to the directory containing it.
+        source: a path or URL to an `ept.json` or to the directory containing it.
 
     Returns:
         A store whose root is the dataset directory.
 
     Raises:
-        FileNotFoundError: when a local path has no ``ept.json``.
-        ModuleNotFoundError: when a remote URL is given but the ``[cloud]`` extra is not installed.
+        FileNotFoundError: when a local path has no `ept.json`.
+        MissingExtraError: when a remote URL is given but the `[cloud]` extra is not installed.
     """
     text = str(source)
     if "://" in text:
@@ -498,21 +498,21 @@ def _decode(
     extras: bool = False,
     crs: CRS | None = None,
 ) -> PointRecords:
-    """Decode one node's bytes according to the dataset's ``dataType``.
+    """Decode one node's bytes according to the dataset's `dataType`.
 
     Args:
         data: the node file's bytes.
-        data_type: the manifest's ``dataType`` - ``"laszip"`` or ``"binary"``.
-        schema: the manifest's ``schema`` (used by the binary path).
+        data_type: the manifest's `dataType` - `"laszip"` or `"binary"`.
+        schema: the manifest's `schema` (used by the binary path).
         requested: the resolved canonical dimension names.
-        extras: whether a laszip node's ``ExtraBytes`` dimensions are read too.
+        extras: whether a laszip node's `ExtraBytes` dimensions are read too.
         crs: the dataset's CRS, to attach to the table.
 
     Returns:
         The node's points.
 
     Raises:
-        NotImplementedError: for ``"zstandard"`` - recognised but not decoded here.
+        NotImplementedError: for `"zstandard"` - recognised but not decoded here.
         ValueError: for an unknown data type.
     """
     if data_type == "laszip":  # a standalone LAZ file per node
@@ -543,7 +543,7 @@ def _no_points(schema: list[dict[str, Any]], requested: tuple[str, ...], crs: CR
     """Return the table for a window that reaches no node: zero rows, with the columns the schema declares.
 
     Args:
-        schema: the manifest's ``schema``.
+        schema: the manifest's `schema`.
         requested: the resolved canonical dimension names.
         crs: the dataset's CRS.
 
@@ -569,18 +569,18 @@ def read_window(
     pass a window.
 
     Args:
-        source: a path or URL to an ``ept.json`` or its directory.
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the dataset's CRS. Only nodes whose octree cube overlaps the box
+        source: a path or URL to an `ept.json` or its directory.
+        bbox: `(xmin, ymin, xmax, ymax)` in the dataset's CRS. Only nodes whose octree cube overlaps the box
             are fetched, and the points are then clipped exactly to the box, to the float edge. 2-D: the full z
             range is kept.
         resolution: target point spacing in CRS units, measured against :attr:`EptInfo.span`. The octree is
             visited only to the depth that satisfies it, so a wide view stays cheap. Mutually exclusive with
-            ``depth``.
-        depth: an explicit maximum octree depth (``0`` is the root), inclusive, when a caller would rather name
-            a depth than a spacing. Mutually exclusive with ``resolution``.
-        dimensions: dimension names to return, case-insensitive. ``None`` returns every dimension the package
-            maps onto a :class:`~pointclouds.points.PointCloud` field, plus - for ``laszip`` nodes - every
-            extra/``ExtraBytes`` dimension they carry. Selects what comes back, not what is decoded.
+            `depth`.
+        depth: an explicit maximum octree depth (`0` is the root), inclusive, when a caller would rather name
+            a depth than a spacing. Mutually exclusive with `resolution`.
+        dimensions: dimension names to return, case-insensitive. `None` returns every dimension the package
+            maps onto a :class:`~pointclouds.points.PointCloud` field, plus - for `laszip` nodes - every
+            extra/`ExtraBytes` dimension they carry. Selects what comes back, not what is decoded.
 
     Returns:
         A mapping of lower-case dimension name to array, under the same contract as every other reader: a
@@ -588,12 +588,12 @@ def read_window(
         that selects nothing gives zero-length arrays throughout.
 
     Raises:
-        FileNotFoundError: when there is no ``ept.json`` at the source.
-        ModuleNotFoundError: for a remote URL without the ``[cloud]`` extra.
-        ValueError: when ``bbox`` is malformed, non-finite or inverted; when ``resolution`` is not positive and
-            finite; when ``depth`` is negative; or when ``resolution`` and ``depth`` are both given.
+        FileNotFoundError: when there is no `ept.json` at the source.
+        ModuleNotFoundError: for a remote URL without the `[cloud]` extra.
+        ValueError: when `bbox` is malformed, non-finite or inverted; when `resolution` is not positive and
+            finite; when `depth` is negative; or when `resolution` and `depth` are both given.
         KeyError: when a requested dimension is not one this package reads.
-        NotImplementedError: when the dataset's ``dataType`` is ``"zstandard"``.
+        NotImplementedError: when the dataset's `dataType` is `"zstandard"`.
 
     Examples:
         >>> arrays = read_window(  # doctest: +SKIP
@@ -661,7 +661,7 @@ def _window_from(
 
     Args:
         store: the dataset store.
-        manifest: the parsed ``ept.json``.
+        manifest: the parsed `ept.json`.
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         depth: see :func:`read_window`.
@@ -707,10 +707,10 @@ def _read_records(
 ) -> PointRecords:
     """Read a window as a table carrying the dataset's CRS, from a single manifest read.
 
-    Reading the manifest once avoids a second fetch of ``ept.json`` on a remote source.
+    Reading the manifest once avoids a second fetch of `ept.json` on a remote source.
 
     Args:
-        source: a path or URL to an ``ept.json`` or its directory.
+        source: a path or URL to an `ept.json` or its directory.
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         depth: see :func:`read_window`.
