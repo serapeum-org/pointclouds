@@ -485,7 +485,8 @@ class PointRecords:
             source: the table this one was made from.
 
         Returns:
-            This table, with every array that is also one of `source`'s replaced by a copy.
+            This table, with every array that uses the memory of one of `source`'s, as itself or as a view of it,
+            replaced by a copy.
 
         Examples:
             - The coordinates were passed on, so they are copied; the new column was not, so it is not:
@@ -501,10 +502,12 @@ class PointRecords:
 
                 ```
         """
-        theirs = {id(values) for values in (source._x, source._y, source._z, *source._attributes.values())}
+        theirs = [source._x, source._y, source._z, *source._attributes.values()]
 
         def own(values: np.ndarray) -> np.ndarray:
-            return values.copy() if id(values) in theirs else values
+            # Comparing the ends of the two memory ranges is quick. It can take interleaved columns for shared ones,
+            # which costs a copy and no more.
+            return values.copy() if any(np.may_share_memory(values, their) for their in theirs) else values
 
         attributes = {name: own(values) for name, values in self._attributes.items()}
         return PointRecords._trusted(own(self._x), own(self._y), own(self._z), attributes, self._crs)

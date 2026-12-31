@@ -433,6 +433,25 @@ class TestStack:
         assert records.stack(()).shape == (4, 0)
 
 
+class TestDetachedFrom:
+    """A table that shares no memory with another."""
+
+    def test_a_view_counts_as_shared(self, records):
+        """A slice is another array over the same memory, and an edit goes through it."""
+        own = records.take(slice(0, 2)).detached_from(records)
+
+        own.x[:] = -1.0
+
+        assert records.x.min() >= 0
+        assert not any(np.shares_memory(own.column(n), records.column(m)) for n in own.names for m in records.names)
+
+    def test_what_is_not_shared_is_not_copied(self, records):
+        """A selection by mask is new already."""
+        taken = records.take(records.x >= 0)
+
+        assert taken.detached_from(records).x is taken.x
+
+
 class TestIndex:
     """The cached spatial index."""
 

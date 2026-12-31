@@ -58,6 +58,7 @@ EXAMPLES: list[Operation] = [
     InBBox((20, 0, float("inf"), 70)),
     InCircle((50, 50), 30),
     InPolygon(RING),
+    Pipeline(()),
     Pipeline((AttributeIn("classification", [2, 5]), InPolygon(RING), Reprojection("EPSG:32631"))),
     NoiseClassifier(RadiusOutlier(6.0, min_neighbours=6)),
     RadiusOutlier(6.0, min_neighbours=6),
