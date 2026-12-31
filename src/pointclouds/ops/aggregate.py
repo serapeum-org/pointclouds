@@ -805,8 +805,11 @@ class Tin(Interpolator, name="tin"):
         from scipy.interpolate import LinearNDInterpolator
         from scipy.spatial import QhullError
 
+        # Qhull decides by the squares of the coordinates. At a northing of 5.6 million those are so large that near
+        # points can no longer be told apart, and it leaves them out without a word; around zero they keep their digits.
+        corner = points.min(axis=0)
         try:
-            return LinearNDInterpolator(points, values, fill_value=nodata)(targets)
+            return LinearNDInterpolator(points - corner, values, fill_value=nodata)(targets - corner)
         except QhullError:  # fewer than three points, or all on one line
             return np.full(len(targets), nodata)
 

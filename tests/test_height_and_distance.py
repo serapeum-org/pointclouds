@@ -63,6 +63,43 @@ class TestHeightAboveGround:
             HeightAboveGround(method)
 
 
+class TestAtProjectedCoordinates:
+    """Where a cloud lies must not change what is measured in it."""
+
+    @pytest.fixture(scope="class")
+    def ditch(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """A slope with a ditch 3 wide and 1.5 deep, 10 points per square unit, a tenth of them 3.0 above it."""
+        rng = np.random.default_rng(23)
+        x, y = rng.uniform(0, 40, (2, 16_000))
+        above = np.where(rng.random(16_000) < 0.1, 3.0, 0.0)
+        return x, y, 0.1 * x - 1.5 * (np.abs(y - 20) < 1.5) + above, above
+
+    @pytest.mark.parametrize("corner", [(0, 0), (155_000, 463_000), (500_000, 5_600_000)], ids=["local", "RD", "UTM"])
+    def test_the_heights_are_the_same_everywhere(self, ditch, corner):
+        """Triangulated as they are, most points of a dense cloud in UTM cannot be told apart and are lost."""
+        x, y, z, above = ditch
+        cloud = PointCloud(x + corner[0], y + corner[1], z, classification=np.where(above > 0, 5, 2))
+
+        height = cloud.apply(HeightAboveGround()).attributes["height_above_ground"]
+
+        ground = above == 0
+        assert (np.abs(height[ground]) > 0.01).mean() < 0.005
+        clear = ~ground & (np.abs(np.abs(y - 20) - 1.5) > 1)
+        np.testing.assert_allclose(height[clear], 3.0, atol=0.1)
+
+    @pytest.mark.parametrize("aggregate", ["tin", "rbf", "nn"])
+    def test_an_interpolated_grid_is_the_same_everywhere(self, ditch, aggregate):
+        """`to_grid` reads the same surfaces."""
+        x, y, z, _ = (values[:800] for values in ditch)
+        here = PointCloud(x, y, z).to_grid(cell_size=2.0, aggregate=aggregate, bounds=(0, 0, 40, 40))
+
+        there = PointCloud(x + 500_000, y + 5_600_000, z).to_grid(
+            cell_size=2.0, aggregate=aggregate, bounds=(500_000, 5_600_000, 500_040, 5_600_040)
+        )
+
+        np.testing.assert_allclose(there.array, here.array, atol=1e-4)
+
+
 class TestHeightAboveTerrain:
     """The same from a terrain model."""
 
