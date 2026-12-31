@@ -128,6 +128,21 @@ class TestNeighbours:
 
         np.testing.assert_allclose(distance, np.sort(full, axis=1)[:, :5])
 
+    @pytest.mark.parametrize("k", [1, 2, 4])
+    def test_coincident_points_are_neighbours_of_each_other_not_of_themselves(self, k):
+        """With several points at one place, the tree may list any of them first; none may get itself."""
+        points = np.repeat([[0.0, 0.0], [5.0, 0.0], [9.0, 9.0]], [6, 2, 1], axis=0)
+        full = _distances(points, points)
+        np.fill_diagonal(full, np.inf)
+
+        distance, index = SpatialIndex(points).neighbours(k)
+
+        own = np.arange(len(points))[:, None]
+        assert not (index == own).any(), "no point is its own neighbour"
+        assert all(len(set(row)) == k for row in index.tolist()), "and none is listed twice"
+        np.testing.assert_allclose(distance, np.sort(full, axis=1)[:, :k])
+        np.testing.assert_allclose(distance, full[own, index])
+
     def test_too_few_points_pads_with_infinity(self):
         """Asking for more neighbours than exist marks the missing ones, as the underlying tree does."""
         distance, index = SpatialIndex(np.array([[0.0, 0.0], [1.0, 0.0]])).neighbours(3)

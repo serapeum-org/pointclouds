@@ -153,6 +153,11 @@ class SpatialIndex:
 
                 ```
         """
-        # Each point is its own nearest neighbour at distance zero, so ask for one more and drop the first column.
+        # Each point is among its own nearest at distance zero, so ask for one more and take the point itself out.
+        # It is found by its index and not by its place: where points coincide, any of them may be listed first.
         distance, index = self._tree.query(self._tree.data, k=k + 1)
-        return distance[:, 1:], index[:, 1:]
+        itself = index == np.arange(len(self))[:, None]
+        # With more than k others at the same place the point may not be listed at all; then the last one goes.
+        itself[~itself.any(axis=1), -1] = True
+        shape = (len(self), k)
+        return distance[~itself].reshape(shape), index[~itself].reshape(shape)
