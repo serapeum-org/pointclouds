@@ -63,6 +63,18 @@ class TestDescribe:
         assert height.count == 0
         assert np.isnan(astuple(height)[2:]).all()
 
+    def test_the_table_tells_large_numbers_apart(self):
+        """A northing and a GPS time were shown with six digits, so the ends of a tile looked the same."""
+        y, times = np.array([5_612_000.25, 5_612_001.5, 5_612_003.0]), 3.4e8 + np.array([0.001, 0.002, 0.004])
+        cloud = PointCloud(np.zeros(3), y, np.full(3, 1e20), gps_time=times, classification=[2, 2, 5])
+
+        rows = {line.split()[0]: line.split()[3:] for line in str(cloud.describe()).splitlines()}
+
+        assert rows["y"] == ["5612000.250", "5612003.000", "5612001.583", "1.124"]
+        assert rows["gps_time"] == ["340000000.001000", "340000000.004000", "340000000.002333", "0.001247"]
+        assert rows["classification"] == ["2", "5", "3", "1.414"], "whole numbers stay whole"
+        assert rows["z"] == ["1e+20", "1e+20", "1e+20", "0"]
+
     def test_it_prints_as_a_table(self, cloud):
         """One line per column under a heading, and the same in an interactive session."""
         text = str(cloud.describe())

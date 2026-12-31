@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping
-from dataclasses import astuple, dataclass, fields
+from dataclasses import dataclass, fields
 
 import numpy as np
 
@@ -40,6 +40,30 @@ class ColumnSummary:
     mean: float
     stdev: float
 
+    def cells(self) -> tuple[str, ...]:
+        """Return the values as text, with as many decimals as the spread of the column makes worth reading.
+
+        Returns:
+            One text per field, in order. The standard deviation has four significant digits and the others as many
+            decimals as it has, so two northings that differ by a metre look different. A whole number stays one.
+
+        Examples:
+            - Six digits would have shown both ends of this column as `5.612e+06`:
+                ```python
+                >>> import numpy as np
+                >>> ColumnSummary(np.dtype("f8"), 3, 5612000.5, 5612004.25, 5612002.0, 1.632993).cells()
+                ('float64', '3', '5612000.500', '5612004.250', '5612002.000', '1.633')
+
+                ```
+        """
+        numbers = (self.minimum, self.maximum, self.mean, self.stdev)
+        if self.stdev > 0 and max(map(abs, numbers)) < 1e15:
+            decimals = min(max(3 - math.floor(math.log10(self.stdev)), 0), 9)
+            texts = [str(int(n)) if self.dtype.kind in "biu" and n == int(n) else f"{n:.{decimals}f}" for n in numbers]
+        else:
+            texts = [f"{number:.12g}" for number in numbers]
+        return str(self.dtype), str(self.count), *texts
+
 
 class CloudSummary(Mapping[str, ColumnSummary]):
     """The statistics of every column of a cloud, by name. Printed, it is a table.
@@ -54,11 +78,11 @@ class CloudSummary(Mapping[str, ColumnSummary]):
             >>> summary["intensity"].mean, list(summary)
             (4.0, ['x', 'y', 'z', 'intensity'])
             >>> print(summary)
-            column     dtype    count  minimum  maximum  mean     stdev
-            x          float64      3        0        2     1  0.816497
-            y          float64      3        0        0     0         0
-            z          float64      3        1        1     1         0
-            intensity  uint16       3        1        9     4   3.55903
+            column     dtype    count  minimum  maximum    mean   stdev
+            x          float64      3   0.0000   2.0000  1.0000  0.8165
+            y          float64      3        0        0       0       0
+            z          float64      3        1        1       1       0
+            intensity  uint16       3        1        9       4   3.559
 
             ```
     """
@@ -103,8 +127,7 @@ class CloudSummary(Mapping[str, ColumnSummary]):
         """Lay the statistics out as a table."""
         rows = [["column", *(field.name for field in fields(ColumnSummary))]]
         for name, column in self.items():
-            dtype, count, *numbers = astuple(column)
-            rows.append([name, str(dtype), str(count), *(f"{number:g}" for number in numbers)])
+            rows.append([name, *column.cells()])
         widths = [max(map(len, column)) for column in zip(*rows, strict=True)]
         lines = []
         for row in rows:
