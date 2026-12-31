@@ -41,7 +41,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, runtime_checkable
 
 import laspy
 import numpy as np
@@ -50,7 +49,7 @@ from laspy.errors import LaspyException, LazError
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io.base import Encoding, Format, Window, WindowedReader
+from pointclouds.io.base import Encoding, FileObject, Format, Window, WindowedReader
 from pointclouds.io.las import LasHeaderInfo
 from pointclouds.records import PointRecords
 
@@ -61,44 +60,13 @@ __all__ = ["FORMAT", "CopcHeaderInfo", "CopcReader", "FileObject", "Source", "is
 _SUFFIXES = {".laz"}
 
 
-@runtime_checkable
-class FileObject(Protocol):
-    """The file-object contract a COPC source may satisfy: `read` / `seek` / `tell`.
-
-    Deliberately structural rather than `io.IOBase`: laspy's own remote reader (`HttpRangeStream`) and an
-    `fsspec` handle are not `io.IOBase` subclasses, so an `isinstance(io.IOBase)` test would reject
-    exactly the remote sources this package exists to support. These three methods are what `laspy.CopcReader`
-    documents as sufficient.
-    """
-
-    def read(self, size: int = ..., /) -> bytes:
-        """Read up to `size` bytes (all remaining when `size` is negative or omitted)."""
-        ...
-
-    def seek(self, offset: int, whence: int = ..., /) -> int:
-        """Move to byte `offset` relative to `whence` and return the new absolute position."""
-        ...
-
-    def tell(self) -> int:
-        """Return the current absolute byte position."""
-        ...
-
-
 #: What a source may be: a path, or an already-open file object (an `fsspec` handle, a `BytesIO`, ...).
 Source = str | os.PathLike[str] | FileObject
 
 
 def _is_file_object(source: Source) -> bool:
-    """Whether `source` is a file object (has `read`/`seek`/`tell`) rather than a path.
-
-    Args:
-        source: the value to classify.
-
-    Returns:
-        `True` for a read/seek/tell object, `False` for a path-like. A `str` / `Path` has none of the
-        three, so it never matches.
-    """
-    return all(callable(getattr(source, name, None)) for name in ("read", "seek", "tell"))
+    """Whether `source` is an open file rather than a path."""
+    return isinstance(source, FileObject)
 
 
 @dataclass(frozen=True)
@@ -458,15 +426,3 @@ def read_window(
     """
     window = Window(bbox, resolution, level, dimensions)  # checked here, before anything is opened
     return CopcReader(source).window(window).as_dict(None if dimensions is None else window.dimensions)
-
-
-def _read_records(
-    source: Source,
-    *,
-    bbox: tuple[float, float, float, float] | None = None,
-    resolution: float | None = None,
-    level: int | range | None = None,
-    dimensions: tuple[str, ...] | None = None,
-) -> PointRecords:
-    """Read a window as a table. Goes with R-35."""
-    return CopcReader(source).window(Window(bbox, resolution, level, dimensions))

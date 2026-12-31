@@ -109,7 +109,7 @@ class UnsupportedFormatError(PointCloudError, ValueError):
             ...     PointCloud.read_file("survey.xyz")
             ... except UnsupportedFormatError as error:
             ...     print(error)
-            'survey.xyz' is not a LAS/LAZ file; expected one of ['.las', '.laz']
+            no format reads 'survey.xyz'; expected one of ['.las', '.laz', '.ply', '.splat']
 
             ```
     """

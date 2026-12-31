@@ -409,6 +409,12 @@ class TestSplatErrorPaths:
         with pytest.raises(ValueError, match="unsupported vertex property type"):
             PointCloud.read_file(path)
 
+    def test_the_cloud_knows_its_file(self, splat_file):
+        """As one read from a LAS file does."""
+        path, _ = splat_file
+
+        assert PointCloud.read_file(path).source == path
+
     def test_read_file_lazy_with_splat_is_rejected(self, splat_file):
         """A splat file has no header-first lazy mode, so passing lazy= is refused."""
         path, _ = splat_file

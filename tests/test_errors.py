@@ -115,12 +115,12 @@ class TestUnsupportedFormat:
 
     def test_read_file_raises_it_for_an_unknown_suffix(self):
         """No reader claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
+        with pytest.raises(UnsupportedFormatError, match=r"reads 'survey.xyz'; .*'.las', '.laz', '.ply', '.splat'"):
             PointCloud.read_file("survey.xyz")
 
     def test_to_file_raises_it_for_an_unknown_suffix(self, bare_cloud, tmp_path):
         """No writer claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
+        with pytest.raises(UnsupportedFormatError, match=r"write 'survey.xyz'; .*'.las', '.laz', '.ply', '.splat'"):
             bare_cloud.to_file(tmp_path / "survey.xyz")
 
     def test_a_plain_laz_is_not_a_copc(self, sample_laz):

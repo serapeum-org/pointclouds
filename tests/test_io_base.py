@@ -37,6 +37,7 @@ class MemoryHeader:
     bounds: tuple[float, float, float, float]
     crs: object
     dimensions: tuple[str, ...]
+    attributes: tuple[str, ...] = ()
     version: str = "1"
 
 
@@ -243,7 +244,7 @@ class TestFormatRegistry:
 
     def test_a_format_that_cannot_do_it_is_told_from_one_that_is_unknown(self, formats):
         """The message says what the format cannot do and which ones can."""
-        with pytest.raises(UnsupportedFormatError, match="'ten.whole' is a whole file, .*windows.*: memory"):
+        with pytest.raises(UnsupportedFormatError, match="'ten.whole' has the format 'whole', .*windows.*: memory"):
             formats.reader_for("ten.whole", WindowedReader)
         with pytest.raises(UnsupportedFormatError, match=r"'ten.xyz'.*\['.mem', '.whole'\]"):
             formats.reader_for("ten.xyz")

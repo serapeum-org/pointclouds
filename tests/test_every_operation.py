@@ -184,7 +184,7 @@ class TestEveryOperation:
 
     def test_the_facade_runs_it(self, operation, table):
         """`cloud.apply` gives the same points, in arrays the caller may edit freely."""
-        cloud = PointCloud._from_records(table)
+        cloud = PointCloud.from_records(table)
 
         out = cloud.apply(operation)
 
@@ -245,8 +245,8 @@ def test_a_masked_point_with_a_height_does_not_spoil_the_trees(table):
 @pytest.mark.parametrize("aggregate", ["mean", "nn", "tin", "rbf"])
 def test_a_masked_point_does_not_spoil_a_grid(table, aggregate, bounds):
     """Counted into cells it falls into none. A surface through every point, or an extent, cannot be had with it."""
-    whole = PointCloud._from_records(table)
-    masked = PointCloud._from_records(
+    whole = PointCloud.from_records(table)
+    masked = PointCloud.from_records(
         PointRecords.concatenate([table, table.take([0]).with_coordinates([np.nan], [np.nan], [np.nan])])
     )
 

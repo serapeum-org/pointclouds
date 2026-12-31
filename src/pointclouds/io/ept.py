@@ -90,6 +90,19 @@ Source = str | os.PathLike[str]
 _Schema = list[dict[str, Any]]
 
 
+def _standard_entries(schema: _Schema) -> dict[str, dict[str, Any]]:
+    """Return the schema entry that feeds each standard dimension, by its name in this package.
+
+    One with no home here is left out. The first entry wins when two map onto one name.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for entry in schema:
+        name = STANDARD.from_external(str(entry["name"]))
+        if name is not None and name not in _UNMAPPED:
+            found.setdefault(name, entry)
+    return found
+
+
 class Store(ABC):
     """Read-only access to the files of a dataset, by their path relative to its root.
 
@@ -217,6 +230,8 @@ class EptInfo:
         span: the octree's points-per-edge resolution (e.g. `128`); the number `resolution=` is measured
             against. A node at depth `d` has point spacing roughly `cube_side / (span * 2**d)`.
         data_type: the node encoding - `"laszip"`, `"binary"` or `"zstandard"`.
+        attributes: the names a read gives the dimensions of the schema it reads, without the coordinates. The nodes of
+            a `"laszip"` dataset can hold more, which only reading one tells.
     """
 
     count: int
@@ -226,6 +241,7 @@ class EptInfo:
     version: str
     span: int
     data_type: str
+    attributes: tuple[str, ...] = ()
 
     @classmethod
     def from_manifest(cls, manifest: dict[str, Any]) -> Self:
@@ -238,6 +254,7 @@ class EptInfo:
             The metadata.
         """
         tight = manifest.get("boundsConforming") or manifest["bounds"]
+        declared = _standard_entries(manifest.get("schema", []))
         return cls(
             count=int(manifest.get("points", 0)),
             bounds=(float(tight[0]), float(tight[1]), float(tight[3]), float(tight[4])),
@@ -246,6 +263,7 @@ class EptInfo:
             version=str(manifest.get("version", "")),
             span=int(manifest.get("span", 0)),
             data_type=str(manifest["dataType"]),
+            attributes=tuple(name for name in STANDARD if name in declared and name not in ("x", "y", "z")),
         )
 
     @staticmethod
@@ -324,18 +342,6 @@ class NodeCodec(ABC):
             The points of the node.
         """
 
-    def standard_entries(self) -> dict[str, dict[str, Any]]:
-        """Return the schema entry that feeds each standard dimension, by its name in this package.
-
-        One with no home here is left out. The first entry wins when two map onto one name.
-        """
-        found: dict[str, dict[str, Any]] = {}
-        for entry in self.schema:
-            name = STANDARD.from_external(str(entry["name"]))
-            if name is not None and name not in _UNMAPPED:
-                found.setdefault(name, entry)
-        return found
-
 
 class LaszipCodec(NodeCodec, data_type="laszip"):
     """A LAZ file per node. The only encoding whose nodes can hold extra (`ExtraBytes`) dimensions."""
@@ -369,7 +375,7 @@ class BinaryCodec(NodeCodec, data_type="binary"):
 
     def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
         """Unpack the records, applying each dimension's scale and offset."""
-        records, entries = np.frombuffer(data, dtype=self.dtype), self.standard_entries()
+        records, entries = np.frombuffer(data, dtype=self.dtype), _standard_entries(self.schema)
         # A table needs its coordinates, whatever else is asked for.
         wanted = [name for name in dict.fromkeys(("x", "y", "z", *window.standard)) if name in entries]
         return PointRecords.from_mapping({name: self._column(records, entries[name], name) for name in wanted}, crs=crs)
@@ -545,7 +551,7 @@ class EptReader(WindowedReader):
     @property
     def encoding(self) -> Encoding | None:
         """The scale and offset of x, y and z in the schema; `None` when it does not give them all."""
-        entries = NodeCodec.of(str(self._manifest["dataType"]), self._manifest.get("schema", [])).standard_entries()
+        entries = _standard_entries(self._manifest.get("schema", []))
         axes = [entries.get(axis, {}) for axis in ("x", "y", "z")]
         if not all({"scale", "offset"} <= set(axis) for axis in axes):
             return None
@@ -582,7 +588,7 @@ class EptReader(WindowedReader):
             return PointRecords.concatenate([read(key) for key in keys])
         if codec.self_describing and hierarchy.count("0-0-0-0") > 0:
             return read("0-0-0-0").take(slice(0))
-        declared = {name: STANDARD.empty(name) for name in window.standard if name in codec.standard_entries()}
+        declared = {name: STANDARD.empty(name) for name in window.standard if name in _standard_entries(codec.schema)}
         return PointRecords.from_mapping({"x": [], "y": [], "z": [], **declared}, crs=crs)
 
     def _max_depth(self, window: Window) -> int | None:
@@ -708,15 +714,3 @@ def read_window(
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
     window = Window(bbox, resolution, depth, dimensions)  # checked here, before anything is fetched
     return EptReader(source).window(window).as_dict(None if dimensions is None else window.dimensions)
-
-
-def _read_records(
-    source: Source,
-    *,
-    bbox: tuple[float, float, float, float] | None = None,
-    resolution: float | None = None,
-    depth: int | None = None,
-    dimensions: tuple[str, ...] | None = None,
-) -> PointRecords:
-    """Read a window as a table. Goes with R-35."""
-    return EptReader(source).window(Window(bbox, resolution, depth, dimensions))

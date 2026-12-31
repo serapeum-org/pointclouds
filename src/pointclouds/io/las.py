@@ -61,6 +61,7 @@ class LasHeaderInfo:
         dimensions: every dimension name the point format declares, in file order.
         version: the LAS version string, e.g. `"1.4"`.
         point_format: the point format id, e.g. `3`.
+        attributes: the names :meth:`LasReader.read` gives the dimensions it reads, without the coordinates.
         scales: the step each axis is stored in. A coordinate is kept as a whole number of them.
         offsets: what is subtracted from each axis before that.
     """
@@ -71,6 +72,7 @@ class LasHeaderInfo:
     dimensions: tuple[str, ...]
     version: str
     point_format: int
+    attributes: tuple[str, ...] = field(default=(), kw_only=True)
     scales: tuple[float, ...] = field(default=(0.01, 0.01, 0.01), kw_only=True)
     offsets: tuple[float, ...] = field(default=(0.0, 0.0, 0.0), kw_only=True)
 
@@ -95,10 +97,19 @@ class LasHeaderInfo:
             dimensions=tuple(str(name) for name in header.point_format.dimension_names),
             version=str(header.version),
             point_format=int(header.point_format.id),
+            attributes=cls._attributes_of(header.point_format),
             scales=tuple(float(step) for step in header.scales),
             offsets=tuple(float(shift) for shift in header.offsets),
             **more,
         )
+
+    @staticmethod
+    def _attributes_of(point_format: laspy.PointFormat) -> tuple[str, ...]:
+        """Return the names :meth:`~pointclouds.records.PointRecords.from_laspy` gives what a format declares."""
+        declared = {str(name).lower() for name in point_format.dimension_names}
+        extra = dict.fromkeys(str(name).lower() for name in point_format.extra_dimension_names)
+        standard = [name for name in STANDARD if name in declared and name not in ("x", "y", "z")]
+        return (*standard, *(name for name in extra if name not in STANDARD))
 
 
 def _resolve(path: str | Path) -> Path:
@@ -465,13 +476,6 @@ def read_points(path: str | Path, dimensions: tuple[str, ...] | None = None) -> 
     """
     records = LasReader(path).read(dimensions)
     return records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
-
-
-def _read_records(
-    path: str | Path, dimensions: tuple[str, ...] | None = None, *, crs: CRS | None = None
-) -> PointRecords:
-    """Read a file as a table; the header is parsed once more, which `crs` used to save. Goes with R-35."""
-    return LasReader(path).read(dimensions)
 
 
 def read_points_chunked(

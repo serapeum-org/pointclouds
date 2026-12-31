@@ -21,7 +21,7 @@ def _forbid_record_reads(monkeypatch):
     def explode(*args, **kwargs):
         raise AssertionError("this path must not read point records")
 
-    monkeypatch.setattr(las, "_read_records", explode)
+    monkeypatch.setattr(las.LasReader, "read", explode)
 
 
 class TestConstruction:
@@ -754,6 +754,72 @@ class TestReadFileWindowGuards:
 
         assert cloud.count == 121
         assert cloud.loaded is True
+
+
+class TestReadFileOpensEveryFormat:
+    """`read_file` finds the format itself: by suffix, by a manifest, or because it was given an open file."""
+
+    def test_an_ept_dataset(self, any_ept, monkeypatch):
+        """By its directory or its manifest, header first like a LAS file."""
+        by_directory, by_manifest = PointCloud.read_file(any_ept), PointCloud.read_file(any_ept / "ept.json")
+
+        assert (by_directory.count, by_directory.crs.to_epsg(), by_directory.loaded) == (1600, 28992, False)
+        assert by_directory.bounds == pytest.approx((155000.0, 463000.0, 155078.0, 463078.0))
+        np.testing.assert_array_equal(by_manifest.x, PointCloud.read_window(any_ept).x)
+
+    def test_an_open_file(self, sample_copc):
+        """It is taken for COPC, and is what `source` gives back."""
+        with open(sample_copc, "rb") as handle:
+            cloud = PointCloud.read_file(handle, lazy=False)
+
+            assert cloud.source is handle
+        assert len(cloud) == 1600
+
+    def test_what_is_neither_a_path_nor_a_file_is_refused(self):
+        """Before any format is asked."""
+        with pytest.raises(TypeError, match="must be a path or a file object .* got int"):
+            PointCloud.read_file(12345)
+
+    @pytest.mark.parametrize("given", [str, lambda path: path])
+    def test_the_source_is_a_path(self, sample_laz, given):
+        """However the path was written."""
+        assert PointCloud.read_file(given(sample_laz)).source == sample_laz
+
+
+class TestDimensionsNameWhatCanBeAskedFor:
+    """The same names before and after the points are read, and on a cloud built from the same arrays."""
+
+    @pytest.mark.parametrize("sample", ["sample_las", "sample_laz", "sample_copc", "sample_ept_binary"])
+    def test_the_header_names_what_a_read_gives(self, sample, request):
+        """In the same order. The raw names, of which some cannot be read, stay on the header of the reader."""
+        cloud = PointCloud.read_file(request.getfixturevalue(sample))
+        before = cloud.dimensions
+
+        assert cloud.loaded is False
+        assert before == ("X", "Y", "Z", *cloud.load().attributes)
+        assert cloud.dimensions == before
+
+    def test_every_one_can_be_stacked(self, sample_laz):
+        """Which `synthetic` or `scan_angle_rank`, listed until now, could not."""
+        cloud = PointCloud.read_file(sample_laz)
+
+        assert cloud.to_array(cloud.dimensions).shape == (400, len(cloud.dimensions))
+
+    def test_an_extra_dimension_is_among_them(self, tmp_path):
+        """Under the name it is read by, once, whatever its case in the file."""
+        written = PointCloud(np.arange(3.0), np.zeros(3), np.zeros(3), Amplitude=np.ones(3), nir=np.ones(3))
+
+        cloud = PointCloud.read_file(written.to_file(tmp_path / "extra.laz"))
+
+        assert cloud.dimensions[-2:] == ("nir", "amplitude")
+        assert cloud.dimensions[3:] == tuple(cloud.attributes)
+
+    def test_a_laz_dataset_may_turn_out_to_hold_more(self, sample_ept):
+        """Its manifest lists three; its nodes, of which none is read for the header, hold the rest."""
+        cloud = PointCloud.read_file(sample_ept)
+
+        assert cloud.dimensions == ("X", "Y", "Z", "intensity", "return_number", "classification")
+        assert set(cloud.dimensions) < set(cloud.load().dimensions)
 
 
 class TestToArrayEmptyDimension:

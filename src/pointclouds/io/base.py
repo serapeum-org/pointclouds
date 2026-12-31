@@ -23,7 +23,7 @@ from functools import cached_property
 from importlib.metadata import entry_points
 from pathlib import Path
 from types import TracebackType
-from typing import Any, ClassVar, Protocol, Self, TypeVar, runtime_checkable
+from typing import Any, ClassVar, Protocol, Self, TypeVar, overload, runtime_checkable
 
 from pyproj import CRS
 
@@ -37,6 +37,7 @@ __all__ = [
     "ChunkedReader",
     "ChunkedWriter",
     "Encoding",
+    "FileObject",
     "Format",
     "FormatRegistry",
     "Header",
@@ -59,6 +60,9 @@ class Header(Protocol):
         bounds: `(xmin, ymin, xmax, ymax)` of them.
         crs: their CRS, or `None` when the source names none.
         dimensions: the dimension names as the format spells them.
+        attributes: the names a read gives them, in this package's vocabulary and without the coordinates. A dimension
+            this package does not read is left out. A format that learns of some of its dimensions only from the points
+            may leave those out too.
         version: the version of the format.
     """
 
@@ -79,8 +83,29 @@ class Header(Protocol):
         """The dimension names as the format spells them."""
 
     @property
+    def attributes(self) -> tuple[str, ...]:
+        """The names a read gives the dimensions, without the coordinates."""
+
+    @property
     def version(self) -> str:
         """The version of the format."""
+
+
+@runtime_checkable
+class FileObject(Protocol):
+    """What an open file has to offer to be read from: `read`, `seek` and `tell`.
+
+    Structural and not `io.IOBase`, which neither laspy's own remote stream nor an `fsspec` handle inherits.
+    """
+
+    def read(self, size: int = -1) -> bytes:
+        """Read up to `size` bytes, all that remain when it is negative."""
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        """Move to an offset and return the new position."""
+
+    def tell(self) -> int:
+        """Return the position."""
 
 
 @dataclass(frozen=True)
@@ -543,7 +568,14 @@ class FormatRegistry:
             for plugin in entry_points(group=group):
                 self.register(plugin.load())
 
-    def reader_for(self, source: Any, needs: type[R] = Reader) -> R:  # type: ignore[assignment]
+    @overload
+    def reader_for(self, source: Any) -> Reader: ...
+
+    # A type checker refuses an abstract class where `type[R]` is asked for, but takes one for a callable giving an R.
+    @overload
+    def reader_for(self, source: Any, needs: Callable[..., R]) -> R: ...
+
+    def reader_for(self, source: Any, needs: Any = Reader) -> Any:
         """Return a reader for a source.
 
         Args:
@@ -557,22 +589,31 @@ class FormatRegistry:
         Raises:
             UnsupportedFormatError: when no format recognises the source, or none of those that do can do what is
                 needed. It is also a `ValueError`.
+            TypeError: when the source is neither a path nor an open file.
         """
+        if not isinstance(source, str | os.PathLike | FileObject):
+            raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
         for _ in range(2):
-            known = [fmt for fmt in self if fmt.reader is not None and fmt.recognises(source)]
-            for fmt in known:
-                if fmt.reader is not None and issubclass(fmt.reader, needs):
+            for fmt in self:
+                if fmt.reader is not None and issubclass(fmt.reader, needs) and fmt.recognises(source):
                     return fmt.reader(source)
             self.load_plugins()
         what = repr(Path(source).name) if isinstance(source, str | os.PathLike) else "the given file object"
-        able = ", ".join(fmt.name for fmt in self if fmt.reader is not None and issubclass(fmt.reader, needs))
-        if known:
-            raise UnsupportedFormatError(
-                f"{what} is a {known[0].name} file, which cannot be read {needs._way}; formats that can: {able}"
-            )
-        raise UnsupportedFormatError(f"no format reads {what}; expected one of {self._suffixes('reader')}")
+        for fmt in self:
+            if fmt.reader is not None and fmt.recognises(source):
+                able = ", ".join(self._names("reader", needs))
+                raise UnsupportedFormatError(
+                    f"{what} has the format {fmt.name!r}, which cannot be read {needs._way}; formats that can: {able}"
+                )
+        raise UnsupportedFormatError(f"no format reads {what}; expected one of {self._suffixes('reader', needs)}")
 
-    def writer_for(self, path: Any, needs: type[W] = Writer) -> W:  # type: ignore[assignment]
+    @overload
+    def writer_for(self, path: Any) -> Writer: ...
+
+    @overload
+    def writer_for(self, path: Any, needs: Callable[..., W]) -> W: ...
+
+    def writer_for(self, path: Any, needs: Any = Writer) -> Any:
         """Return a writer for a path.
 
         Args:
@@ -596,10 +637,17 @@ class FormatRegistry:
             f"cannot write {Path(path).name!r}; expected one of {self._suffixes('writer', needs)}"
         )
 
-    def _suffixes(self, side: str, needs: type = object) -> list[str]:
+    def _able(self, side: str, needs: type) -> list[Format]:
+        """Return the formats that have a reader, or a writer, of some kind."""
+        return [fmt for fmt in self if (cls := getattr(fmt, side)) is not None and issubclass(cls, needs)]
+
+    def _names(self, side: str, needs: type) -> list[str]:
+        """Return the names of the formats that have a reader, or a writer, of some kind."""
+        return [fmt.name for fmt in self._able(side, needs)]
+
+    def _suffixes(self, side: str, needs: type) -> list[str]:
         """Return the suffixes of the formats that have a reader, or a writer, of some kind."""
-        able = [fmt for fmt in self if (cls := getattr(fmt, side)) is not None and issubclass(cls, needs)]
-        return sorted({suffix for fmt in able for suffix in fmt.suffixes})
+        return sorted({suffix for fmt in self._able(side, needs) for suffix in fmt.suffixes})
 
 
 #: The formats this package reads and writes. The modules of `pointclouds.io` register theirs when it is imported.

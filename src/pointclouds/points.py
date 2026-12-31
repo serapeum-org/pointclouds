@@ -31,10 +31,7 @@ from pyproj import CRS
 from pointclouds._crs import as_crs
 from pointclouds.classify.ground import GroundClassifier
 from pointclouds.geometry import GridGeometry, Mesh, Surface
-from pointclouds.io import copc as _copc
-from pointclouds.io import ept as _ept
-from pointclouds.io import las as _las
-from pointclouds.io import splat as _splat
+from pointclouds.io.base import FORMATS, ChunkedReader, FileObject, Header, Reader, Window, WindowedReader
 from pointclouds.ops.aggregate import Aggregator
 from pointclouds.ops.base import Operation, Selector
 from pointclouds.ops.boundary import ConcaveHull
@@ -109,12 +106,11 @@ class PointCloud:
                 neither empty (absent) nor exactly one value per point.
         """
         self._records: PointRecords | None = PointRecords(x, y, z, attributes, crs=crs)
-        self._header: _las.LasHeaderInfo | None = None
-        self._source: Path | None = None
+        self._reader: Reader | None = None
 
     @classmethod
-    def _from_records(cls, records: PointRecords) -> PointCloud:
-        """Wrap a table as an eager cloud of this class.
+    def from_records(cls, records: PointRecords) -> PointCloud:
+        """Wrap a point table as a cloud, the inverse of :attr:`records`.
 
         It goes through the constructor, so a subclass's own `__init__` runs, and then adopts the table itself -
         already validated, and carrying any spatial index it has built.
@@ -123,28 +119,42 @@ class PointCloud:
             records: the points, with their CRS.
 
         Returns:
-            A loaded cloud holding `records`.
+            A loaded cloud of this class holding `records`.
+
+        Examples:
+            - What an operation or a reader returns, as a cloud:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.records import PointRecords
+                >>> records = PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3), crs="EPSG:28992")
+                >>> cloud = PointCloud.from_records(records)
+                >>> cloud.count, cloud.crs.to_epsg()
+                (3, 28992)
+
+                ```
         """
         cloud = cls(x=records.x, y=records.y, z=records.z, crs=records.crs)
         cloud._records = records
         return cloud
 
     @classmethod
-    def _lazy(cls, header: _las.LasHeaderInfo, source: Path) -> PointCloud:
-        """Build a cloud that knows its header and reads its records on first use.
+    def _lazy(cls, reader: Reader) -> PointCloud:
+        """Build a cloud that reads its records on first use.
 
         Args:
-            header: the file's header.
-            source: the file to load the records from.
+            reader: what to read them from, and what the header is asked of until then.
 
         Returns:
             A cloud with no records in memory.
         """
         cloud = cls(x=np.empty(0), y=np.empty(0), z=np.empty(0))
-        cloud._records = None
-        cloud._header = header
-        cloud._source = source
+        cloud._records, cloud._reader = None, reader
         return cloud
+
+    @property
+    def _header(self) -> Header | None:
+        """The header of the source, when there is one that has one."""
+        return None if self._reader is None else self._reader.header
 
     @classmethod
     def read_file(
@@ -156,31 +166,30 @@ class PointCloud:
         resolution: float | None = None,
         level: int | range | None = None,
     ) -> PointCloud:
-        """Open a LAS/LAZ file, a Gaussian splat file (`.splat` / 3DGS `.ply`), or a window onto a COPC one.
+        """Open a file of any format the package reads: LAS/LAZ, COPC, EPT, `.splat` or 3DGS `.ply`.
 
         Args:
-            path: the file to read. A path only - to read a window from an open file object (an ``fsspec``
-                handle), call :meth:`read_window` directly; the LAS/LAZ engine behind the non-windowed read
-                takes a path.
-            lazy: when left unset or ``True`` only the header is read and the record arrays decompress on first
-                access; ``False`` reads the records immediately. It has no meaning for a windowed read, where
-                the window *is* the read, so passing it together with ``bbox`` / ``resolution`` / ``level`` is
-                refused rather than silently ignored.
-            bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS. Passing it makes this a windowed read, which
-                requires a COPC file - see :meth:`read_window`.
-            resolution: target point spacing; makes this a windowed read. Mutually exclusive with ``level``.
-            level: an exact octree level or a ``range`` of them; makes this a windowed read. Mutually exclusive
-                with ``resolution``.
+            path: the file to read, or for an EPT dataset its directory, its `ept.json` or a URL to either. An open
+                file object is taken for COPC.
+            lazy: when left unset or `True` only the header is read and the record arrays decompress on first
+                access; `False` reads the records immediately. A splat file has no header and is always read at
+                once, and a windowed read *is* the read, so passing `lazy` with either is refused rather than
+                silently ignored.
+            bbox: `(xmin, ymin, xmax, ymax)` in the file's CRS. Passing it makes this a windowed read, which
+                requires a COPC file or an EPT dataset - see :meth:`read_window`.
+            resolution: target point spacing; makes this a windowed read. Mutually exclusive with `level`.
+            level: an exact octree level or a `range` of them; makes this a windowed read. Mutually exclusive
+                with `resolution`.
 
         Returns:
-            A cloud carrying the file's header metadata, and - unless ``lazy`` is ``False`` - its points. With a
+            A cloud carrying the file's header metadata, and - unless `lazy` is `False` - its points. With a
             window, whatever :meth:`read_window` returns.
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; when `lazy` is passed
-                together with a window argument or with a `.splat`/`.ply` file (which is always read whole); or,
-                for a windowed read, anything :meth:`read_window` rejects.
+            ValueError: when no format reads the file (the message lists the suffixes that are read); when `lazy` is
+                passed together with a window argument or for a format without a header; or, for a windowed read,
+                anything :meth:`read_window` rejects.
 
         Examples:
             Without a window the read is header-first: the metadata costs nothing and the records wait:
@@ -203,19 +212,18 @@ class PointCloud:
             if lazy is not None:
                 raise ValueError("lazy has no meaning with a window; a windowed read is always eager")
             return cls.read_window(path, bbox=bbox, resolution=resolution, level=level)
-        suffix = Path(path).suffix.lower()
-        if suffix in _splat.SUFFIXES:
+        cloud = cls._lazy(FORMATS.reader_for(path))
+        if cloud._header is None:
             if lazy is not None:
-                raise ValueError("lazy has no meaning for a Gaussian splat file; the whole file is read at once")
-            return cls._from_records(PointRecords.from_mapping(_splat.read(path)))
-        cloud = cls._lazy(_las.read_header(path), Path(path))
+                raise ValueError(f"lazy has no meaning for {Path(path).name!r}: its format has no header to read first")
+            return cloud.load()
         # lazy is None when unset, which means lazy; only an explicit lazy=False forces an eager load.
         return cloud.load() if lazy is False else cloud
 
     @classmethod
     def read_window(
         cls,
-        source: _copc.Source | _ept.Source,
+        source: str | os.PathLike[str] | FileObject,
         *,
         bbox: tuple[float, float, float, float] | None = None,
         resolution: float | None = None,
@@ -228,12 +236,9 @@ class PointCloud:
         whose cube overlaps the box, and `resolution` stops the descent at the coarsest level that still
         satisfies it. Reading the whole thing and masking it afterwards costs the full decode; this does not.
 
-        The source is dispatched by shape: an EPT dataset (a directory or URL holding an `ept.json`) goes to
-        :func:`pointclouds.io.ept.read_window`, anything else to :func:`pointclouds.io.copc.read_window`.
-
         The returned cloud is **eager and header-less**: :attr:`count` and :attr:`bounds` describe the points
-        actually read, not the file they came from. Use :func:`pointclouds.io.copc.read_header` /
-        :func:`pointclouds.io.ept.read_header` for the source's own count, bounds and resolution.
+        actually read, not the file they came from. For the source's own count and bounds, open it with
+        :meth:`read_file`, which reads the header only.
 
         Args:
             source: a COPC file (path or open file object) or an EPT dataset (path or URL to the directory or
@@ -274,14 +279,8 @@ class PointCloud:
             >>> coarse.count, coarse.crs.to_epsg()  # doctest: +SKIP
             (100, 28992)
         """
-        # EPT sources are only ever a path or URL (a directory holding ept.json); a file object is always COPC.
-        if isinstance(source, (str, os.PathLike)) and _ept.is_ept(source):
-            records = _ept._read_records(
-                source, bbox=bbox, resolution=resolution, depth=_ept_depth(level), dimensions=dimensions
-            )
-        else:
-            records = _copc._read_records(source, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
-        return cls._from_records(records)
+        window = Window(bbox, resolution, level, dimensions)
+        return cls.from_records(FORMATS.reader_for(source, WindowedReader).window(window))
 
     @classmethod
     def iter_chunks(
@@ -307,8 +306,7 @@ class PointCloud:
 
         Raises:
             FileNotFoundError: when the path does not exist.
-            ValueError: when the suffix is neither `.las` nor `.laz`, or `points_per_iteration` is not
-                positive.
+            ValueError: when the file's format cannot be read in chunks, or `points_per_iteration` is not positive.
 
         Examples:
             - Count the ground points of a file without holding it in memory:
@@ -324,10 +322,10 @@ class PointCloud:
                 ```
         """
         given = as_crs(crs)
-        for records in _las.LasReader(path).iter_chunks(points_per_iteration):
+        for records in FORMATS.reader_for(path, ChunkedReader).iter_chunks(points_per_iteration):
             if given is not None:
                 records = records.with_coordinates(records.x, records.y, records.z, crs=given)
-            yield cls._from_records(records)
+            yield cls.from_records(records)
 
     def to_file(
         self,
@@ -352,7 +350,7 @@ class PointCloud:
             The path written, as a :class:`~pathlib.Path`.
 
         Raises:
-            ValueError: when the suffix is not one of `.las`, `.laz`, `.splat` or `.ply`; or, for a splat
+            ValueError: when no format is written with that suffix (the message lists those that are); or, for a splat
                 container, when the cloud does not carry the splat attributes.
 
         Examples:
@@ -363,19 +361,15 @@ class PointCloud:
             >>> PointCloud.read_file(out).classification.tolist()  # doctest: +SKIP
             [2, 2, 5]
         """
-        if Path(path).suffix.lower() in _splat.SUFFIXES:
-            return _splat._writer_for(path).write(self.records, path)
-        return _las.LasWriter().write(self.records, path, scales=scales, offsets=offsets)
+        writer = FORMATS.writer_for(path)
+        options: dict[str, Any] = {"scales": scales, "offsets": offsets}
+        return writer.write(self.records, path, **{name: options[name] for name in writer.options & set(options)})
 
     def load(self) -> PointCloud:
         """Read this cloud's record arrays if they are not in memory yet.
 
         Returns:
             `self`, so a read can be chained (`PointCloud.read_file(p).load()`).
-
-        Raises:
-            RuntimeError: when the cloud has no source file to load from, which cannot happen for a cloud built
-                by :meth:`read_file` and always holds for one built from arrays (already loaded).
 
         Examples:
             - A cloud read from a file is lazy until something needs its points:
@@ -391,9 +385,8 @@ class PointCloud:
                 ```
         """
         if self._records is None:
-            if self._source is None or self._header is None:  # pragma: no cover - unreachable via the public API
-                raise RuntimeError("cloud has no source file to load records from")
-            self._records = _las._read_records(self._source, crs=self._header.crs)
+            assert self._reader is not None  # noqa: S101 - a cloud has its records, or what reads them
+            self._records = self._reader.read()
         return self
 
     @property
@@ -425,9 +418,13 @@ class PointCloud:
         return self._records is not None
 
     @property
-    def source(self) -> Path | None:
-        """The file this cloud was read from, or ``None`` when it was built from arrays."""
-        return self._source
+    def source(self) -> Path | str | FileObject | None:
+        """What :meth:`read_file` was given: a path, a URL as text, or an open file.
+
+        `None` for a cloud built from arrays, for a window and for the result of an operation.
+        """
+        source = None if self._reader is None else self._reader.source
+        return Path(source) if isinstance(source, str | os.PathLike) and "://" not in str(source) else source
 
     @property
     def x(self) -> np.ndarray:
@@ -624,13 +621,27 @@ class PointCloud:
     def dimensions(self) -> tuple[str, ...]:
         """The dimension names available on this cloud.
 
-        For a cloud read from a file this is what the point format declares, straight from the header. For one
-        built from arrays it is the coordinates plus the attributes it carries - including, for a cloud with no
-        points, the columns it kept.
+        These are the coordinates and the names of :attr:`attributes`, whether the cloud was read or built from arrays,
+        so every one of them can be asked for. Before the points of a file are read its header answers. An EPT dataset
+        with LAZ nodes is the one source that may turn out to carry more once it is loaded.
+
+        Examples:
+            - A file read and the arrays it was written from name the same things:
+                ```python
+                >>> import tempfile
+                >>> from pathlib import Path
+                >>> import numpy as np
+                >>> cloud = PointCloud(np.arange(3.0), np.zeros(3), np.zeros(3), Amplitude=np.ones(3))
+                >>> cloud.dimensions
+                ('X', 'Y', 'Z', 'amplitude')
+                >>> back = PointCloud.read_file(cloud.to_file(Path(tempfile.mkdtemp()) / "three.las"))
+                >>> back.dimensions[-1], back.loaded
+                ('amplitude', False)
+
+                ```
         """
-        if self._header is not None:
-            return self._header.dimensions
-        return ("X", "Y", "Z", *self.records.attributes)
+        header = self._header if self._records is None else None
+        return ("X", "Y", "Z", *(self.records.attributes if header is None else header.attributes))
 
     def describe(self) -> CloudSummary:
         """Summarise every column: how many values, the lowest, the highest, the mean and the standard deviation.
@@ -735,7 +746,7 @@ class PointCloud:
         """
         if not isinstance(operation, Operation):
             raise TypeError(f"apply needs an operation; got {operation!r}")
-        return self._from_records(operation.apply(self.records).detached_from(self.records))
+        return self.from_records(operation.apply(self.records).detached_from(self.records))
 
     def select(self, points: Selector | np.ndarray) -> PointCloud:
         """Keep the chosen points, returning a new cloud.
@@ -774,7 +785,7 @@ class PointCloud:
         """
         if isinstance(points, Selector):
             return self.apply(points)
-        return self._from_records(self.records.take(np.asarray(points)))
+        return self.from_records(self.records.take(np.asarray(points)))
 
     def filter(self, *, bbox: tuple[float, float, float, float] | None = None, **criteria: Any) -> PointCloud:
         """Keep the points matching every given criterion, returning a new cloud.
@@ -923,7 +934,7 @@ class PointCloud:
             >>> len(PointCloud.merge([a, b]))
             5
         """
-        return cls._from_records(PointRecords.concatenate([cloud.records for cloud in clouds]))
+        return cls.from_records(PointRecords.concatenate([cloud.records for cloud in clouds]))
 
     def to_grid(
         self,
@@ -1069,7 +1080,7 @@ class PointCloud:
                 ```
         """
         given = {name: np.array(values) for name, values in attributes.items()}
-        return self._from_records(self.records.with_columns(**given).detached_from(self.records))
+        return self.from_records(self.records.with_columns(**given).detached_from(self.records))
 
     def to_dataset(
         self,
@@ -1206,7 +1217,7 @@ class PointCloud:
 
                 ```
         """
-        return cls._from_records(PointRecords.from_structured(array, crs=crs))
+        return cls.from_records(PointRecords.from_structured(array, crs=crs))
 
     def to_mesh(self, *, max_edge: float | None = None) -> Mesh:
         """Triangulate the cloud into a TIN: its points as vertices, joined by the 2-D Delaunay triangulation.
@@ -1374,27 +1385,3 @@ class PointCloud:
         crs = self.crs.to_string() if self.crs is not None else None
         state = "loaded" if self.loaded else "lazy"
         return f"PointCloud(count={self.count}, crs={crs!r}, {state})"
-
-
-def _ept_depth(level: int | range | None) -> int | None:
-    """Translate the unified ``level`` argument to the EPT ``depth`` (a maximum octree depth).
-
-    COPC takes an exact level or a range; EPT takes a maximum depth. An ``int`` level maps straight to that
-    maximum depth. A ``range`` has no EPT equivalent, so it is refused rather than guessed.
-
-    Args:
-        level: the ``level`` argument from :meth:`PointCloud.read_window`.
-
-    Returns:
-        The EPT ``depth`` (an ``int``), or ``None`` when ``level`` is ``None``.
-
-    Raises:
-        ValueError: when ``level`` is a ``range`` - EPT reads down to a single maximum depth, so pass an int
-            level or a resolution instead.
-    """
-    if isinstance(level, range):
-        raise ValueError(
-            "an EPT source takes a maximum depth, not a level range; pass level=<int> (a max depth) or "
-            "resolution=<spacing>"
-        )
-    return level

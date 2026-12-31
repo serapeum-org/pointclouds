@@ -155,7 +155,7 @@ class TestParse:
     @pytest.mark.parametrize("radius", [0, -2.0, float("nan")])
     def test_a_radius_that_reaches_nothing_is_refused(self, table, radius):
         """It used to give an empty grid without a word."""
-        cloud = PointCloud._from_records(table)
+        cloud = PointCloud.from_records(table)
 
         with pytest.raises(ValueError, match="radius must be a positive, finite number"):
             cloud.to_grid(cell_size=5, mode="radius", radius=radius)
@@ -226,7 +226,7 @@ class TestGridder:
                 spread = Max().reduce(contributions, ngroups) - Min().reduce(contributions, ngroups)
                 return np.where(np.isnan(spread), nodata, spread)
 
-        cloud = PointCloud._from_records(table)
+        cloud = PointCloud.from_records(table)
 
         by_object = cloud.to_grid(cell_size=5, aggregate=Spread()).array
 

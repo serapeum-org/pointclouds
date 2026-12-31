@@ -173,6 +173,17 @@ def test_operations_do_not_even_name_the_facade():
     assert offenders == []
 
 
+def test_the_facade_knows_no_format_by_name():
+    """`points.py` imports `pointclouds.io.base` and nothing else of the I/O layer.
+
+    It finds the reader or writer of a file in the registry, so a format is added without touching it.
+    """
+    source = (Path(pointclouds.__file__).parent / "points.py").read_text(encoding="utf-8")
+    imported = {name for name in _runtime_imports(source) if name.startswith("pointclouds.io")}
+
+    assert {name for name in imported if not name.startswith("pointclouds.io.base")} == set()
+
+
 def test_operations_and_classifiers_do_not_import_the_io_layer():
     """Nothing under `ops/` or `classify/` imports `pointclouds.io`.
 
