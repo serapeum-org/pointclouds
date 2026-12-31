@@ -5,6 +5,7 @@ positional arguments. Each one owns its data and the handful of operations that 
 "a bounding box is four finite numbers with min <= max" or "row 0 is the northernmost" lives in one place.
 
 - :class:`BBox` - a validated 2-D extent `(xmin, ymin, xmax, ymax)`.
+- :class:`GridGeometry` - a north-up raster grid: where it sits, how big its cells are, and how many it has.
 
 They are value objects handed across the package and, through :mod:`pointclouds.convert`, to pyramids. They do not
 grow raster or vector operations: raster algebra, resampling and writing belong to pyramids' `Dataset`.
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-__all__ = ["BBox"]
+__all__ = ["BBox", "GridGeometry"]
 
 
 @dataclass(frozen=True)
@@ -193,3 +194,221 @@ class BBox:
         return not (
             self.xmax < other.xmin or self.xmin > other.xmax or self.ymax < other.ymin or self.ymin > other.ymax
         )
+
+
+@dataclass(frozen=True)
+class GridGeometry:
+    """A north-up raster grid of square cells: its origin, its cell size and its shape.
+
+    The grid is anchored at its top-left corner `(xmin, ymax)`. Columns run east and rows run south, so **row 0 is
+    the northernmost** and cell `(row, col)` covers `x` in `[xmin + col*cell_size, xmin + (col+1)*cell_size]` and
+    `y` in `[ymax - (row+1)*cell_size, ymax - row*cell_size]`. That is the layout a GDAL geotransform with a
+    negative y step describes, which is what :attr:`transform` returns.
+
+    Every piece of gridding arithmetic - which cell a point falls in, where a cell's centre is, what the
+    geotransform is - is a method here, so a binned grid, an interpolated grid and a classifier's working grid
+    over the same extent line up cell for cell.
+
+    Attributes:
+        xmin: the x-coordinate of the grid's western edge.
+        ymax: the y-coordinate of the grid's northern edge.
+        cell_size: the edge length of a cell, in CRS units.
+        ncols: the number of columns.
+        nrows: the number of rows.
+
+    Examples:
+        - A 2 x 1 extent at unit cell size is one row of two cells:
+            ```python
+            >>> grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+            >>> grid.shape, grid.ncells
+            ((1, 2), 2)
+            >>> grid.transform
+            (0.0, 1.0, 0.0, 1.0, 0.0, -1.0)
+
+            ```
+        - Each point is assigned the cell that covers it:
+            ```python
+            >>> import numpy as np
+            >>> grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+            >>> row, col = grid.cell_index(np.array([0.5, 1.5]), np.array([0.5, 0.5]))
+            >>> row.tolist(), col.tolist()
+            ([0, 0], [0, 1])
+
+            ```
+    """
+
+    xmin: float
+    ymax: float
+    cell_size: float
+    ncols: int
+    nrows: int
+
+    @classmethod
+    def from_extent(
+        cls,
+        extent: BBox | Sequence[float],
+        cell_size: float,
+        *,
+        allow_degenerate: bool = False,
+    ) -> GridGeometry:
+        """Build the grid that covers an extent at a given cell size.
+
+        The grid is anchored at the extent's top-left corner and spans whole cells. When the extent's width or
+        height is not a whole multiple of `cell_size` the count is rounded **up**, so the grid reaches past the
+        extent's east and south edges rather than leaving a strip uncovered.
+
+        Args:
+            extent: `(xmin, ymin, xmax, ymax)`, as a :class:`BBox` or four numbers.
+            cell_size: the cell edge length in CRS units; must be positive.
+            allow_degenerate: when `False` (the default) an extent with no area - one whose points share a single
+                x or a single y - is refused, because a raster of it has no cells. When `True` such an extent
+                gets at least one row and one column, which is what a classifier binning a thin strip of points
+                needs.
+
+        Returns:
+            The grid covering `extent`.
+
+        Raises:
+            ValueError: when `cell_size` is not positive, or the extent has no area and `allow_degenerate` is
+                `False`.
+
+        Examples:
+            - The count is rounded up to whole cells:
+                ```python
+                >>> GridGeometry.from_extent((0, 0, 2.5, 1.2), cell_size=1.0).shape
+                (2, 3)
+
+                ```
+            - An extent with no area is refused unless a degenerate grid is asked for:
+                ```python
+                >>> GridGeometry.from_extent((0, 0, 0, 5), cell_size=1.0)
+                Traceback (most recent call last):
+                    ...
+                ValueError: a grid needs a positive-area extent; got (0, 0, 0, 5)
+                >>> GridGeometry.from_extent((0, 0, 0, 5), cell_size=1.0, allow_degenerate=True).shape
+                (5, 1)
+
+                ```
+        """
+        if cell_size <= 0:
+            raise ValueError(f"cell_size must be positive; got {cell_size}")
+        xmin, ymin, xmax, ymax = extent
+        if not allow_degenerate and (xmax <= xmin or ymax <= ymin):
+            raise ValueError(f"a grid needs a positive-area extent; got {(xmin, ymin, xmax, ymax)}")
+        ncols = math.ceil((xmax - xmin) / cell_size)
+        nrows = math.ceil((ymax - ymin) / cell_size)
+        if allow_degenerate:
+            ncols, nrows = max(1, ncols), max(1, nrows)
+        return cls(xmin=float(xmin), ymax=float(ymax), cell_size=float(cell_size), ncols=ncols, nrows=nrows)
+
+    @property
+    def ncells(self) -> int:
+        """The number of cells, `nrows * ncols`."""
+        return self.ncols * self.nrows
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """The array shape of the grid, `(nrows, ncols)`."""
+        return (self.nrows, self.ncols)
+
+    @property
+    def transform(self) -> tuple[float, float, float, float, float, float]:
+        """The GDAL-style affine 6-tuple `(xmin, cell_size, 0, ymax, 0, -cell_size)`."""
+        return (float(self.xmin), float(self.cell_size), 0.0, float(self.ymax), 0.0, -float(self.cell_size))
+
+    @property
+    def extent(self) -> BBox:
+        """The area the grid's cells actually cover, as a :class:`BBox`.
+
+        This reaches `ncols * cell_size` east of `xmin` and `nrows * cell_size` south of `ymax`, so it is at least
+        as large as the extent the grid was built from, and larger when that extent was not a whole number of
+        cells.
+
+        Examples:
+            - The covered area is rounded up to whole cells:
+                ```python
+                >>> tuple(GridGeometry.from_extent((0, 0, 2.5, 1.5), cell_size=1.0).extent)
+                (0.0, -0.5, 3.0, 1.5)
+
+                ```
+        """
+        return BBox(
+            self.xmin,
+            self.ymax - self.nrows * self.cell_size,
+            self.xmin + self.ncols * self.cell_size,
+            self.ymax,
+        )
+
+    def cell_index(self, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Return the `(row, col)` of the cell covering each point.
+
+        The index is clamped into the grid, so a point exactly on the east or south edge - where the plain floor
+        would give an index one past the end - folds into the last column or row, the closed-last-edge rule
+        `numpy.histogram2d` uses. A point outside :attr:`extent` is therefore clamped to the nearest edge cell;
+        callers that must not count such points mask with `extent.contains` first.
+
+        Args:
+            x: `(N,)` x-coordinates.
+            y: `(N,)` y-coordinates.
+
+        Returns:
+            `(row, col)`: two `(N,)` int64 arrays.
+
+        Examples:
+            - A point on the east edge belongs to the last column, and one on the south edge to the last row:
+                ```python
+                >>> import numpy as np
+                >>> grid = GridGeometry.from_extent((0, 0, 2, 2), cell_size=1.0)
+                >>> row, col = grid.cell_index(np.array([2.0, 0.0]), np.array([2.0, 0.0]))
+                >>> row.tolist(), col.tolist()
+                ([0, 1], [1, 0])
+
+                ```
+        """
+        col = np.clip(np.floor((x - self.xmin) / self.cell_size).astype(np.int64), 0, self.ncols - 1)
+        row = np.clip(np.floor((self.ymax - y) / self.cell_size).astype(np.int64), 0, self.nrows - 1)
+        return row, col
+
+    def cell_centre(self, row: np.ndarray, col: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Return the `(x, y)` of the centre of each given cell.
+
+        Args:
+            row: row indices.
+            col: column indices, the same shape as `row`.
+
+        Returns:
+            `(x, y)`: the centre coordinates, the same shape as the inputs.
+
+        Examples:
+            - The centre of the top-left cell sits half a cell in from the origin:
+                ```python
+                >>> import numpy as np
+                >>> grid = GridGeometry.from_extent((10, 20, 12, 22), cell_size=1.0)
+                >>> x, y = grid.cell_centre(np.array([0, 1]), np.array([0, 1]))
+                >>> x.tolist(), y.tolist()
+                ([10.5, 11.5], [21.5, 20.5])
+
+                ```
+        """
+        return self.xmin + (col + 0.5) * self.cell_size, self.ymax - (row + 0.5) * self.cell_size
+
+    def centres(self) -> tuple[np.ndarray, np.ndarray]:
+        """Return the `(x, y)` of every cell centre, in flat row-major order.
+
+        Entry `k = row * ncols + col` is the centre of cell `(row, col)`, so the arrays line up with a grid
+        flattened row by row.
+
+        Returns:
+            `(x, y)`: two `(ncells,)` arrays.
+
+        Examples:
+            - Two cells in one row:
+                ```python
+                >>> x, y = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0).centres()
+                >>> x.tolist(), y.tolist()
+                ([0.5, 1.5], [0.5, 0.5])
+
+                ```
+        """
+        row, col = np.divmod(np.arange(self.ncells), self.ncols)
+        return self.cell_centre(row, col)

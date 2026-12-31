@@ -35,6 +35,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.spatial import cKDTree
 
+from pointclouds.geometry import GridGeometry
+
 if TYPE_CHECKING:
     from pyproj import CRS
 
@@ -130,61 +132,73 @@ def to_grid(
     xmin, ymin, xmax, ymax = cloud.bounds if bounds is None else bounds
     if xmax <= xmin or ymax <= ymin:
         raise ValueError(f"to_grid needs a positive-area bounds; got {(xmin, ymin, xmax, ymax)}")
-    ncols = math.ceil((xmax - xmin) / cell_size)
-    nrows = math.ceil((ymax - ymin) / cell_size)
+    grid = GridGeometry.from_extent((xmin, ymin, xmax, ymax), cell_size)
 
     x, y, z = cloud.x, cloud.y, cloud.z
     if reducer is None:  # an interpolator (nn/tin/rbf): a surface sampled at cell centres, not a cell reduction
-        flat = _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing)
+        flat = _interpolate(aggregate, x, y, z, grid, nodata, rbf_kernel, rbf_smoothing)
     else:
         if mode == "bin":
-            cell, values, distance = _bin_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows)
+            cell, values, distance = _bin_contributions(x, y, z, grid)
         else:
             default_radius = cell_size * math.sqrt(2)
             cell, values, distance = _radius_contributions(
-                x, y, z, xmin, ymax, cell_size, ncols, nrows, radius if radius is not None else default_radius
+                x, y, z, grid, radius if radius is not None else default_radius
             )
-        flat = reducer(cell, values, distance, ncols * nrows, nodata)
+        flat = reducer(cell, values, distance, grid.ncells, nodata)
 
-    transform = (float(xmin), float(cell_size), 0.0, float(ymax), 0.0, -float(cell_size))
-    return flat.reshape(nrows, ncols), transform, cloud.crs
+    return flat.reshape(grid.shape), grid.transform, cloud.crs
 
 
-def _bin_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows):
+def _bin_contributions(
+    x: np.ndarray, y: np.ndarray, z: np.ndarray, grid: GridGeometry
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Assign each point to the one cell it falls in, dropping points outside the grid.
 
-    The grid is anchored at the top-left ``(xmin, ymax)`` and spans whole cells, so its physical extent reaches
-    ``xmin + ncols*cell_size`` / ``ymax - nrows*cell_size`` - past a ``bounds`` that is not a whole multiple of
-    ``cell_size``. Membership is that physical box, and the cell index is then clamped into the grid, so a point
-    on any edge - the ceil-rounded overhang as well as the max-x / min-y edge of the default extent (where
-    ``bounds`` is the data's own min/max) - folds into the cell that visually covers it (the closed-last-edge rule
-    ``np.histogram2d`` uses) instead of being discarded.
+    The grid spans whole cells, so the area it covers (:attr:`GridGeometry.extent`) reaches past a ``bounds`` that
+    is not a whole multiple of the cell size. Membership is that covered area, and the cell index is then clamped
+    into the grid, so a point on any edge - the ceil-rounded overhang as well as the max-x / min-y edge of the
+    default extent (where ``bounds`` is the data's own min/max) - folds into the cell that visually covers it
+    (the closed-last-edge rule ``np.histogram2d`` uses) instead of being discarded.
 
-    Returns the flat cell index, the z-value and the distance to that cell's centre, one entry per kept point.
+    Args:
+        x: ``(N,)`` x-coordinates.
+        y: ``(N,)`` y-coordinates.
+        z: ``(N,)`` values to grid.
+        grid: the grid to bin into.
+
+    Returns:
+        ``(cell, values, distance)``: the flat cell index, the z-value and the distance to that cell's centre,
+        one entry per kept point.
     """
-    x_max = xmin + ncols * cell_size
-    y_min = ymax - nrows * cell_size
-    inside = (x >= xmin) & (x <= x_max) & (y >= y_min) & (y <= ymax)
+    inside = grid.extent.contains(x, y)
     xi, yi, zi = x[inside], y[inside], z[inside]
-    col = np.clip(np.floor((xi - xmin) / cell_size).astype(np.int64), 0, ncols - 1)
-    row = np.clip(np.floor((ymax - yi) / cell_size).astype(np.int64), 0, nrows - 1)
-
-    centre_x = xmin + (col + 0.5) * cell_size
-    centre_y = ymax - (row + 0.5) * cell_size
+    row, col = grid.cell_index(xi, yi)
+    centre_x, centre_y = grid.cell_centre(row, col)
     distance = np.hypot(xi - centre_x, yi - centre_y)
-    return row * ncols + col, zi, distance
+    return row * grid.ncols + col, zi, distance
 
 
-def _radius_contributions(x, y, z, xmin, ymax, cell_size, ncols, nrows, radius):
+def _radius_contributions(
+    x: np.ndarray, y: np.ndarray, z: np.ndarray, grid: GridGeometry, radius: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Let every point within ``radius`` of a cell centre contribute to that cell.
 
-    A point can land in several cells. Returns the flat cell index, the z-value and the point-to-centre distance,
-    one entry per (cell, point) pair.
+    A point can land in several cells.
+
+    Args:
+        x: ``(N,)`` x-coordinates.
+        y: ``(N,)`` y-coordinates.
+        z: ``(N,)`` values to grid.
+        grid: the grid whose cell centres are searched around.
+        radius: the search radius, in CRS units.
+
+    Returns:
+        ``(cell, values, distance)``: the flat cell index, the z-value and the point-to-centre distance, one
+        entry per (cell, point) pair.
     """
-    ncells = ncols * nrows
-    rows, cols = np.divmod(np.arange(ncells), ncols)
-    centre_x = xmin + (cols + 0.5) * cell_size
-    centre_y = ymax - (rows + 0.5) * cell_size
+    ncells = grid.ncells
+    centre_x, centre_y = grid.centres()
 
     tree = cKDTree(np.column_stack([x, y]))
     neighbours = tree.query_ball_point(np.column_stack([centre_x, centre_y]), r=radius)
@@ -278,20 +292,16 @@ def _reduce_percentile(
     return grid
 
 
-def _cell_centres(xmin, ymax, cell_size, ncols, nrows):
-    """Return the ``(ncells, 2)`` ``(x, y)`` coordinates of every cell centre, in flat row-major order.
-
-    Row 0 is the northernmost, so centre ``k = row*ncols + col`` sits at ``xmin + (col+0.5)*cell_size`` /
-    ``ymax - (row+0.5)*cell_size`` - the same anchoring the binning path uses, so an interpolated grid lines up
-    with a binned one over the same bounds.
-    """
-    rows, cols = np.divmod(np.arange(ncols * nrows), ncols)
-    centre_x = xmin + (cols + 0.5) * cell_size
-    centre_y = ymax - (rows + 0.5) * cell_size
-    return np.column_stack([centre_x, centre_y])
-
-
-def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata, rbf_kernel, rbf_smoothing):
+def _interpolate(
+    aggregate: str,
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    grid: GridGeometry,
+    nodata: float,
+    rbf_kernel: str,
+    rbf_smoothing: float,
+) -> np.ndarray:
     """Fit a surface to every point and sample it at each cell centre (``nn`` / ``tin`` / ``rbf``).
 
     These do not bin: each cell centre is evaluated against a surface built from all points, so they fill cells
@@ -301,15 +311,28 @@ def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata
     An empty cloud has no surface to sample, so every cell is ``nodata``. A ``tin`` whose points cannot be
     triangulated (fewer than three, or all collinear) is likewise all ``nodata`` rather than a Qhull error.
 
-    Returns the flat ``(ncells,)`` float64 grid, ready to reshape.
+    The cell centres come from :meth:`GridGeometry.centres`, the same anchoring the binning path uses, so an
+    interpolated grid lines up with a binned one over the same bounds.
+
+    Args:
+        aggregate: ``"nn"``, ``"tin"`` or ``"rbf"``.
+        x: ``(N,)`` x-coordinates.
+        y: ``(N,)`` y-coordinates.
+        z: ``(N,)`` values to interpolate.
+        grid: the grid whose cell centres are sampled.
+        nodata: the value for cells the surface does not reach.
+        rbf_kernel: the kernel for ``rbf``.
+        rbf_smoothing: the smoothing parameter for ``rbf``.
+
+    Returns:
+        The flat ``(ncells,)`` float64 grid, ready to reshape.
     """
-    ncells = ncols * nrows
-    grid = np.full(ncells, float(nodata), dtype=np.float64)
+    surface = np.full(grid.ncells, float(nodata), dtype=np.float64)
     if x.size == 0:
-        return grid
+        return surface
 
     points = np.column_stack([x, y])
-    target = _cell_centres(xmin, ymax, cell_size, ncols, nrows)
+    target = np.column_stack(grid.centres())
 
     if aggregate == "nn":
         _, nearest = cKDTree(points).query(target, k=1)
@@ -322,7 +345,7 @@ def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata
         try:
             interpolator = LinearNDInterpolator(points, z, fill_value=float(nodata))
         except QhullError:
-            return grid  # fewer than three non-collinear points - no triangulation to interpolate on
+            return surface  # fewer than three non-collinear points - no triangulation to interpolate on
         return interpolator(target)
 
     # rbf
@@ -334,7 +357,7 @@ def _interpolate(aggregate, x, y, z, xmin, ymax, cell_size, ncols, nrows, nodata
     except LinAlgError:
         # Exact rbf (smoothing 0) over coincident xy - routine in real LAS/LAZ - gives a singular system that
         # scipy refuses to solve. Fall back to nodata, as tin does on an un-triangulable set, rather than crash.
-        return grid
+        return surface
     sampled = interpolator(target)
     # A solved kernel can still evaluate to a non-finite value; fold those back to nodata.
     return np.where(np.isfinite(sampled), sampled, float(nodata))

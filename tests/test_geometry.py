@@ -7,7 +7,7 @@ import itertools
 import numpy as np
 import pytest
 
-from pointclouds.geometry import BBox
+from pointclouds.geometry import BBox, GridGeometry
 
 
 class TestBBoxConstruction:
@@ -151,3 +151,128 @@ class TestBBoxIntersects:
     def test_a_tuple_is_accepted(self):
         """The other box may be given as four numbers."""
         assert BBox(0, 0, 1, 1).intersects((0, 0, 1, 1))
+
+
+class TestGridGeometryFromExtent:
+    """Building a grid over an extent."""
+
+    def test_whole_multiples_give_exact_counts(self):
+        """An extent that is a whole number of cells has exactly that many."""
+        grid = GridGeometry.from_extent((0, 0, 4, 3), cell_size=1.0)
+
+        assert grid.shape == (3, 4)
+        assert grid.ncells == 12
+
+    def test_a_fractional_extent_is_rounded_up(self):
+        """A partial cell at the east or south edge still gets a column or row."""
+        grid = GridGeometry.from_extent((0, 0, 2.1, 0.5), cell_size=1.0)
+
+        assert grid.shape == (1, 3)
+        assert tuple(grid.extent) == (0.0, -0.5, 3.0, 0.5)
+
+    def test_a_bbox_is_accepted_as_the_extent(self):
+        """The extent may be a `BBox`."""
+        assert GridGeometry.from_extent(BBox(0, 0, 2, 1), 1.0) == GridGeometry.from_extent((0, 0, 2, 1), 1.0)
+
+    def test_the_origin_is_the_top_left_corner(self):
+        """`xmin` and `ymax` anchor the grid."""
+        grid = GridGeometry.from_extent((10, 20, 14, 26), cell_size=2.0)
+
+        assert (grid.xmin, grid.ymax) == (10.0, 26.0)
+        assert grid.transform == (10.0, 2.0, 0.0, 26.0, 0.0, -2.0)
+
+    @pytest.mark.parametrize("cell_size", [0.0, -1.0])
+    def test_a_non_positive_cell_size_is_refused(self, cell_size):
+        """A cell must have a size."""
+        with pytest.raises(ValueError, match="cell_size must be positive"):
+            GridGeometry.from_extent((0, 0, 1, 1), cell_size=cell_size)
+
+    @pytest.mark.parametrize("extent", [(0, 0, 0, 2), (0, 0, 2, 0), (2, 0, 1, 1)])
+    def test_an_extent_without_area_is_refused(self, extent):
+        """Zero width, zero height or an inverted extent has no cells."""
+        with pytest.raises(ValueError, match="positive-area extent"):
+            GridGeometry.from_extent(extent, cell_size=1.0)
+
+    @pytest.mark.parametrize(
+        ("extent", "shape"),
+        [((0, 0, 0, 2), (2, 1)), ((0, 0, 2, 0), (1, 2)), ((5, 5, 5, 5), (1, 1))],
+    )
+    def test_a_degenerate_extent_gets_at_least_one_row_and_column(self, extent, shape):
+        """With `allow_degenerate`, a strip or a single point still has a grid to bin into."""
+        assert GridGeometry.from_extent(extent, cell_size=1.0, allow_degenerate=True).shape == shape
+
+
+class TestGridGeometryIndexing:
+    """Which cell a point is in, and where cells are."""
+
+    def test_row_zero_is_the_north(self):
+        """A point near `ymax` is in row 0; one near the south edge is in the last row."""
+        grid = GridGeometry.from_extent((0, 0, 1, 3), cell_size=1.0)
+
+        row, col = grid.cell_index(np.array([0.5, 0.5, 0.5]), np.array([2.5, 1.5, 0.5]))
+
+        assert row.tolist() == [0, 1, 2]
+        assert col.tolist() == [0, 0, 0]
+
+    def test_edge_points_fold_into_the_last_cell(self):
+        """The east and south edges are closed, so a point on them is not one index past the end."""
+        grid = GridGeometry.from_extent((0, 0, 2, 2), cell_size=1.0)
+
+        row, col = grid.cell_index(np.array([2.0, 2.0, 0.0]), np.array([0.0, 2.0, 0.0]))
+
+        assert col.tolist() == [1, 1, 0]
+        assert row.tolist() == [1, 0, 1]
+
+    def test_points_outside_are_clamped_to_the_edge_cells(self):
+        """The index never leaves the grid; masking outside points is the caller's job."""
+        grid = GridGeometry.from_extent((0, 0, 2, 2), cell_size=1.0)
+
+        row, col = grid.cell_index(np.array([-5.0, 9.0]), np.array([9.0, -5.0]))
+
+        assert (row.tolist(), col.tolist()) == ([0, 1], [0, 1])
+
+    def test_indices_are_int64(self):
+        """The indices can address any grid."""
+        row, col = GridGeometry.from_extent((0, 0, 1, 1), 1.0).cell_index(np.array([0.5]), np.array([0.5]))
+
+        assert row.dtype == np.int64
+        assert col.dtype == np.int64
+
+    def test_centres_are_in_flat_row_major_order(self):
+        """Entry `row * ncols + col` is the centre of that cell."""
+        grid = GridGeometry.from_extent((0, 0, 3, 2), cell_size=1.0)
+
+        x, y = grid.centres()
+
+        assert x.tolist() == [0.5, 1.5, 2.5, 0.5, 1.5, 2.5]
+        assert y.tolist() == [1.5, 1.5, 1.5, 0.5, 0.5, 0.5]
+
+    def test_a_centre_indexes_back_to_its_own_cell(self):
+        """`cell_index` of every centre returns the cell it is the centre of."""
+        rng = np.random.default_rng(1)
+        for _ in range(50):
+            xmin, ymin = rng.uniform(-1e5, 1e5, 2)
+            grid = GridGeometry.from_extent(
+                (xmin, ymin, xmin + rng.uniform(1, 50), ymin + rng.uniform(1, 50)), cell_size=float(rng.uniform(0.3, 7))
+            )
+
+            row, col = grid.cell_index(*grid.centres())
+
+            assert np.array_equal(row * grid.ncols + col, np.arange(grid.ncells))
+
+    def test_cell_centre_matches_the_geotransform(self):
+        """A centre computed from the grid equals one computed from its affine transform."""
+        grid = GridGeometry.from_extent((155000.0, 463000.0, 155078.0, 463041.0), cell_size=3.0)
+        row, col = np.divmod(np.arange(grid.ncells), grid.ncols)
+        x0, dx, _, y0, _, dy = grid.transform
+
+        x, y = grid.cell_centre(row, col)
+
+        assert np.array_equal(x, x0 + (col + 0.5) * dx)
+        assert np.array_equal(y, y0 + (row + 0.5) * dy)
+
+    def test_the_extent_contains_every_centre(self):
+        """The covered area holds all the cells."""
+        grid = GridGeometry.from_extent((0, 0, 2.5, 1.2), cell_size=1.0)
+
+        assert grid.extent.contains(*grid.centres()).all()
