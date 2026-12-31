@@ -84,6 +84,16 @@ class TestToDataset:
         read = dataset.io.read_array()
         np.testing.assert_array_equal(np.asarray(read, dtype=float), array)
 
+    def test_another_column_than_the_height(self, cloud):
+        """`dimension` reaches the gridder through the function and through the method."""
+        labelled = cloud.with_attributes(amplitude=np.arange(len(cloud)) * 10.0)
+        options = {"cell_size": 1.0, "bounds": (0, 0, 2, 2), "dimension": "amplitude"}
+
+        expected = labelled.to_grid(**options).array
+
+        for dataset in (to_dataset(labelled, **options), labelled.to_dataset(**options)):
+            np.testing.assert_array_equal(np.squeeze(dataset.io.read_array()), expected)
+
     def test_transform_and_crs_match_to_grid(self, cloud):
         """The Dataset carries to_grid's GDAL transform and the cloud's EPSG."""
         _, transform, crs = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 2, 2))

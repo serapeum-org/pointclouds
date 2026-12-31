@@ -862,6 +862,7 @@ class PointCloud:
         self,
         *,
         cell_size: float,
+        dimension: str = "z",
         aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
@@ -879,6 +880,8 @@ class PointCloud:
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
+            dimension: the column to grid: `"z"` for a height surface, or any other the cloud carries, such as
+                `"intensity"`.
             aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
                 `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn` (nearest neighbour),
                 `tin` (Delaunay barycentric) or `rbf` (radial basis function) - or an
@@ -901,7 +904,11 @@ class PointCloud:
         Raises:
             ValueError: on a non-positive `cell_size`; a non-positive-area extent (a degenerate `bounds`, or
                 the default extent of a flat cloud whose points share a single x or a single y); an unknown
-                `mode`; or an unrecognised `aggregate`.
+                `mode`; an unrecognised `aggregate`; or a `dimension` with several values per point.
+            MissingDimensionError: when `dimension` is a standard dimension this cloud does not carry. It is also a
+                `ValueError`.
+            UnknownDimensionError: when `dimension` is neither a column of this cloud nor a standard dimension. It is
+                also a `KeyError`.
 
         Examples:
             >>> import numpy as np
@@ -912,7 +919,13 @@ class PointCloud:
         """
         extent = self.bounds if bounds is None else bounds
         gridder = Gridder.parse(
-            aggregate, mode=mode, radius=radius, nodata=nodata, rbf_kernel=rbf_kernel, rbf_smoothing=rbf_smoothing
+            aggregate,
+            mode=mode,
+            radius=radius,
+            nodata=nodata,
+            dimension=dimension,
+            rbf_kernel=rbf_kernel,
+            rbf_smoothing=rbf_smoothing,
         )
         return gridder.grid(self.records, GridGeometry.from_extent(extent, cell_size))
 
@@ -991,6 +1004,7 @@ class PointCloud:
         self,
         *,
         cell_size: float,
+        dimension: str = "z",
         aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
@@ -1007,6 +1021,7 @@ class PointCloud:
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
+            dimension: the column to grid; `"z"` unless stated.
             aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
                 `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn`, `tin` or `rbf`.
             mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
@@ -1041,6 +1056,7 @@ class PointCloud:
         return convert.to_dataset(
             self,
             cell_size=cell_size,
+            dimension=dimension,
             aggregate=aggregate,
             mode=mode,
             radius=radius,

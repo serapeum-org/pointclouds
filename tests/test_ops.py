@@ -636,6 +636,32 @@ class TestToGrid:
         assert array.sum() == 1.0
 
 
+class TestToGridOfAnyDimension:
+    """`dimension=` picks the column; the height is only the default."""
+
+    @pytest.mark.parametrize("aggregate", ["mean", "p90", "nn"])
+    def test_it_equals_gridding_a_cloud_with_that_column_as_its_height(self, attributed_cloud, aggregate):
+        """The rest of the arguments mean what they always did."""
+        options = {"cell_size": 1.0, "aggregate": aggregate, "bounds": (0, -1, 4, 1), "nodata": -1.0}
+        cloud = attributed_cloud
+        lifted = PointCloud(cloud.x, cloud.y, cloud.intensity)
+
+        ours = cloud.to_grid(dimension="intensity", **options)
+
+        np.testing.assert_array_equal(ours.array, lifted.to_grid(**options).array)
+        assert not np.array_equal(ours.array, cloud.to_grid(**options).array)
+
+    def test_an_extra_dimension_and_one_that_is_not_there(self, attributed_cloud):
+        """Any column of the cloud will do; a name that is none is refused."""
+        cloud = attributed_cloud.with_attributes(amplitude=[0.1, 0.2, 0.3, 0.4])
+
+        grid = cloud.to_grid(cell_size=1.0, bounds=(0, -1, 4, 0), dimension="Amplitude").array
+
+        np.testing.assert_allclose(grid, [[0.1, 0.2, 0.3, 0.4]])
+        with pytest.raises(UnknownDimensionError, match="elevation"):
+            cloud.to_grid(cell_size=1.0, bounds=(0, -1, 4, 0), dimension="elevation")
+
+
 class TestToGridReturnsASurface:
     """`to_grid` returns a `Surface`, which is still the three-value tuple callers unpack."""
 

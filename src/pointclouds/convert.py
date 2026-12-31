@@ -87,6 +87,7 @@ def to_dataset(
     cloud: PointCloud,
     *,
     cell_size: float,
+    dimension: str = "z",
     aggregate: str | Aggregator = "mean",
     mode: str = "bin",
     radius: float | None = None,
@@ -106,6 +107,7 @@ def to_dataset(
     Args:
         cloud: the point cloud to grid.
         cell_size: the pixel edge length in CRS units; must be positive.
+        dimension: the column to grid; `"z"` unless stated.
         aggregate: how each cell's value is formed. A block/window reduction of the z-values in (or near) a
             cell - `min`, `max`, `mean`, `count`, `stdev`, `median`, `idw`, or a percentile
             `p<n>` such as `p95` - or a spatial interpolation sampled at each cell centre: `nn`, `tin`
@@ -145,6 +147,7 @@ def to_dataset(
     require_pyramids()  # fail on a missing extra before paying for the gridding
     surface = cloud.to_grid(
         cell_size=cell_size,
+        dimension=dimension,
         aggregate=aggregate,
         mode=mode,
         radius=radius,
