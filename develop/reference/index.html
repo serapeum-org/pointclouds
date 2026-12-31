@@ -64,7 +64,7 @@
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -5461,6 +5461,128 @@
         
           <li class="md-nav__item">
   <a href="#pointclouds.ops.reproject.Reprojection.to_spec" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        to_spec
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#move-turn-and-scale" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Move, turn and scale
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        affine
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="affine">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AffineTransform
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="AffineTransform">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.halo" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        halo
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.scope" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        scope
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        __init_subclass__
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.__post_init__" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        __post_init__
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.apply" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        apply
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.from_spec" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        from_spec
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#pointclouds.ops.affine.AffineTransform.to_spec" class="md-nav__link">
     <span class="md-ellipsis">
       
         to_spec
@@ -59282,6 +59404,902 @@ function) that has no place in a spec.</p>
 <a id="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-218" name="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-218"></a>    <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>  <span class="c1"># type: ignore[arg-type]  # every concrete operation is a dataclass</span>
 <a id="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-219" name="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-219"></a>        <span class="n">spec</span><span class="p">[</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
 <a id="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-220" name="pointclouds.ops.reproject.Reprojection.to_spec--source--__codelineno-0-220"></a>    <span class="k">return</span> <span class="n">spec</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+
+
+
+  </div>
+
+    </div>
+
+</div><h3 id="move-turn-and-scale"><a class="toclink" href="#move-turn-and-scale">Move, turn and scale</a><a class="headerlink" href="#move-turn-and-scale" title="Permanent link">#</a></h3>
+
+
+<div class="doc doc-object doc-module">
+
+
+
+<h2 id="pointclouds.ops.affine" class="doc doc-heading"><a href="#pointclouds.ops.affine" class="toclink">
+            <code>pointclouds.ops.affine</code>
+
+
+</a><a href="#pointclouds.ops.affine" class="headerlink" title="Permanent link">#</a></h2>
+
+    <div class="doc doc-contents first">
+
+        <p>Translate, rotate, scale or shear a cloud with a matrix.</p>
+
+
+
+
+
+
+
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="pointclouds.ops.affine.AffineTransform" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform" class="toclink">
+            <code>AffineTransform</code>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-dataclass"><code>dataclass</code></small>
+  </span>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform" class="headerlink" title="Permanent link">#</a></h3>
+
+
+    <div class="doc doc-contents ">
+            <p class="doc doc-class-bases">
+              Bases: <code><a class="autorefs autorefs-internal" title="&lt;code&gt;Transform&lt;/code&gt; (&lt;code&gt;pointclouds.ops.base.Transform&lt;/code&gt;)" href="#pointclouds.ops.base.Transform">Transform</a></code></p>
+
+
+
+        <p>Multiplies the points by a 4 by 4 matrix.</p>
+<p>A point <code>(x, y, z)</code> becomes the first three entries of <code>matrix @ (x, y, z, 1)</code>: the upper left 3 by 3 block
+rotates, scales and shears, the last column translates. The CRS is kept, so a cloud moved by hand into another
+system still has to be told which.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td><code><span title="pointclouds.ops.affine.AffineTransform.matrix">matrix</span></code></td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>the matrix, as a 4 by 4 array or nested sequence. Its last row must be <code>(0, 0, 0, 1)</code>: a perspective
+matrix is not an affine one.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <ul>
+<li>Turn a quarter around the z axis, then move 10 along x:
+    <div class="highlight"><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform--__codelineno-0-1" name="pointclouds.ops.affine.AffineTransform--__codelineno-0-1" href="#pointclouds.ops.affine.AffineTransform--__codelineno-0-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-0-2" name="pointclouds.ops.affine.AffineTransform--__codelineno-0-2" href="#pointclouds.ops.affine.AffineTransform--__codelineno-0-2"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">turn</span> <span class="o">=</span> <span class="n">AffineTransform</span><span class="p">([[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">10</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]])</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-0-3" name="pointclouds.ops.affine.AffineTransform--__codelineno-0-3" href="#pointclouds.ops.affine.AffineTransform--__codelineno-0-3"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">turn</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">PointRecords</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">0.0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">5.0</span><span class="p">])))</span><span class="o">.</span><span class="n">stack</span><span class="p">()</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-0-4" name="pointclouds.ops.affine.AffineTransform--__codelineno-0-4" href="#pointclouds.ops.affine.AffineTransform--__codelineno-0-4"></a><span class="p">[[</span><span class="mf">10.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">]]</span>
+</code></pre></div></li>
+<li>The inverse matrix undoes it:
+    <div class="highlight"><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-1" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-1" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-2" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-2" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-2"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">double</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diag</span><span class="p">([</span><span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">])</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-3" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-3" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-3"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">records</span> <span class="o">=</span> <span class="n">PointRecords</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">1.0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">3.0</span><span class="p">]),</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mf">5.0</span><span class="p">]))</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-4" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-4" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-4"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">there</span> <span class="o">=</span> <span class="n">AffineTransform</span><span class="p">(</span><span class="n">double</span><span class="p">)</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">records</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-5" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-5" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-5"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">AffineTransform</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">double</span><span class="p">))</span><span class="o">.</span><span class="n">apply</span><span class="p">(</span><span class="n">there</span><span class="p">)</span><span class="o">.</span><span class="n">stack</span><span class="p">()</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span>
+<a id="pointclouds.ops.affine.AffineTransform--__codelineno-1-6" name="pointclouds.ops.affine.AffineTransform--__codelineno-1-6" href="#pointclouds.ops.affine.AffineTransform--__codelineno-1-6"></a><span class="p">[[</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">3.0</span><span class="p">,</span> <span class="mf">5.0</span><span class="p">]]</span>
+</code></pre></div></li>
+</ul>
+
+
+
+
+
+
+
+
+              <details class="mkdocstrings-source">
+                <summary>Source code in <code>src/pointclouds/ops/affine.py</code></summary>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-16">16</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-17">17</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-18">18</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-19">19</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-20">20</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-21">21</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-22">22</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-23">23</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-24">24</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-25">25</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-26">26</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-27">27</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-28">28</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-29">29</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-30">30</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-31">31</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-32">32</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-33">33</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-34">34</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-35">35</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-36">36</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-37">37</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-38">38</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-39">39</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-40">40</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-41">41</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-42">42</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-43">43</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-44">44</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-45">45</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-46">46</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-47">47</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-48">48</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-49">49</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-50">50</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-51">51</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-52">52</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-53">53</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-54">54</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-55">55</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-56">56</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-57">57</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-58">58</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-59">59</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-60">60</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-61">61</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-62">62</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-63">63</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-64">64</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-65">65</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-66">66</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-67">67</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform--source--__codelineno-0-68">68</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-16" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-16"></a><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-17" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-17"></a><span class="k">class</span><span class="w"> </span><span class="nc">AffineTransform</span><span class="p">(</span><span class="n">Transform</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"transform.affine"</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="n">Scope</span><span class="o">.</span><span class="n">POINT</span><span class="p">):</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-18" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-18"></a><span class="w">    </span><span class="sd">"""Multiplies the points by a 4 by 4 matrix.</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-19" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-19"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-20" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-20"></a><span class="sd">    A point `(x, y, z)` becomes the first three entries of `matrix @ (x, y, z, 1)`: the upper left 3 by 3 block</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-21" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-21"></a><span class="sd">    rotates, scales and shears, the last column translates. The CRS is kept, so a cloud moved by hand into another</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-22" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-22"></a><span class="sd">    system still has to be told which.</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-23" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-23"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-24" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-24"></a><span class="sd">    Attributes:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-25" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-25"></a><span class="sd">        matrix: the matrix, as a 4 by 4 array or nested sequence. Its last row must be `(0, 0, 0, 1)`: a perspective</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-26" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-26"></a><span class="sd">            matrix is not an affine one.</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-27" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-27"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-28" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-28"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-29" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-29"></a><span class="sd">        - Turn a quarter around the z axis, then move 10 along x:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-30" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-30"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-31" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-31"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-32" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-32"></a><span class="sd">            &gt;&gt;&gt; turn = AffineTransform([[0, -1, 0, 10], [1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-33" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-33"></a><span class="sd">            &gt;&gt;&gt; turn.apply(PointRecords(np.array([1.0]), np.array([0.0]), np.array([5.0]))).stack().tolist()</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-34" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-34"></a><span class="sd">            [[10.0, 1.0, 5.0]]</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-35" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-35"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-36" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-36"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-37" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-37"></a><span class="sd">        - The inverse matrix undoes it:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-38" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-38"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-39" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-39"></a><span class="sd">            &gt;&gt;&gt; import numpy as np</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-40" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-40"></a><span class="sd">            &gt;&gt;&gt; double = np.diag([2.0, 2.0, 2.0, 1.0])</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-41" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-41"></a><span class="sd">            &gt;&gt;&gt; records = PointRecords(np.array([1.0]), np.array([3.0]), np.array([5.0]))</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-42" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-42"></a><span class="sd">            &gt;&gt;&gt; there = AffineTransform(double).apply(records)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-43" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-43"></a><span class="sd">            &gt;&gt;&gt; AffineTransform(np.linalg.inv(double)).apply(there).stack().tolist()</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-44" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-44"></a><span class="sd">            [[1.0, 3.0, 5.0]]</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-45" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-45"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-46" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-46"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-47" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-47"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-48" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-48"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-49" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-49"></a>    <span class="n">matrix</span><span class="p">:</span> <span class="n">Any</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-50" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-50"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-51" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-51"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-52" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-52"></a><span class="w">        </span><span class="sd">"""Hold the matrix as nested tuples.</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-53" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-53"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-54" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-54"></a><span class="sd">        Raises:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-55" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-55"></a><span class="sd">            ValueError: when it is not a finite 4 by 4 matrix with the last row of an affine one.</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-56" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-56"></a><span class="sd">        """</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-57" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-57"></a>        <span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">matrix</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-58" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-58"></a>        <span class="k">if</span> <span class="n">matrix</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">matrix</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-59" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-59"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"matrix must be 4 by 4 and finite; got </span><span class="si">{</span><span class="n">matrix</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-60" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-60"></a>        <span class="k">if</span> <span class="n">matrix</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">!=</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-61" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-61"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the last row of an affine matrix is (0, 0, 0, 1); got </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">matrix</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-62" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-62"></a>        <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"matrix"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">tuple</span><span class="p">,</span> <span class="n">matrix</span><span class="o">.</span><span class="n">tolist</span><span class="p">())))</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-63" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-63"></a>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-64" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-64"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PointRecords</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-65" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-65"></a><span class="w">        </span><span class="sd">"""Return the moved points, attributes and CRS unchanged."""</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-66" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-66"></a>        <span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">matrix</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-67" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-67"></a>        <span class="n">moved</span> <span class="o">=</span> <span class="n">records</span><span class="o">.</span><span class="n">stack</span><span class="p">()</span> <span class="o">@</span> <span class="n">matrix</span><span class="p">[:</span><span class="mi">3</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="n">matrix</span><span class="p">[:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<a id="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-68" name="pointclouds.ops.affine.AffineTransform--source--__codelineno-0-68"></a>        <span class="k">return</span> <span class="n">records</span><span class="o">.</span><span class="n">with_coordinates</span><span class="p">(</span><span class="o">*</span><span class="n">moved</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+              </details>
+
+
+
+<div class="doc doc-children">
+
+
+
+
+
+
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.halo" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.halo" class="toclink">
+            <code class="highlight language-python"><span class="n">halo</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.halo" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>How far, in CRS units, a point's result may depend on other points when the scope is <code>LOCAL</code>.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.scope" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.scope" class="toclink">
+            <code class="highlight language-python"><span class="n">scope</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-property"><code>property</code></small>
+  </span>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.scope" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>How much of a cloud this operation needs to see to decide one point.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.__init_subclass__" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__" class="toclink">
+            <code class="highlight language-python"><span class="n">__init_subclass__</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">scope</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></code>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Record the scope a subclass declares, and register it under its kind.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>kind</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>the name to store the operation under. Left out by the families and by a class that is not meant
+to be stored.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>scope</code>
+            </td>
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code&gt;Scope&lt;/code&gt; (&lt;code&gt;pointclouds.ops.base.Scope&lt;/code&gt;)" href="#pointclouds.ops.base.Scope">Scope</a> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>how much of a cloud the operation needs; inherited when left out.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>**kwargs</code>
+            </td>
+            <td>
+                  <code><span title="typing.Any">Any</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>passed on to the next class in line.</p>
+              </div>
+            </td>
+            <td>
+                  <code>{}</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when another class already holds <code>kind</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/base.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-153">153</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-154">154</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-155">155</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-156">156</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-157">157</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-158">158</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-159">159</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-160">160</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-161">161</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-162">162</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-163">163</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-164">164</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-165">165</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-166">166</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-167">167</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-168">168</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-169">169</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-170">170</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-153" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-153"></a><span class="k">def</span><span class="w"> </span><span class="nf">__init_subclass__</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">kind</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">scope</span><span class="p">:</span> <span class="n">Scope</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-154" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-154"></a><span class="w">    </span><span class="sd">"""Record the scope a subclass declares, and register it under its kind.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-155" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-155"></a>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-156" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-156"></a><span class="sd">    Args:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-157" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-157"></a><span class="sd">        kind: the name to store the operation under. Left out by the families and by a class that is not meant</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-158" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-158"></a><span class="sd">            to be stored.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-159" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-159"></a><span class="sd">        scope: how much of a cloud the operation needs; inherited when left out.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-160" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-160"></a><span class="sd">        **kwargs: passed on to the next class in line.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-161" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-161"></a>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-162" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-162"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-163" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-163"></a><span class="sd">        ValueError: when another class already holds `kind`.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-164" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-164"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-165" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-165"></a>    <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__init_subclass__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-166" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-166"></a>    <span class="k">if</span> <span class="n">scope</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-167" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-167"></a>        <span class="bp">cls</span><span class="o">.</span><span class="n">_scope</span> <span class="o">=</span> <span class="n">scope</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-168" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-168"></a>    <span class="k">if</span> <span class="n">kind</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-169" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-169"></a>        <span class="n">Operation</span><span class="o">.</span><span class="n">_registry</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="bp">cls</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-170" name="pointclouds.ops.affine.AffineTransform.__init_subclass__--source--__codelineno-0-170"></a>        <span class="bp">cls</span><span class="o">.</span><span class="n">kind</span> <span class="o">=</span> <span class="n">kind</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.__post_init__" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__" class="toclink">
+            <code class="highlight language-python"><span class="n">__post_init__</span><span class="p">()</span></code>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.__post_init__" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Hold the matrix as nested tuples.</p>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when it is not a finite 4 by 4 matrix with the last row of an affine one.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/affine.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-51">51</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-52">52</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-53">53</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-54">54</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-55">55</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-56">56</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-57">57</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-58">58</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-59">59</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-60">60</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-61">61</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-62">62</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-51" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-51"></a><span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-52" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-52"></a><span class="w">    </span><span class="sd">"""Hold the matrix as nested tuples.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-53" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-53"></a>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-54" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-54"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-55" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-55"></a><span class="sd">        ValueError: when it is not a finite 4 by 4 matrix with the last row of an affine one.</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-56" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-56"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-57" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-57"></a>    <span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">matrix</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-58" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-58"></a>    <span class="k">if</span> <span class="n">matrix</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">matrix</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-59" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-59"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"matrix must be 4 by 4 and finite; got </span><span class="si">{</span><span class="n">matrix</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-60" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-60"></a>    <span class="k">if</span> <span class="n">matrix</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">!=</span> <span class="p">[</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">]:</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-61" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-61"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"the last row of an affine matrix is (0, 0, 0, 1); got </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">matrix</span><span class="p">[</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-62" name="pointclouds.ops.affine.AffineTransform.__post_init__--source--__codelineno-0-62"></a>    <span class="nb">object</span><span class="o">.</span><span class="fm">__setattr__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"matrix"</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">tuple</span><span class="p">,</span> <span class="n">matrix</span><span class="o">.</span><span class="n">tolist</span><span class="p">())))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.apply" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.apply" class="toclink">
+            <code class="highlight language-python"><span class="n">apply</span><span class="p">(</span><span class="n">records</span><span class="p">)</span></code>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.apply" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Return the moved points, attributes and CRS unchanged.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/affine.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-64">64</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-65">65</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-66">66</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-67">67</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-68">68</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-64" name="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-64"></a><span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">records</span><span class="p">:</span> <span class="n">PointRecords</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PointRecords</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-65" name="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-65"></a><span class="w">    </span><span class="sd">"""Return the moved points, attributes and CRS unchanged."""</span>
+<a id="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-66" name="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-66"></a>    <span class="n">matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">matrix</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-67" name="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-67"></a>    <span class="n">moved</span> <span class="o">=</span> <span class="n">records</span><span class="o">.</span><span class="n">stack</span><span class="p">()</span> <span class="o">@</span> <span class="n">matrix</span><span class="p">[:</span><span class="mi">3</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">]</span><span class="o">.</span><span class="n">T</span> <span class="o">+</span> <span class="n">matrix</span><span class="p">[:</span><span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
+<a id="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-68" name="pointclouds.ops.affine.AffineTransform.apply--source--__codelineno-0-68"></a>    <span class="k">return</span> <span class="n">records</span><span class="o">.</span><span class="n">with_coordinates</span><span class="p">(</span><span class="o">*</span><span class="n">moved</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.from_spec" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.from_spec" class="toclink">
+            <code class="highlight language-python"><span class="n">from_spec</span><span class="p">(</span><span class="n">spec</span><span class="p">)</span></code>
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-classmethod"><code>classmethod</code></small>
+  </span>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.from_spec" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Build the operation a spec describes.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>spec</code>
+            </td>
+            <td>
+                  <code><span title="collections.abc.Mapping">Mapping</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>what :meth:<code>to_spec</code> returned, or the same after a trip through JSON. A parameter that has a
+default may be left out.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><a class="autorefs autorefs-internal" title="&lt;code&gt;Operation&lt;/code&gt; (&lt;code&gt;pointclouds.ops.base.Operation&lt;/code&gt;)" href="#pointclouds.ops.base.Operation">Operation</a></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The operation; equal to the one the spec was written from.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when the spec has no <code>type</code>, names an operation that is not known or is not of the family
+this is called on, or gives parameters the operation does not take or leaves out one it needs.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <ul>
+<li>A family builds only its own members:
+    <div class="highlight"><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-1" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-1" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">Selector</span><span class="o">.</span><span class="n">from_spec</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"sample.voxel"</span><span class="p">,</span> <span class="s2">"size"</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">})</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-2" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-2" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-2"></a><span class="n">VoxelSample</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="mf">0.5</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-3" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-3" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-3"></a><span class="o">&gt;&gt;&gt;</span> <span class="n">Transform</span><span class="o">.</span><span class="n">from_spec</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"sample.voxel"</span><span class="p">,</span> <span class="s2">"size"</span><span class="p">:</span> <span class="mf">0.5</span><span class="p">})</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-4" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-4" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-4"></a><span class="n">Traceback</span> <span class="p">(</span><span class="n">most</span> <span class="n">recent</span> <span class="n">call</span> <span class="n">last</span><span class="p">):</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-5" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-5" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-5"></a>    <span class="o">...</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-6" name="pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-6" href="#pointclouds.ops.affine.AffineTransform.from_spec--__codelineno-0-6"></a><span class="ne">ValueError</span><span class="p">:</span> <span class="s1">'sample.voxel'</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">a</span> <span class="n">Transform</span>
+</code></pre></div></li>
+</ul>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/base.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-222">222</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-223">223</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-224">224</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-225">225</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-226">226</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-227">227</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-228">228</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-229">229</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-230">230</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-231">231</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-232">232</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-233">233</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-234">234</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-235">235</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-236">236</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-237">237</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-238">238</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-239">239</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-240">240</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-241">241</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-242">242</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-243">243</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-244">244</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-245">245</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-246">246</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-247">247</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-248">248</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-249">249</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-250">250</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-251">251</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-252">252</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-253">253</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-254">254</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-255">255</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-256">256</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-257">257</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-258">258</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-259">259</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-260">260</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-261">261</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-262">262</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-263">263</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-264">264</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-222" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-222"></a><span class="nd">@classmethod</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-223" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-223"></a><span class="k">def</span><span class="w"> </span><span class="nf">from_spec</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">spec</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Operation</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-224" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-224"></a><span class="w">    </span><span class="sd">"""Build the operation a spec describes.</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-225" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-225"></a>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-226" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-226"></a><span class="sd">    Args:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-227" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-227"></a><span class="sd">        spec: what :meth:`to_spec` returned, or the same after a trip through JSON. A parameter that has a</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-228" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-228"></a><span class="sd">            default may be left out.</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-229" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-229"></a>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-230" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-230"></a><span class="sd">    Returns:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-231" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-231"></a><span class="sd">        The operation; equal to the one the spec was written from.</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-232" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-232"></a>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-233" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-233"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-234" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-234"></a><span class="sd">        ValueError: when the spec has no `type`, names an operation that is not known or is not of the family</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-235" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-235"></a><span class="sd">            this is called on, or gives parameters the operation does not take or leaves out one it needs.</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-236" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-236"></a>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-237" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-237"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-238" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-238"></a><span class="sd">        - A family builds only its own members:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-239" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-239"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-240" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-240"></a><span class="sd">            &gt;&gt;&gt; Selector.from_spec({"type": "sample.voxel", "size": 0.5})</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-241" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-241"></a><span class="sd">            VoxelSample(size=0.5)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-242" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-242"></a><span class="sd">            &gt;&gt;&gt; Transform.from_spec({"type": "sample.voxel", "size": 0.5})</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-243" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-243"></a><span class="sd">            Traceback (most recent call last):</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-244" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-244"></a><span class="sd">                ...</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-245" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-245"></a><span class="sd">            ValueError: 'sample.voxel' is not a Transform</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-246" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-246"></a>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-247" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-247"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-248" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-248"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-249" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-249"></a>    <span class="n">parameters</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">spec</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-250" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-250"></a>    <span class="n">kind</span> <span class="o">=</span> <span class="n">parameters</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-251" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-251"></a>    <span class="k">if</span> <span class="n">kind</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-252" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-252"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s1">'an operation spec needs a "type"; got </span><span class="si">{</span><span class="nb">dict</span><span class="p">(</span><span class="n">spec</span><span class="p">)</span><span class="si">!r}</span><span class="s1">'</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-253" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-253"></a>    <span class="n">target</span> <span class="o">=</span> <span class="n">Operation</span><span class="o">.</span><span class="n">_registry</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">kind</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-254" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-254"></a>    <span class="k">if</span> <span class="n">target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-255" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-255"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unknown operation </span><span class="si">{</span><span class="n">kind</span><span class="si">!r}</span><span class="s2">; known are </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">Operation</span><span class="o">.</span><span class="n">_registry</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-256" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-256"></a>    <span class="k">if</span> <span class="ow">not</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="bp">cls</span><span class="p">):</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-257" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-257"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">kind</span><span class="si">!r}</span><span class="s2"> is not a </span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-258" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-258"></a>    <span class="n">known</span> <span class="o">=</span> <span class="p">{</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">field</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="n">target</span><span class="p">)}</span>  <span class="c1"># type: ignore[arg-type]</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-259" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-259"></a>    <span class="k">if</span> <span class="n">unknown</span> <span class="o">:=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">parameters</span><span class="p">)</span> <span class="o">-</span> <span class="nb">set</span><span class="p">(</span><span class="n">known</span><span class="p">)):</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-260" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-260"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> takes no parameter(s) </span><span class="si">{</span><span class="n">unknown</span><span class="si">}</span><span class="s2">; it takes </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">known</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-261" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-261"></a>    <span class="n">needed</span> <span class="o">=</span> <span class="p">[</span><span class="n">n</span> <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">known</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">f</span><span class="o">.</span><span class="n">default</span> <span class="ow">is</span> <span class="n">MISSING</span> <span class="ow">and</span> <span class="n">f</span><span class="o">.</span><span class="n">default_factory</span> <span class="ow">is</span> <span class="n">MISSING</span><span class="p">]</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-262" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-262"></a>    <span class="k">if</span> <span class="n">missing</span> <span class="o">:=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">needed</span> <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">parameters</span><span class="p">]:</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-263" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-263"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> needs parameter(s) </span><span class="si">{</span><span class="n">missing</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-264" name="pointclouds.ops.affine.AffineTransform.from_spec--source--__codelineno-0-264"></a>    <span class="k">return</span> <span class="n">target</span><span class="p">(</span><span class="o">**</span><span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">Operation</span><span class="o">.</span><span class="n">_decode</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">parameters</span><span class="o">.</span><span class="n">items</span><span class="p">()})</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h4 id="pointclouds.ops.affine.AffineTransform.to_spec" class="doc doc-heading"><a href="#pointclouds.ops.affine.AffineTransform.to_spec" class="toclink">
+            <code class="highlight language-python"><span class="n">to_spec</span><span class="p">()</span></code>
+
+</a><a href="#pointclouds.ops.affine.AffineTransform.to_spec" class="headerlink" title="Permanent link">#</a></h4>
+
+
+    <div class="doc doc-contents ">
+
+        <p>Write the operation down as plain values.</p>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>A dict of <code>type</code> (the kind) and every parameter, holding only what JSON can: a box becomes a list, a</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>CRS its authority code or WKT, an operation its own spec, and a number that is not finite the string</p>
+              </div>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span>[<span title="str">str</span>, <span title="typing.Any">Any</span>]</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>"inf"</code>, <code>"-inf"</code> or <code>"nan"</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="TypeError">TypeError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>when the class has no kind of its own, or a parameter holds data (an array, a cloud, a
+function) that has no place in a spec.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+<p><span class="doc-section-title">Examples:</span></p>
+    <ul>
+<li>A combination holds the specs of its parts:
+    <div class="highlight"><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-1" name="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-1" href="#pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-1"></a><span class="o">&gt;&gt;&gt;</span> <span class="kn">from</span><span class="w"> </span><span class="nn">pointclouds.ops.filter</span><span class="w"> </span><span class="kn">import</span> <span class="n">AttributeIn</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-2" name="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-2" href="#pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-2"></a><span class="o">&gt;&gt;&gt;</span> <span class="p">(</span><span class="o">~</span><span class="n">AttributeIn</span><span class="p">(</span><span class="s2">"classification"</span><span class="p">,</span> <span class="mi">7</span><span class="p">))</span><span class="o">.</span><span class="n">to_spec</span><span class="p">()</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-3" name="pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-3" href="#pointclouds.ops.affine.AffineTransform.to_spec--__codelineno-0-3"></a><span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'not'</span><span class="p">,</span> <span class="s1">'selector'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'type'</span><span class="p">:</span> <span class="s1">'filter.in'</span><span class="p">,</span> <span class="s1">'name'</span><span class="p">:</span> <span class="s1">'classification'</span><span class="p">,</span> <span class="s1">'values'</span><span class="p">:</span> <span class="p">[</span><span class="mi">7</span><span class="p">]}}</span>
+</code></pre></div></li>
+</ul>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>src/pointclouds/ops/base.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-193">193</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-194">194</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-195">195</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-196">196</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-197">197</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-198">198</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-199">199</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-200">200</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-201">201</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-202">202</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-203">203</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-204">204</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-205">205</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-206">206</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-207">207</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-208">208</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-209">209</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-210">210</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-211">211</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-212">212</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-213">213</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-214">214</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-215">215</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-216">216</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-217">217</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-218">218</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-219">219</a></span>
+<span class="normal"><a href="#pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-220">220</a></span></pre></div></td><td class="code"><div><pre><span></span><code><a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-193" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-193"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_spec</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-194" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-194"></a><span class="w">    </span><span class="sd">"""Write the operation down as plain values.</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-195" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-195"></a>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-196" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-196"></a><span class="sd">    Returns:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-197" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-197"></a><span class="sd">        A dict of `type` (the kind) and every parameter, holding only what JSON can: a box becomes a list, a</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-198" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-198"></a><span class="sd">        CRS its authority code or WKT, an operation its own spec, and a number that is not finite the string</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-199" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-199"></a><span class="sd">        `"inf"`, `"-inf"` or `"nan"`.</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-200" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-200"></a>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-201" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-201"></a><span class="sd">    Raises:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-202" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-202"></a><span class="sd">        TypeError: when the class has no kind of its own, or a parameter holds data (an array, a cloud, a</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-203" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-203"></a><span class="sd">            function) that has no place in a spec.</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-204" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-204"></a>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-205" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-205"></a><span class="sd">    Examples:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-206" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-206"></a><span class="sd">        - A combination holds the specs of its parts:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-207" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-207"></a><span class="sd">            ```python</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-208" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-208"></a><span class="sd">            &gt;&gt;&gt; from pointclouds.ops.filter import AttributeIn</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-209" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-209"></a><span class="sd">            &gt;&gt;&gt; (~AttributeIn("classification", 7)).to_spec()</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-210" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-210"></a><span class="sd">            {'type': 'not', 'selector': {'type': 'filter.in', 'name': 'classification', 'values': [7]}}</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-211" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-211"></a>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-212" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-212"></a><span class="sd">            ```</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-213" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-213"></a><span class="sd">    """</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-214" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-214"></a>    <span class="bp">cls</span> <span class="o">=</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-215" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-215"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_registry</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="s2">"kind"</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">cls</span><span class="p">:</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-216" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-216"></a>        <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">cls</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> has no kind of its own, so it cannot be written as a spec"</span><span class="p">)</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-217" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-217"></a>    <span class="n">spec</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">kind</span><span class="p">}</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-218" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-218"></a>    <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>  <span class="c1"># type: ignore[arg-type]  # every concrete operation is a dataclass</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-219" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-219"></a>        <span class="n">spec</span><span class="p">[</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+<a id="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-220" name="pointclouds.ops.affine.AffineTransform.to_spec--source--__codelineno-0-220"></a>    <span class="k">return</span> <span class="n">spec</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
