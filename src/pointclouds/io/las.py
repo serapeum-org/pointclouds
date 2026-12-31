@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import laspy
 import numpy as np
@@ -292,6 +292,8 @@ class LasWriter(ChunkedWriter):
             ```
     """
 
+    options: ClassVar[frozenset[str]] = frozenset({"scales", "offsets"})
+
     def open(
         self,
         path: str | Path,
@@ -323,8 +325,7 @@ class LasWriter(ChunkedWriter):
             ValueError: when an extra dimension has more than two axes.
             TypeError: when an option is not known.
         """
-        if options:
-            raise TypeError(f"a LAS file has no option(s) {sorted(options)}; it takes scales and offsets")
+        self._refuse(options)
         resolved = Path(path)
         if resolved.suffix.lower() not in _SUFFIXES:
             raise UnsupportedFormatError(

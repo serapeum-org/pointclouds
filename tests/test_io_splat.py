@@ -491,3 +491,26 @@ class TestModuleLevelWriters:
             back = PointCloud.read_file(cloud.to_file(tmp_path / f"none{suffix}"))
             assert back.count == 0
             assert back.rotation.shape == (0, 4)
+
+
+class TestReadersAndWriters:
+    """What the classes add to the functions."""
+
+    @pytest.mark.parametrize("suffix", [".splat", ".ply"])
+    def test_a_part_of_the_columns_can_be_read(self, splat_cloud, tmp_path, suffix):
+        """The positions always come along."""
+        fmt = splat.GAUSSIAN_PLY if suffix == ".ply" else splat.SPLATS
+        path = fmt.writer().write(splat_cloud.records, tmp_path / f"two{suffix}")
+
+        records = fmt.reader(path).read(("opacity",))
+
+        assert records.names == ("x", "y", "z", "opacity")
+        np.testing.assert_allclose(records.column("opacity"), [0.25, 0.75], atol=1 / 255)
+
+    def test_an_option_is_refused(self, splat_cloud, tmp_path):
+        """There is one way to store a splat."""
+        writer = splat.SplatWriter()
+
+        with pytest.raises(TypeError, match=r"SplatWriter has no option\(s\) \['scales'\]; it takes none"):
+            writer.write(splat_cloud.records, tmp_path / "out.splat", scales=(1, 1, 1))
+        assert not (tmp_path / "out.splat").exists()

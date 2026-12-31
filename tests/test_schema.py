@@ -217,7 +217,7 @@ class TestShippedSchemas:
         """What `read_splat` returns has exactly the schema's names, dtypes and widths."""
         from pointclouds.io import splat
 
-        record = np.zeros(2, dtype=splat._SPLAT_DTYPE)
+        record = np.zeros(2, dtype=splat.SplatReader.RECORD)
         path = tmp_path / "two.splat"
         path.write_bytes(record.tobytes())
 

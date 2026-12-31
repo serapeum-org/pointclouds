@@ -369,7 +369,27 @@ class Sink(ABC):
 
 
 class Writer(ABC):
-    """Writes a table to a file. It has no state, so one can write any number of files."""
+    """Writes a table to a file. It has no state, so one can write any number of files.
+
+    Attributes:
+        options: the names of the options the format has. Anything else is refused.
+    """
+
+    options: ClassVar[frozenset[str]] = frozenset()
+
+    def _refuse(self, options: Mapping[str, Any]) -> None:
+        """Refuse options the format does not have, since a typo would otherwise change nothing without a word.
+
+        Args:
+            options: what the caller passed and no parameter took.
+
+        Raises:
+            TypeError: when there is one, naming those the format has.
+        """
+        unknown = sorted(set(options) - self.options)
+        if unknown:
+            has = f"it takes {sorted(self.options)}" if self.options else "it takes none"
+            raise TypeError(f"{type(self).__name__} has no option(s) {unknown}; {has}")
 
     @abstractmethod
     def write(self, records: PointRecords, path: Any, encoding: Encoding | None = None, **options: Any) -> Any:

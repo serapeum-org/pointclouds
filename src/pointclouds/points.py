@@ -364,7 +364,7 @@ class PointCloud:
             [2, 2, 5]
         """
         if Path(path).suffix.lower() in _splat.SUFFIXES:
-            return _splat._write_records(path, self.records)
+            return _splat._writer_for(path).write(self.records, path)
         return _las.LasWriter().write(self.records, path, scales=scales, offsets=offsets)
 
     def load(self) -> PointCloud:
