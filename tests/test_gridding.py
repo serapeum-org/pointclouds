@@ -184,3 +184,57 @@ class TestGridder:
         expected = cloud.to_grid(cell_size=5, aggregate="max").array - cloud.to_grid(cell_size=5, aggregate="min").array
         np.testing.assert_array_equal(by_object, expected)
         np.testing.assert_array_equal(cloud.to_grid(cell_size=5, aggregate="test_spread").array, expected)
+
+
+class TestGridChunks:
+    """A grid built part by part."""
+
+    @pytest.mark.parametrize("window", [BinWindow(), RadiusWindow(3.0)], ids=["bin", "radius"])
+    @pytest.mark.parametrize("size", [1, 70, 1000])
+    @pytest.mark.parametrize("name", ["count", "min", "max", "mean", "idw"])
+    def test_it_equals_the_grid_of_the_whole(self, table, name, size, window):
+        """Bit for bit where the order of the points cannot matter, and to 1e-12 where sums are involved."""
+        geometry = GridGeometry.from_extent(table.bounds, 3.0)
+        gridder = Gridder(Aggregator.parse(name), window, nodata=-1.0, dimension="intensity")
+
+        chunked = gridder.grid_chunks(table.chunks(size), geometry)
+
+        whole = gridder.grid(table, geometry)
+        if name in ("count", "min", "max"):
+            np.testing.assert_array_equal(chunked.array, whole.array)
+        else:
+            np.testing.assert_allclose(chunked.array, whole.array, rtol=1e-12)
+        assert chunked[1:] == whole[1:]
+
+    def test_a_file_is_gridded_without_loading_it(self, sample_laz):
+        """The header gives the extent, the reader the chunks."""
+        lazy = PointCloud.read_file(sample_laz)
+        geometry = GridGeometry.from_extent(lazy.bounds, 50.0)
+        chunks = (chunk.records for chunk in PointCloud.iter_chunks(sample_laz, points_per_iteration=100))
+
+        surface = Gridder(Max()).grid_chunks(chunks, geometry)
+
+        assert not lazy.loaded
+        np.testing.assert_array_equal(surface.array, lazy.to_grid(cell_size=50.0, aggregate="max").array)
+
+    @pytest.mark.parametrize("aggregator", [Percentile(), Stdev(), Tin()], ids=lambda a: type(a).__name__)
+    def test_an_aggregate_that_needs_everything_is_refused(self, table, aggregator):
+        """Before a chunk is read."""
+        geometry = GridGeometry.from_extent(table.bounds, 3.0)
+
+        with pytest.raises(ValueError, match="needs all the points at once"):
+            Gridder(aggregator).grid_chunks(iter([None]), geometry)
+
+    def test_chunks_in_two_systems_are_refused(self, table):
+        """Their coordinates do not belong on one grid."""
+        geometry = GridGeometry.from_extent(table.bounds, 3.0)
+        other = table.with_coordinates(table.x, table.y, table.z, crs="EPSG:32631")
+
+        with pytest.raises(ValueError, match="not in one CRS"):
+            Gridder().grid_chunks([table, other], geometry)
+
+    def test_no_chunk_gives_an_empty_grid(self):
+        """An empty source is no error."""
+        geometry = GridGeometry.from_extent((0, 0, 2, 2), 1.0)
+
+        assert (Gridder(nodata=-1).grid_chunks([], geometry).array == -1).all()

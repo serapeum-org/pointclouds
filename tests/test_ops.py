@@ -321,7 +321,7 @@ class TestDecimate:
             cloud.decimate(method="voxel")
 
     def test_an_unknown_method_is_refused(self):
-        """Only random and voxel exist."""
+        """A name that is no method is refused, and the message lists those there are."""
         cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
 
         with pytest.raises(ValueError, match="unknown decimation method"):

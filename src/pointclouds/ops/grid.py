@@ -17,13 +17,14 @@ GDAL or pyramids object. NumPy and SciPy only.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 import numpy as np
 
 from pointclouds.geometry import GridGeometry, Surface
-from pointclouds.ops.aggregate import Aggregator, Mean
-from pointclouds.ops.windows import BinWindow, CellWindow
+from pointclouds.ops.aggregate import Aggregator, Mean, MergeableReducer
+from pointclouds.ops.windows import BinWindow, CellWindow, Contributions
 from pointclouds.records import PointRecords
 
 __all__ = ["Gridder"]
@@ -139,6 +140,47 @@ class Gridder:
         """
         flat = self.aggregator.fill(records, self._values(records), geometry, self.window, self.nodata)
         return Surface(flat.reshape(geometry.shape), geometry.transform, records.crs)
+
+    def grid_chunks(self, chunks: Iterable[PointRecords], geometry: GridGeometry) -> Surface:
+        """Rasterise a cloud that arrives in parts, so it never has to be in memory at once.
+
+        Args:
+            chunks: the points in parts, such as the records of
+                :meth:`~pointclouds.points.PointCloud.iter_chunks`. They are taken one at a time.
+            geometry: the grid to fill. The extent in a file's header gives it without reading a point.
+
+        Returns:
+            The surface :meth:`grid` returns for all the points together. A count, a minimum and a maximum are the
+            same to the last bit; a mean is a sum taken in another order, so its last digits can differ.
+
+        Raises:
+            ValueError: when the aggregate needs all the values of a cell at once (a percentile, a standard deviation,
+                an interpolation), or the chunks are not in one CRS.
+
+        Examples:
+            - Three chunks of a line of points:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.aggregate import Count
+                >>> records = PointRecords(np.arange(6.0), np.zeros(6), np.zeros(6))
+                >>> grid = GridGeometry.from_extent((0, 0, 6, 3), cell_size=3.0)
+                >>> Gridder(Count()).grid_chunks(records.chunks(2), grid).array.tolist()
+                [[3.0, 3.0]]
+
+                ```
+        """
+        reducer = self.aggregator
+        if not isinstance(reducer, MergeableReducer):
+            raise ValueError(f"{reducer!r} needs all the points at once; it cannot be worked out chunk by chunk")
+        state = reducer.partial(Contributions(np.empty(0, dtype=np.int64), np.empty(0), np.empty(0)), geometry.ncells)
+        crs, started = None, False
+        for chunk in chunks:
+            if started and chunk.crs != crs:
+                raise ValueError(f"the chunks are not in one CRS: {crs} and {chunk.crs}")
+            crs, started = chunk.crs, True
+            contributions = self.window.contributions(chunk, self._values(chunk), geometry)
+            state = reducer.combine(state, reducer.partial(contributions, geometry.ncells))
+        return Surface(reducer.finalize(state, self.nodata).reshape(geometry.shape), geometry.transform, crs)
 
     def _values(self, records: PointRecords) -> np.ndarray:
         """Return the column to grid as floats; a table with no points needs none.
