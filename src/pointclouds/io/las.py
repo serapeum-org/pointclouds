@@ -375,7 +375,8 @@ class LasPacker:
         Raises:
             MissingDimensionError: when an attribute of the file is missing, or there is one the file does not have. It
                 is also a `ValueError`.
-            ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite.
+            ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite. Also when a
+                standard dimension of whole numbers has fractions, such as an intensity between 0 and 1.
             OverflowError: when a value does not fit the stored representation.
 
         Examples:
@@ -396,8 +397,31 @@ class LasPacker:
         points = laspy.ScaleAwarePointRecord.zeros(len(records), header=self.header)
         points.x, points.y, points.z = records.x, records.y, records.z
         for name, values in records.attributes.items():
-            points[name] = values
+            points[name] = self._stored(name, values)
         return points
+
+    @staticmethod
+    def _stored(name: str, values: np.ndarray) -> np.ndarray:
+        """Return an attribute as LAS stores it, instead of letting NumPy cut it off or wrap it around.
+
+        Args:
+            name: its name.
+            values: its values.
+
+        Returns:
+            The values, in the type of a standard dimension, or their own.
+
+        Raises:
+            ValueError: when a standard dimension of whole numbers has fractions.
+            OverflowError: when it has values beyond its type.
+        """
+        stored = STANDARD.fit(name, values)
+        if name in STANDARD and stored.dtype != STANDARD[name].dtype:
+            whole = stored.dtype.kind != "f" or np.array_equal(stored, np.trunc(stored))
+            raise (OverflowError if whole else ValueError)(
+                f"LAS stores {name!r} as {STANDARD[name].dtype}, which does not hold every value of it; scale it first"
+            )
+        return stored
 
     @staticmethod
     def _point_format_for(records: PointRecords) -> int:

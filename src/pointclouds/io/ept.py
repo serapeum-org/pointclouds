@@ -567,7 +567,8 @@ class BinaryCodec(NodeCodec, data_type="binary"):
         records, entries = np.frombuffer(data, dtype=self.dtype), _standard_entries(self.schema)
         # A table needs its coordinates, whatever else is asked for.
         wanted = [name for name in dict.fromkeys(("x", "y", "z", *window.standard)) if name in entries]
-        return PointRecords.from_mapping({name: self._column(records, entries[name], name) for name in wanted}, crs=crs)
+        columns = {name: self._column(records, entries[name], name) for name in wanted}
+        return PointRecords.from_mapping(columns, crs=crs, cast=False)
 
     @staticmethod
     def _column(records: np.ndarray, entry: dict[str, Any], name: str) -> np.ndarray:
@@ -579,13 +580,13 @@ class BinaryCodec(NodeCodec, data_type="binary"):
             name: its name in this package.
 
         Returns:
-            The column, scaled and in the type it always has.
+            The column, scaled, and in the type it always has when that holds every value.
         """
         column = records[str(entry["name"])]
         scale, offset = entry.get("scale"), entry.get("offset")
         if scale is not None or offset is not None:
             column = column * (1.0 if scale is None else float(scale)) + (0.0 if offset is None else float(offset))
-        return np.array(column, dtype=STANDARD[name].dtype)
+        return STANDARD.fit(name, np.array(column))
 
 
 class ZstandardCodec(BinaryCodec, data_type="zstandard"):

@@ -83,6 +83,46 @@ class TestEveryFormat:
         assert PointCloud.read_file(path).count == 300
 
 
+class TestAnIntensityOfFractions:
+    """PCL and CloudCompare store it so. LAS has whole numbers, which is no reason to cut the fractions off."""
+
+    @pytest.mark.parametrize("values", [[0.37, 0.92], [-5.0, 70_000.0], [np.nan, 3.0]], ids=["shares", "wide", "nan"])
+    @pytest.mark.parametrize("suffix", SUFFIXES)
+    def test_it_is_kept_as_it_is(self, tmp_path, suffix, values):
+        """In every format, and through a frame or an array as well."""
+        path = tmp_path / f"a{suffix}"
+        columns = {"x": [0.0, 1.0], "y": [0.0, 0.0], "z": [0.0, 0.0], "Intensity": np.array(values, np.float32)}
+        PointCloud(columns["x"], columns["y"], columns["z"], level=columns["Intensity"]).to_file(path)
+        path.write_bytes(path.read_bytes().replace(b"level", b"intensity"))
+
+        cloud = PointCloud.read_file(path)
+
+        assert cloud.intensity.dtype.kind == "f"
+        np.testing.assert_array_equal(cloud.intensity.astype(np.float32), columns["Intensity"])
+        assert cloud.filter(intensity=(0.9, 1.0)).count == (1 if values[1] == 0.92 else 0)
+
+    def test_whole_numbers_get_the_type_they_always_have(self, tmp_path):
+        """Whatever type the file has them in."""
+        path = tmp_path / "a.csv"
+        path.write_text("x,y,z,intensity,classification\n0,0,0,65535.0,2\n1,0,0,0,31\n")
+
+        cloud = PointCloud.read_file(path)
+
+        assert (cloud.intensity.dtype, cloud.classification.dtype) == (np.uint16, np.uint8)
+        assert cloud.intensity.tolist() == [65535, 0]
+
+    def test_a_las_file_cannot_hold_them(self, tmp_path):
+        """It says so, and how to go on. Until then nothing is lost."""
+        path = tmp_path / "a.csv"
+        path.write_text("x,y,z,intensity\n0,0,0,0.25\n1,0,0,1\n")
+        cloud = PointCloud.read_file(path)
+
+        with pytest.raises(ValueError, match="LAS stores 'intensity' as uint16, which does not hold every value of it"):
+            cloud.to_file(tmp_path / "a.laz")
+        scaled = cloud.with_attributes(intensity=cloud.intensity * 1000).to_file(tmp_path / "a.laz")
+        assert PointCloud.read_file(scaled).intensity.tolist() == [250, 1000]
+
+
 class TestNumberTypes:
     """A format that lacks a type gets one that holds the same values, or nothing."""
 
@@ -147,6 +187,7 @@ class TestNumberTypes:
         back = PointCloud.read_file(cloud.to_file(tmp_path / "a.ply"))
 
         assert back.attributes["half"].tolist() == cloud.attributes["half"].tolist()
+        assert back.attributes["half"].dtype == np.float32
 
 
 class TestPlyFromElsewhere:

@@ -290,6 +290,39 @@ float32 (width 1)
         dimension = self._dimensions.get(name.lower())
         return np.asarray(values) if dimension is None else np.asarray(values, dtype=dimension.dtype)
 
+    def fit(self, name: str, values: np.ndarray) -> np.ndarray:
+        """Return `values` in the dimension's dtype when that holds every one of them, and as they are otherwise.
+
+        For data from outside, whose type nobody here chose: :meth:`cast` would cut fractions off and wrap what is out
+        of range.
+
+        Args:
+            name: the dimension name, in any case.
+            values: the values.
+
+        Returns:
+            The array, in one dtype or the other. A name the schema does not hold keeps its own.
+
+        Examples:
+            - An intensity LAS could hold, and one that some other program stores as a share:
+                ```python
+                >>> import numpy as np
+                >>> STANDARD.fit("intensity", np.array([0.0, 180.0])).dtype
+                dtype('uint16')
+                >>> STANDARD.fit("intensity", np.array([0.0, 0.18])).tolist()
+                [0.0, 0.18]
+
+                ```
+        """
+        dimension = self._dimensions.get(name.lower())
+        if dimension is None or dimension.dtype.kind == "f" or values.dtype.kind not in "biuf" or not values.size:
+            return self.cast(name, values)
+        if values.dtype.kind == "f" and not np.array_equal(values, np.trunc(values)):
+            return values
+        limits = np.iinfo(dimension.dtype)
+        fits = limits.min <= values.min() and values.max() <= limits.max
+        return self.cast(name, values) if fits else values
+
     def empty(self, name: str) -> np.ndarray:
         """Return a zero-length array standing for a dimension that is not there.
 

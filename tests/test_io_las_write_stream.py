@@ -184,10 +184,23 @@ class TestStreaming:
 
         assert (header.count, header.point_format) == (0, 7)
 
-    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path):
-        """`las.write` hands values over uncast: 257 in the 4-bit return field is an error, not a wrapped 1."""
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("return_number", 257),
+            ("return_number", 16),
+            ("intensity", 70_000),
+            ("intensity", -5),
+            ("classification", 300),
+        ],
+    )
+    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path, name, value):
+        """`las.write` hands values over uncast. Beyond the 4-bit fields laspy lets them wrap: 70000 became 4464."""
+        zero = np.zeros(1)
+
         with pytest.raises(OverflowError):
-            las.write(tmp_path / "a.las", np.zeros(1), np.zeros(1), np.zeros(1), attributes={"return_number": [257]})
+            las.write(tmp_path / "a.las", zero, zero, zero, attributes={name: [value]})
+        assert list(tmp_path.iterdir()) == []
 
     def test_chunks_carry_extra_dimensions_like_a_whole_read(self, tmp_path):
         """The same file gives the same columns whether it is read whole or streamed."""

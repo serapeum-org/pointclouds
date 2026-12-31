@@ -499,6 +499,37 @@ class TestIndex:
             records.index(4)
 
 
+class TestOutsideDataKeepsItsValues:
+    """A standard dimension gets its own type when that holds every value, and stays as it came otherwise."""
+
+    @pytest.mark.parametrize(
+        ("given", "expected"),
+        [
+            (np.array([0.0, 65_535.0]), "u2"),
+            (np.array([1, 2], np.int64), "u2"),
+            (np.array([True, False]), "u2"),
+            (np.array([0.0, 65_536.0]), "f8"),
+            (np.array([-1, 5], np.int16), "i2"),
+            (np.array([0.5, 1.0], np.float32), "f4"),
+            (np.array([np.inf, 1.0]), "f8"),
+        ],
+        ids=["whole", "wide type", "bool", "too large", "negative", "fraction", "infinite"],
+    )
+    def test_from_an_array(self, given, expected):
+        """Where a caller has the array and not the choice of its type."""
+        array = np.zeros(2, dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8"), ("Intensity", given.dtype)])
+        array["Intensity"] = given
+
+        column = PointRecords.from_structured(array).column("intensity")
+
+        assert column.dtype == np.dtype(expected)
+        np.testing.assert_array_equal(column, given)
+
+    def test_the_constructor_still_casts(self):
+        """There the caller made the array, and asks for the dimension by name."""
+        assert PointRecords([0.0], [0.0], [0.0], {"intensity": [3.7]}).column("intensity").tolist() == [3]
+
+
 class TestFromLaspy:
     """Reading a laspy record source."""
 

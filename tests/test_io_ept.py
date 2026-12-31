@@ -817,6 +817,14 @@ class TestDeepOctree:
         assert [len(ept.EptReader(dataset).window(Window(resolution=step))) for step in (80, 40, 20)] == [1, 3, 6]
 
 
+def test_a_fraction_in_a_binary_node_is_kept():
+    """A dataset may store its intensity as a share of the highest."""
+    schema = [{"name": name, "type": "float", "size": 4} for name in ("X", "Y", "Z", "Intensity")]
+    node = np.array([1, 2, 3, 0.25], "<f4").tobytes()
+
+    assert ept.NodeCodec.of("binary", schema).decode(node, Window(), None).column("intensity").tolist() == [0.25]
+
+
 class TestManifest:
     """What is taken from it, and what it may leave out."""
 

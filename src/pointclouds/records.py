@@ -857,7 +857,9 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         return cls._trusted(x, y, z, attributes, as_crs(crs))
 
     @classmethod
-    def from_mapping(cls, arrays: Mapping[str, Any], *, crs: CRS | str | int | None = None) -> PointRecords:
+    def from_mapping(
+        cls, arrays: Mapping[str, Any], *, crs: CRS | str | int | None = None, cast: bool = True
+    ) -> PointRecords:
         """Build a table from one mapping that holds the coordinates and the attributes together.
 
         This is the shape the readers hand records over in: `{"x": ..., "y": ..., "z": ..., "intensity": ...}`.
@@ -865,6 +867,7 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         Args:
             arrays: a mapping with `x`, `y` and `z`, plus any attributes. The rules of the constructor apply.
             crs: the CRS the coordinates are in.
+            cast: whether standard dimensions are cast to their dtype; see the constructor.
 
         Returns:
             The table.
@@ -884,7 +887,7 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
                 ```
         """
         attributes = {name: values for name, values in arrays.items() if name not in _COORDINATES}
-        return cls(arrays["x"], arrays["y"], arrays["z"], attributes, crs=crs)
+        return cls(arrays["x"], arrays["y"], arrays["z"], attributes, crs=crs, cast=cast)
 
     def to_structured(self) -> np.ndarray:
         """Return the table as one NumPy structured array, a field per column.
@@ -924,6 +927,9 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         field in 0.006-degree steps, so the two must not be mixed up. Any other field is kept as an extra
         dimension under its lower-cased name.
 
+        A standard dimension gets the type it always has when that holds every value, and keeps its own otherwise: an
+        intensity of fractions, as PCL stores it, stays what it is.
+
         Args:
             array: an `(N,)` structured array with fields for `x`, `y` and `z`, holding real (already scaled)
                 coordinates.
@@ -955,11 +961,11 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
             name = field.lower() if canonical in (None, "scan_angle") else canonical
             if name in columns:
                 raise ValueError(f"two fields name the dimension {name!r}; the array has {list(array.dtype.names)}")
-            columns[name] = np.array(array[field], copy=True)
+            columns[name] = STANDARD.fit(name, np.array(array[field], copy=True))
         missing = [axis for axis in _COORDINATES if axis not in columns]
         if missing:
             raise ValueError(f"the array has no field for {missing}; it has {list(array.dtype.names)}")
-        return cls.from_mapping(columns, crs=crs)
+        return cls.from_mapping(columns, crs=crs, cast=False)
 
     def to_columns(self) -> dict[str, np.ndarray]:
         """Return the table as plain columns of one number per point, for a format that knows nothing else.

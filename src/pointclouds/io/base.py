@@ -624,9 +624,9 @@ def storable(label: str, values: np.ndarray, kinds: Iterable[str]) -> np.ndarray
     if values.dtype.kind == "b":
         return values.astype(np.uint8)
     if values.dtype.kind == "f":
-        for code in known & {"f4", "f8"}:
+        for precision in (precision for precision in ("f4", "f8") if precision in known):
             with np.errstate(over="ignore"):
-                converted = values.astype(code)
+                converted = values.astype(precision)
             if np.array_equal(converted, values, equal_nan=True):
                 return converted
     else:
