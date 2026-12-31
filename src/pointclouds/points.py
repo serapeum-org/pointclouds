@@ -219,14 +219,12 @@ class PointCloud:
                 raise ValueError("lazy has no meaning with a window; a windowed read is always eager")
             return cls.read_window(path, bbox=bbox, resolution=resolution, level=level)
         cloud = cls._lazy(FORMATS.reader_for(path))
-        if cloud._header is None:
-            if lazy is not None:
-                raise ValueError(
-                    f"lazy has no meaning for {Path(path).name!r}, of which nothing is known before it is read"
-                )
-            return cloud.load()
-        # lazy is None when unset, which means lazy; only an explicit lazy=False forces an eager load.
-        return cloud.load() if lazy is False else cloud
+        if cloud._header is None and lazy is not None:
+            raise ValueError(
+                f"lazy has no meaning for {Path(path).name!r}, of which nothing is known before it is read"
+            )
+        # Unset means lazy, as far as there is a header that answers until the points are asked for.
+        return cloud.load() if lazy is False or cloud._header is None else cloud
 
     @classmethod
     def read_window(
@@ -1021,15 +1019,8 @@ class PointCloud:
         extent = self.bounds if bounds is None else bounds
         if bounds is None and np.isnan(extent).any():
             self.records.require_finite(("x", "y"))  # says which points have no place, and what to do
-        gridder = Gridder.parse(
-            aggregate,
-            mode=mode,
-            radius=radius,
-            nodata=nodata,
-            dimension=dimension,
-            rbf_kernel=rbf_kernel,
-            rbf_smoothing=rbf_smoothing,
-        )
+        rbf: dict[str, Any] = {"rbf_kernel": rbf_kernel, "rbf_smoothing": rbf_smoothing}
+        gridder = Gridder.parse(aggregate, mode=mode, radius=radius, nodata=nodata, dimension=dimension, **rbf)
         return gridder.grid(self.records, GridGeometry.from_extent(extent, cell_size))
 
     def classify_ground(
