@@ -27,6 +27,10 @@ from pointclouds.errors import UnknownDimensionError
 
 __all__ = ["SPLAT", "STANDARD", "Dimension", "Schema"]
 
+#: Dimensions another library calls by a different word, not just a different spelling: its name, lower-cased and
+#: without underscores, to this package's. PDAL's near-infrared dimension is `Infrared`, also `NearInfrared`.
+_SYNONYMS = {"infrared": "nir", "nearinfrared": "nir"}
+
 
 @dataclass(frozen=True, init=False)
 class Dimension:
@@ -329,7 +333,7 @@ float32 (width 1)
 
         Other tools spell dimensions without underscores and in mixed case - `ReturnNumber`, `GpsTime`,
         `PointSourceId`. The match ignores case and underscores, so each of those finds `return_number`,
-        `gps_time` and `point_source_id`.
+        `gps_time` and `point_source_id`. PDAL's `Infrared` (or `NearInfrared`) finds `nir`.
 
         Args:
             name: a dimension name in any spelling.
@@ -352,6 +356,7 @@ float32 (width 1)
                 ```
         """
         key = name.lower().replace("_", "")
+        key = _SYNONYMS.get(key, key)
         for canonical in self._dimensions:
             if canonical.replace("_", "") == key:
                 return canonical

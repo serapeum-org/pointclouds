@@ -395,6 +395,16 @@ class TestBinaryDecoderMapsEveryStandardDimension:
         assert arrays["point_source_id"].tolist() == [9, 10]
         assert arrays["nir"].dtype == np.uint16
 
+    def test_infrared_is_read_as_nir(self):
+        """Entwine writes PDAL's names, and PDAL's near-infrared dimension is `Infrared`."""
+        schema = [*self.SCHEMA[:3], {"name": "Infrared", "type": "unsigned", "size": 2}]
+        records = np.zeros(2, dtype=ept._binary_dtype(schema))
+        records["Infrared"] = [500, 600]
+
+        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "nir"))
+
+        assert arrays["nir"].tolist() == [500, 600]
+
     def test_the_legacy_scan_angle_rank_is_not_mapped_onto_scan_angle(self):
         """`ScanAngleRank` is in whole degrees; mapping it onto the 0.006-degree `scan_angle` would rescale it."""
         schema = [*self.SCHEMA[:3], {"name": "ScanAngleRank", "type": "float", "size": 4}]

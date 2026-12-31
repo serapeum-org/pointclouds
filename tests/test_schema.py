@@ -177,6 +177,8 @@ class TestFromExternal:
             ("GpsTime", "gps_time"),
             ("UserData", "user_data"),
             ("Nir", "nir"),
+            ("Infrared", "nir"),
+            ("NearInfrared", "nir"),
             ("return_number", "return_number"),
         ],
     )

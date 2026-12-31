@@ -616,6 +616,16 @@ class TestStructuredArrays:
 
         assert table.names == ("x", "y", "z", "number_of_returns", "gps_time", "originid")
 
+    def test_pdals_infrared_is_the_nir_channel(self):
+        """PDAL calls the channel `Infrared`; it must not come out as an unrelated extra."""
+        array = np.zeros(1, dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8"), ("Infrared", "u2")])
+        array["Infrared"] = 40000
+
+        table = PointRecords.from_structured(array)
+
+        assert table.names == ("x", "y", "z", "nir")
+        assert table.column("nir").tolist() == [40000]
+
     def test_another_librarys_scan_angle_is_not_rescaled(self):
         """`ScanAngle` in degrees stays an extra; only this package's own `scan_angle` is the LAS 1.4 field."""
         xyz = [("x", "f8"), ("y", "f8"), ("z", "f8")]
