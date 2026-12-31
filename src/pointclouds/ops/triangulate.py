@@ -73,7 +73,8 @@ class Triangulator:
 
         Returns:
             The mesh. Its vertices are the points in their own order, so vertex `i` is point `i`; each face is
-            three vertex indices, listed counter-clockwise seen from above.
+            three vertex indices, listed counter-clockwise seen from above. The same points in another order give
+            the same triangles.
 
         Raises:
             ValueError: when the points cannot be triangulated: fewer than three, all on one line, or a
@@ -91,16 +92,20 @@ class Triangulator:
 
                 ```
         """
-        # Centred first: projected coordinates are in the hundreds of thousands, and the differences that decide
-        # a triangulation are better conditioned around zero.
         xy = np.column_stack([records.x, records.y])
         if not np.isfinite(xy).all():
             raise ValueError("cannot triangulate points whose x or y is not finite")
         if len(xy) < 3:
             raise ValueError(f"cannot triangulate {len(xy)} point(s); a triangle needs three")
-        xy = xy - xy.mean(axis=0)
+        # Moved to the origin first: projected coordinates are in the hundreds of thousands, and the differences
+        # that decide a triangulation are better conditioned around zero.
+        xy = xy - xy.min(axis=0)
+        # Points on a regular grid lie four to a circle, where either diagonal is a valid triangulation and Qhull
+        # picks one by the order of its input. Handing it the points sorted makes the choice depend on where they
+        # are and not on how the file listed them; the faces are then numbered back to the caller's order.
+        order = np.lexsort((xy[:, 1], xy[:, 0]))
         try:
-            faces = Delaunay(xy).simplices.astype(np.int64)
+            faces = order[Delaunay(xy[order]).simplices]
         except QhullError:
             raise ValueError("cannot triangulate points that all lie on one line") from None
 

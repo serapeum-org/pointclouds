@@ -73,6 +73,20 @@ class TestTriangulator:
         assert mesh.faces.max() < 50
         assert mesh.crs == records.crs
 
+    def test_the_triangles_do_not_depend_on_the_order_of_the_points(self):
+        """On a regular grid every square has two equally good diagonals; the choice must follow the points."""
+        rng = np.random.default_rng(9)
+        gx, gy = _grid(155000.0, 463000.0, 9, 9, step=0.7)
+
+        def triangles(order) -> set[frozenset]:
+            """The mesh as a set of coordinate triples, independent of vertex numbering."""
+            mesh = Triangulator().triangulate(_records(gx[order], gy[order]))
+            return {frozenset(map(tuple, corners.tolist())) for corners in mesh.vertices[mesh.faces][:, :, :2]}
+
+        expected = triangles(np.arange(81))
+
+        assert all(triangles(rng.permutation(81)) == expected for _ in range(10))
+
     def test_every_face_is_counter_clockwise(self):
         """One orientation throughout, so neighbouring faces agree which way is up."""
         rng = np.random.default_rng(2)
@@ -218,18 +232,35 @@ class TestConcaveHull:
 
         assert areas == {2.5}
 
-    def test_the_outline_of_a_ragged_grid_does_not_depend_on_the_order(self):
-        """Grids with half their points missing touch themselves all over; the area must survive a shuffle."""
+    @pytest.mark.parametrize("max_edge", [1.5, 2.25, 2.5, 3.0, None])
+    def test_the_outline_of_a_ragged_grid_does_not_depend_on_the_order(self, max_edge):
+        """Grids with half their points missing touch themselves all over and are full of points on one circle.
+
+        Four points on a circle can be joined by either diagonal. Where the two differ in length and the limit falls
+        between them, the choice decides whether the triangles are kept, so it must not follow the input order.
+        """
         rng = np.random.default_rng(7)
         gx, gy = _grid(0, 0, 8, 8)
         for _ in range(60):
             keep = np.flatnonzero(rng.random(64) < 0.55)
-            areas = set()
-            for order in (keep, rng.permutation(keep), rng.permutation(keep)):
-                ring = ConcaveHull(max_edge=1.5).ring(_records(gx[order], gy[order]))
-                assert len({tuple(vertex) for vertex in ring.tolist()}) == len(ring), "the ring never crosses itself"
-                areas.add(round(_ring_area(ring), 9))
-            assert len(areas) == 1
+            rings = [
+                ConcaveHull(max_edge=max_edge).ring(_records(gx[order], gy[order]))
+                for order in (keep, rng.permutation(keep), rng.permutation(keep))
+            ]
+            assert len(set(map(tuple, rings[0].tolist()))) == len(rings[0]), "the ring never crosses itself"
+            assert all(np.array_equal(ring, rings[0]) for ring in rings), "the same ring, vertex for vertex"
+
+    def test_one_of_two_equal_parts_is_always_the_same_one(self):
+        """A tie in area is broken by where the parts are, not by which was listed first."""
+        rng = np.random.default_rng(8)
+        x, y = (np.concatenate(pair) for pair in zip(_grid(0, 0, 4, 4), _grid(155010.1, 7, 4, 4), strict=True))
+
+        west_edges = set()
+        for _ in range(20):
+            order = rng.permutation(len(x))
+            west_edges.add(ConcaveHull(max_edge=1.5).ring(_records(x[order], y[order]))[:, 0].min())
+
+        assert len(west_edges) == 1
 
     def test_every_outer_edge_is_walked_exactly_once(self):
         """The walks are a partition of the boundary, shared vertices included."""

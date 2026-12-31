@@ -79,7 +79,7 @@ class ConcaveHull:
                 "use a larger value"
             )
         xy = mesh.vertices[:, :2]
-        origin = xy.mean(axis=0)
+        origin = xy.min(axis=0)  # not the mean, whose rounding follows the order of the points
         rings = [loop for walk in _boundary_walks(mesh.faces) for loop in _simple_loops(walk)]
         # Outer rings run counter-clockwise (positive area) and holes clockwise, because every face does.
         areas = [_signed_area(xy[ring] - origin) for ring in rings]
