@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import sys
 
+import laspy
 import numpy as np
 import pytest
 from pyproj import CRS
@@ -717,3 +718,42 @@ class TestInclusiveEdges:
         on_edge_right = (right["x"] == 155020.0).sum()
         assert on_edge_left > 0 and on_edge_right > 0, "the shared edge should appear in both windows"
         assert on_edge_left == on_edge_right, "both windows should see the same shared-edge column"
+
+
+class TestExtraDimensions:
+    """A COPC window carries `ExtraBytes` dimensions, as a whole read does."""
+
+    class _Reader:
+        """An open reader whose query returns points of a format with one extra dimension.
+
+        No committed COPC sample carries an extra dimension and laspy cannot write one, so the reader is stood in
+        for; the points it returns are a real laspy record.
+        """
+
+        def __init__(self):
+            header = laspy.LasHeader(version="1.4", point_format=6)
+            header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
+            self.points = laspy.LasData(header)
+            self.points.x, self.points.y, self.points.z = np.arange(4.0), np.zeros(4), np.zeros(4)
+            self.points.amplitude = np.array([0.5, 1.5, 2.5, 3.5], dtype=np.float32)
+            self.header = self.points.header
+            self.header.update(self.points.points)
+
+        def query(self, **kwargs):
+            """Return every point, whatever is asked."""
+            return self.points
+
+    def test_a_window_without_a_dimension_list_carries_the_extras(self):
+        """The extra comes along, clipped in step with the coordinates."""
+        records = copc._query_window(
+            self._Reader(), bbox=(1.0, -1.0, 2.0, 1.0), resolution=None, level=None, dimensions=None
+        )
+
+        assert records.x.tolist() == [1.0, 2.0]
+        assert records.column("amplitude").tolist() == [1.5, 2.5]
+
+    def test_a_dimension_list_leaves_the_extras_out(self):
+        """Naming dimensions reads exactly those."""
+        records = copc._query_window(self._Reader(), bbox=None, resolution=None, level=None, dimensions=("intensity",))
+
+        assert records.names == ("x", "y", "z", "intensity")

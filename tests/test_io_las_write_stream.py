@@ -182,6 +182,29 @@ class TestStreaming:
         with pytest.raises(OverflowError):
             las.write(tmp_path / "a.las", np.zeros(1), np.zeros(1), np.zeros(1), attributes={"return_number": [257]})
 
+    def test_chunks_carry_extra_dimensions_like_a_whole_read(self, tmp_path):
+        """The same file gives the same columns whether it is read whole or streamed."""
+        amplitude = np.linspace(0, 1, 50).astype(np.float32)
+        cloud = PointCloud(x=np.arange(50.0), y=np.zeros(50), z=np.zeros(50), amplitude=amplitude)
+        out = cloud.to_file(tmp_path / "extra.laz")
+
+        chunks = list(PointCloud.iter_chunks(out, 20))
+        raw = list(las.read_points_chunked(out, 20))
+
+        whole = PointCloud.read_file(out)
+        assert all(set(chunk.attributes) == set(whole.attributes) for chunk in chunks)
+        assert np.concatenate([chunk.attributes["amplitude"] for chunk in chunks]).tolist() == amplitude.tolist()
+        assert np.concatenate([arrays["amplitude"] for arrays in raw]).dtype == np.float32
+
+    def test_a_dimension_list_streams_exactly_those_dimensions(self, tmp_path):
+        """Naming dimensions opts out of the extras, as it does for a whole read."""
+        cloud = PointCloud(x=np.arange(5.0), y=np.zeros(5), z=np.zeros(5), amplitude=np.zeros(5))
+        out = cloud.to_file(tmp_path / "extra.laz")
+
+        (arrays,) = las.read_points_chunked(out, 20, dimensions=("x", "intensity"))
+
+        assert list(arrays) == ["x", "intensity"]
+
     def test_iter_chunks_yields_clouds_with_the_crs(self, tmp_path):
         """`PointCloud.iter_chunks` yields eager clouds carrying the file's CRS."""
         out = _rich_cloud(50).to_file(tmp_path / "stream.laz")

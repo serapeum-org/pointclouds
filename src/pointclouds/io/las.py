@@ -163,7 +163,8 @@ def read_points_chunked(
         path: the file to open.
         points_per_iteration: how many points each yielded chunk holds (the last is whatever remains).
         dimensions: dimension names to read, case-insensitive. ``None`` reads every standard dimension this
-            engine maps; a list reads exactly those. Extra dimensions are not streamed.
+            engine maps **plus** every extra/``ExtraBytes`` dimension the file carries, as :func:`read_points`
+            does. A given list reads exactly those standard dimensions.
 
     Yields:
         One record mapping per chunk, under the same contract as :func:`read_points`: lower-case dimension name
@@ -175,7 +176,7 @@ def read_points_chunked(
         KeyError: when a requested dimension is not one this engine knows.
     """
     for records in _iter_records(path, points_per_iteration, dimensions):
-        yield records.as_dict(STANDARD.resolve(dimensions))
+        yield records.as_dict(None if dimensions is None else STANDARD.resolve(dimensions))
 
 
 def _iter_records(
@@ -202,7 +203,7 @@ def _iter_records(
     requested = STANDARD.resolve(dimensions)
     with laspy.open(resolved) as reader:
         for chunk in reader.chunk_iterator(points_per_iteration):
-            yield PointRecords.from_laspy(chunk, requested, crs=crs)
+            yield PointRecords.from_laspy(chunk, requested, extras=dimensions is None, crs=crs)
 
 
 def _point_format_for(records: PointRecords) -> int:

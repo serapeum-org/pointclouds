@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 
+import laspy
 import numpy as np
 import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError
 from pointclouds.io import _records, ept
 
 EXPECTED_COUNT = 1600
@@ -563,3 +565,58 @@ class TestMoreRejections:
         monkeypatch.setattr(builtins, "__import__", blocked)
 
         assert ept.is_ept("s3://bucket/dataset") is False
+
+
+class TestTableShape:
+    """What an EPT window hands `PointCloud`: extras carried, columns kept when empty, nodes that agree."""
+
+    def _laszip_dataset(self, root, *formats):
+        """Write a laszip EPT of one root node plus one child per extra format, each with two points.
+
+        Args:
+            root: the directory to create.
+            *formats: the LAS point format of each node, root first.
+        """
+        (root / "ept-data").mkdir(parents=True)
+        (root / "ept-hierarchy").mkdir()
+        keys = ["0-0-0-0", "1-0-0-0", "1-1-0-0"][: len(formats)]
+        for key, point_format in zip(keys, formats, strict=True):
+            header = laspy.LasHeader(version="1.4", point_format=point_format)
+            header.add_extra_dim(laspy.ExtraBytesParams(name="amplitude", type="f4"))
+            node = laspy.LasData(header)
+            node.x, node.y, node.z = np.array([1.0, 2.0]), np.array([1.0, 2.0]), np.zeros(2)
+            node.amplitude = np.array([0.5, 1.5], dtype=np.float32)
+            node.write(str(root / "ept-data" / f"{key}.laz"))
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(keys, 2)))
+        names = ("X", "Y", "Z", "Intensity")
+        manifest = {
+            "bounds": [0, 0, 0, 8, 8, 8], "points": 2 * len(keys), "span": 128, "version": "1.0.0",
+            "dataType": "laszip", "schema": [{"name": n, "type": "float", "size": 8} for n in names],
+        }  # fmt: skip
+        (root / "ept.json").write_text(json.dumps(manifest))
+        return root
+
+    def test_a_laszip_window_carries_extra_dimensions(self, tmp_path):
+        """An `ExtraBytes` dimension in the nodes reaches the cloud and the raw mapping."""
+        root = self._laszip_dataset(tmp_path / "ds", 6, 6)
+
+        window = PointCloud.read_window(root)
+
+        assert window.attributes["amplitude"].tolist() == [0.5, 1.5, 0.5, 1.5]
+        assert ept.read_window(root)["amplitude"].size == 4
+        assert "amplitude" not in ept.read_window(root, dimensions=("x", "intensity"))
+
+    def test_a_window_that_reaches_no_node_keeps_the_declared_columns(self, sample_ept):
+        """Outside the dataset there are no nodes to read, but the schema still says what the columns are."""
+        window = PointCloud.read_window(sample_ept, bbox=(0.0, 0.0, 1.0, 1.0))
+
+        assert window.count == 0
+        assert set(window.attributes) == {"intensity", "return_number", "classification"}
+        assert window.attributes["classification"].dtype == np.uint8
+
+    def test_nodes_that_declare_different_dimensions_are_refused(self, tmp_path):
+        """One node with colour and one without cannot be joined into aligned columns."""
+        root = self._laszip_dataset(tmp_path / "ds", 6, 7)
+
+        with pytest.raises(MissingDimensionError, match="'red' is present on some clouds but not others"):
+            ept.read_window(root)

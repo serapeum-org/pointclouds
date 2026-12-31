@@ -374,7 +374,8 @@ def read_window(
         level: an exact octree level, or a ``range`` of them, when a caller would rather name levels than a
             spacing. Mutually exclusive with ``resolution``.
         dimensions: dimension names to return, case-insensitive. ``None`` returns every dimension the package
-            maps onto a :class:`~pointclouds.points.PointCloud` field. This selects what comes back, not what is
+            maps onto a :class:`~pointclouds.points.PointCloud` field, plus every extra/``ExtraBytes`` dimension
+            the file carries. This selects what comes back, not what is
             decompressed: laspy decompresses every selected point in full, and the dimensions not asked for are
             dropped afterwards. It trims the result, not the read.
 
@@ -421,8 +422,8 @@ def read_window(
     """
     requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
-        records = _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
-    return records.as_dict(requested)
+        records = _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
+    return records.as_dict(None if dimensions is None else requested)
 
 
 def _validate_level(level: int | range | None) -> None:
@@ -495,7 +496,7 @@ def _query_window(
     bbox: tuple[float, float, float, float] | None,
     resolution: float | None,
     level: int | range | None,
-    requested: tuple[str, ...],
+    dimensions: tuple[str, ...] | None,
     crs: CRS | None = None,
 ) -> PointRecords:
     """Run one octree query on an already-open reader and return the points it selects.
@@ -509,7 +510,7 @@ def _query_window(
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         level: see :func:`read_window`.
-        requested: the resolved dimension names from :func:`_validate_window`.
+        dimensions: see :func:`read_window`.
         crs: the CRS to attach to the table.
 
     Returns:
@@ -518,7 +519,7 @@ def _query_window(
     """
     bounds = None if bbox is None else _as_bounds(bbox, reader.header)
     points = reader.query(bounds=bounds, resolution=resolution, level=level)
-    records = PointRecords.from_laspy(points, requested, crs=crs)
+    records = PointRecords.from_laspy(points, STANDARD.resolve(dimensions), extras=dimensions is None, crs=crs)
     return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
 
 
@@ -545,7 +546,7 @@ def _read_records(
     Returns:
         The selected points, in the file's CRS.
     """
-    requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
+    _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
         crs = reader.header.parse_crs(prefer_wkt=True)
-        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested, crs=crs)
+        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions, crs=crs)

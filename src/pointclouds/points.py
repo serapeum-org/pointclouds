@@ -239,8 +239,9 @@ class PointCloud:
                 read as a maximum depth (``0`` = root), inclusive; a ``range`` is not accepted for EPT. Mutually
                 exclusive with ``resolution``.
             dimensions: which attribute arrays to carry, case-insensitive. ``None`` reads every mapped
-                dimension; ``x`` / ``y`` / ``z`` are always read whatever is asked for, since a cloud needs its
-                coordinates. Selects what is returned, not what is decoded.
+                dimension and any extra (``ExtraBytes``) dimension the source's LAZ data carries. ``x`` / ``y`` /
+                ``z`` are always read whatever is asked for, since a cloud needs its coordinates. Selects what is
+                returned, not what is decoded.
 
         Returns:
             A cloud holding only the selected points, with the source's CRS. A window that selects nothing gives
