@@ -634,6 +634,8 @@ class Catalog:
         first = next(parts, None)
         if first is None:
             raise ValueError("a catalog without files has nothing to write")
+        # The first part with points says where to number them from. Those without have nothing to write either.
+        first = next((part for part in itertools.chain([first], parts) if len(part)), first)
         if encoding is not None and not same_crs(first.crs, self.crs):
             encoding = encoding.after_moving(first.crs)
         writer = FORMATS.writer_for(path, records=first)

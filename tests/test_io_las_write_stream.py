@@ -558,6 +558,17 @@ class TestWritingInParts:
             with laspy.open(LasWriter().write(records, tmp_path / name)) as file:
                 assert file.header.are_points_compressed is compressed
 
+    def test_a_template_without_points_keeps_the_offset_of_the_source(self, tmp_path):
+        """It says nothing about where the points are, so what the source says stands."""
+        stored = LasEncoding((0.001, 0.001, 0.001), (500_000.0, 5_612_000.0, 0.0))
+        table = PointRecords([500_001.5], [5_612_001.5], [3.0])
+
+        with LasWriter().open(tmp_path / "a.laz", table.take(slice(0)), stored) as sink:
+            sink.write(table)
+
+        assert LasReader(tmp_path / "a.laz").encoding == stored
+        assert LasReader(tmp_path / "a.laz").read().y.tolist() == [5_612_001.5]
+
     def test_an_offset_far_from_zero_is_kept_with_a_fine_step(self, tmp_path):
         """What counts is how far the points are from it, not from the origin."""
         stored = LasEncoding((1e-4, 1e-4, 1e-4), (463_000.5, -463_000.5, 0.0))

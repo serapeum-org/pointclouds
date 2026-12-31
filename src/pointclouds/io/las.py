@@ -465,8 +465,11 @@ class LasPacker:
 
         Returns:
             The stored offset where the points still fit around it. Else the whole number at or below the lowest
-            coordinate, z included, or the middle one when they do not fit above that. Zeros for a table with no points.
+            coordinate, z included, or the middle one when they do not fit above that. For a table with no points the
+            stored one, or zero.
         """
+        if not len(records) and stored is not None:
+            return tuple(stored)
         chosen = []
         for axis, (values, scale) in enumerate(zip((records.x, records.y, records.z), scales, strict=True)):
             low, high = cls._extent(values)

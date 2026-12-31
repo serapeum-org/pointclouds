@@ -319,6 +319,30 @@ class TestToFile:
 
         assert LasReader(path).read().column("intensity").tolist() == GROUND.apply(merged).column("intensity").tolist()
 
+    @pytest.mark.parametrize("operation", [AttributeIn("classification", 2), InBBox((500_050, 0, 1e6, 1e7)), None])
+    def test_a_first_part_with_nothing_left(self, tmp_path, operation):
+        """It has no place to number the points from, and 0 is out of reach of a northing in millimetres.
+
+        Two tiles in UTM, of which the first has no ground, lies outside the box, or has no points to begin with.
+        """
+        for name, start, code in (("a", 500_000, 5), ("b", 500_100, 2)):
+            x = start + np.arange(10) * 0.123
+            tile = PointCloud(x, np.full(10, 5_612_000.125), np.zeros(10), crs=32632, classification=np.full(10, code))
+            kept = tile if operation is not None or code == 2 else tile.filter(classification=2)
+            kept.to_file(tmp_path / f"{name}.laz", scales=(0.001,) * 3)
+
+        path = Catalog.from_directory(tmp_path).to_file(tmp_path / "out.las", operation)
+
+        assert LasReader(path).header.scales == (0.001,) * 3
+        np.testing.assert_allclose(LasReader(path).read().x, 500_100 + np.arange(10) * 0.123, rtol=0, atol=1e-9)
+
+    def test_nothing_left_at_all(self, catalog, tmp_path):
+        """Is a file with no points, and the columns there would have been."""
+        path = catalog.to_file(tmp_path / "none.laz", AttributeIn("classification", 99))
+
+        assert PointCloud.read_file(path).count == 0
+        assert PointCloud.read_file(path).dimensions == catalog.read().dimensions
+
     def test_in_another_crs(self, catalog, tmp_path):
         """The step is then one for degrees."""
         path = catalog.to_file(tmp_path / "degrees.laz", Reprojection(4326))
