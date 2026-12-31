@@ -387,6 +387,7 @@ class TestTextFromElsewhere:
             ("# exported from CloudCompare\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
             ("# x y z intensity\n# units m m m\n1 2 3 9\n4 5 6 9\n", ("X", "Y", "Z", "intensity")),
             ("# date, time\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
+            ("# Y X Z\n2 1 3\n5 4 6\n", ("X", "Y", "Z")),
         ],
         ids=[
             "bare",
@@ -400,6 +401,7 @@ class TestTextFromElsewhere:
             "a comment of three words",
             "a comment after the heading",
             "a comment with a comma",
+            "another order",
         ],  # fmt: skip
     )
     def test_the_first_lines_tell_how_to_read_it(self, tmp_path, text, names):

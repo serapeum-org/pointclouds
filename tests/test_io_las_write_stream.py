@@ -202,6 +202,17 @@ class TestStreaming:
             las.write(tmp_path / "a.las", zero, zero, zero, attributes={name: [value]})
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.parametrize(
+        ("value", "error"),
+        [(70_000.0, OverflowError), (np.inf, OverflowError), (0.5, ValueError), (np.nan, ValueError)],
+    )
+    def test_a_fraction_says_which_of_the_two_is_wrong(self, tmp_path, value, error):
+        """Too large for the field, or no whole number. Neither is rounded or wrapped."""
+        table = PointRecords([0.0], [0.0], [0.0], {"intensity": np.array([value])}, cast=False)
+
+        with pytest.raises(error, match="LAS stores 'intensity' as uint16"):
+            LasWriter().write(table, tmp_path / "a.las")
+
     def test_chunks_carry_extra_dimensions_like_a_whole_read(self, tmp_path):
         """The same file gives the same columns whether it is read whole or streamed."""
         amplitude = np.linspace(0, 1, 50).astype(np.float32)

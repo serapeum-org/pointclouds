@@ -527,7 +527,11 @@ class TestOutsideDataKeepsItsValues:
 
     def test_the_constructor_still_casts(self):
         """There the caller made the array, and asks for the dimension by name."""
+        given = {"x": [0.0], "y": [0.0], "z": [0.0], "intensity": [3.7]}
+
         assert PointRecords([0.0], [0.0], [0.0], {"intensity": [3.7]}).column("intensity").tolist() == [3]
+        assert PointRecords.from_mapping(given).column("intensity").tolist() == [3]
+        assert PointRecords.from_mapping(given, cast=False).column("intensity").tolist() == [3.7]
 
 
 class TestFromLaspy:
