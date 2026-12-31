@@ -262,20 +262,26 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
 class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"):
     """Progressive densification of a triangulated surface (after Axelsson 2000).
 
-    The lowest point of each large cell is taken for ground, and the surface through those is triangulated. A point
-    joins the ground when it is close to the triangle under it and seen from the triangle's corners at a low angle;
-    then the surface is triangulated again with it, and so on until no point joins.
+    The lowest point of each large cell is taken for ground, and the surface through those is triangulated. Then the
+    lowest points of cells half as large are compared with it, and those that fit join it: a point fits when it is
+    close to the triangle over or under it and is seen from the triangle's corners at a low angle. The cells are halved
+    again until they reach `resolution`, and at the end every point that fits the surface is ground.
+
+    Going from large cells to small ones is what tells a low wall from the ground. From the far corners of a large
+    triangle it is seen at a low angle as well, but then the lowest point nearby is one beside it. It is judged when the
+    cells are as narrow as the wall, and by then so are the triangles.
 
     A point joins on the strength of points that joined before it, so its class can depend on points far away.
 
     Attributes:
-        seed_size: the edge length of the cells the first ground points are taken from, in CRS units. It has to exceed
-            the largest building, or a roof is taken for ground.
+        seed_size: the edge length of the first cells, in CRS units. It has to exceed the largest building, or a roof
+            is taken for ground.
+        resolution: the edge length to stop halving at, in CRS units: about the point spacing. Finer follows the
+            terrain more closely and takes longer.
         max_distance: the farthest from the surface a point may be to join it, in CRS units.
         max_angle: the steepest angle to the corners of its triangle, in degrees.
         tolerance: a point no farther than this from the surface is ground at any angle, in CRS units: the roughness of
             the ground and the noise of the instrument.
-        max_iterations: when to stop, should points still be joining.
 
     Examples:
         - A slope with a block on it:
@@ -292,49 +298,51 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
     """
 
     seed_size: float = 20.0
+    resolution: float = 1.0
     max_distance: float = 1.5
     max_angle: float = 10.0
-    tolerance: float = 0.1
-    max_iterations: int = 50
+    tolerance: float = 0.2
 
     def __post_init__(self) -> None:
         """Check the settings.
 
         Raises:
-            ValueError: when a length is not positive, `max_angle` is not between 0 and 90, or `max_iterations` is
-                below 1.
+            ValueError: when a length is not positive, or `max_angle` is not between 0 and 90.
         """
-        for name in ("seed_size", "max_distance", "tolerance"):
+        for name in ("seed_size", "resolution", "max_distance", "tolerance"):
             object.__setattr__(self, name, require_positive(name, getattr(self, name)))
         if not 0 < self.max_angle < 90:
             raise ValueError(f"max_angle must be between 0 and 90 degrees; got {self.max_angle!r}")
-        if self.max_iterations < 1:
-            raise ValueError(f"max_iterations must be at least 1; got {self.max_iterations!r}")
 
     def classify(self, records: PointRecords) -> np.ndarray:
         """Return `2` for the points that joined the surface, and `1` for the rest."""
         if not len(records):
             return np.empty(0, dtype=np.uint8)
-        origin = np.array([records.x.min(), records.y.min(), 0.0])
-        xyz = records.stack() - origin
-        ground = self._seeds(xyz)
+        xyz = records.stack() - [records.x.min(), records.y.min(), 0.0]
+        ground = self._lowest(records, self.seed_size)
         frame = self._frame(xyz, ground)
-        for _ in range(self.max_iterations):
-            joining = ~ground
-            joining[joining] = self._fits(np.vstack([frame, xyz[ground]]), xyz[joining])
-            if not joining.any():
-                break
-            ground |= joining
+        size = self.seed_size / 2
+        while size >= self.resolution:
+            joining = np.flatnonzero(self._lowest(records, size) & ~ground)
+            ground[joining] = self._fits(np.vstack([frame, xyz[ground]]), xyz[joining])
+            size /= 2
+        rest = np.flatnonzero(~ground)
+        ground[rest] = self._fits(np.vstack([frame, xyz[ground]]), xyz[rest])
         return self._codes(ground)
 
-    def _seeds(self, xyz: np.ndarray) -> np.ndarray:
-        """Return the mask of the lowest point in each large cell."""
-        cell = np.floor(xyz[:, :2] / self.seed_size).astype(np.int64)
-        order = np.lexsort((xyz[:, 2], cell[:, 1], cell[:, 0]))
-        first = np.append(True, (np.diff(cell[order], axis=0) != 0).any(axis=1))
-        seeds = np.zeros(len(xyz), dtype=bool)
-        seeds[order[first]] = True
-        return seeds
+    @staticmethod
+    def _lowest(records: PointRecords, size: float) -> np.ndarray:
+        """Return the mask of the lowest point in each cell of a grid counted from the origin of the coordinates.
+
+        Of equally low points it is the first by position, so that the order of the points plays no part.
+        """
+        x, y, z = records.x, records.y, records.z
+        col, row = np.floor(x / size), np.floor(y / size)
+        order = np.lexsort((y, x, z, row, col))
+        first = np.append(True, (np.diff(row[order]) != 0) | (np.diff(col[order]) != 0))
+        lowest = np.zeros(len(records), dtype=bool)
+        lowest[order[first]] = True
+        return lowest
 
     def _frame(self, xyz: np.ndarray, seeds: np.ndarray) -> np.ndarray:
         """Return points around the cloud, so that every point has a triangle under it.

@@ -7,6 +7,7 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.classify.ground import AxelssonGroundClassifier, PmfGroundClassifier, ZhangGroundClassifier
+from pointclouds.records import PointRecords
 
 PMF = PmfGroundClassifier(cell_size=1.0, max_window=33.0)
 AXELSSON = AxelssonGroundClassifier(seed_size=30.0)
@@ -66,6 +67,14 @@ class TestOnSlopingGround:
 
         np.testing.assert_array_equal(of_tile[middle[in_tile]], whole[middle])
 
+    def test_where_the_cloud_lies_does_not_matter(self, town, classified):
+        """Moved by whole cells (of 1 and of 30) to projected coordinates, and up a mountain, it stays the same."""
+        cloud, _ = town
+        classifier, codes = classified
+        moved = PointCloud(cloud.x + 153_000, cloud.y - 463_020, cloud.z + 1000)
+
+        assert (moved.classify_ground(method=classifier) == codes).mean() > 0.999
+
     def test_the_order_of_the_points_does_not_matter(self, town, classified):
         """The same points shuffled get the same classes."""
         cloud, _ = town
@@ -89,6 +98,18 @@ def test_one_window_is_not_enough_for_this_town(town):
     assert errors(PMF) < 0.01 < single
 
 
+def test_the_smallest_settings_are_allowed():
+    """A window of one cell and no tolerance: ground is the lowest point of each cell and nothing else.
+
+    The first window of the growing filter is three cells, whatever is asked for: the 9 beside the 5 goes.
+    """
+    cloud = PointCloud(np.array([0.2, 0.4, 1.5, 3.0]), np.zeros(4), np.array([5.0, 5.1, 9.0, 0.0]))
+    strict = ZhangGroundClassifier(cell_size=1.0, window_cells=1, slope_threshold=0.0)
+
+    assert cloud.classify_ground(method=strict).tolist() == [2, 1, 2, 2]
+    assert cloud.classify_ground(method=PmfGroundClassifier(max_window=1, slope=0.0)).tolist() == [2, 2, 1, 2]
+
+
 class TestPmf:
     """What the windows and the empty cells do."""
 
@@ -104,6 +125,18 @@ class TestPmf:
     def test_the_last_window_is_as_wide_as_was_asked_for(self, cell_size, max_window, windows):
         """Doubling alone would stop at 17 of 30, and a hall 25 wide would stay ground."""
         assert PmfGroundClassifier(cell_size=cell_size, max_window=max_window).windows == windows
+
+    @pytest.mark.parametrize(("height", "code"), [(0.45, 2), (0.55, 1)])
+    def test_the_threshold_grows_by_the_slope_across_the_wider_window(self, height, code):
+        """A ledge 4 wide goes at window 5, where the threshold is 0.3 + 0.1 * (5 - 3) = 0.5."""
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(20.0), np.arange(20.0)))
+        ledge = (gx >= 8) & (gx < 12)
+        filter_ = PmfGroundClassifier(max_window=5, slope=0.1, initial_distance=0.3)
+
+        codes = PointCloud(gx, gy, height * ledge).classify_ground(method=filter_)
+
+        assert set(codes[ledge]) == {code}
+        assert set(codes[~ledge]) == {2}
 
     def test_gaps_between_the_points_are_no_pits(self):
         """Two strips of ground at 0 and at 50 with nothing between: neither pulls the other down or up."""
@@ -123,6 +156,29 @@ class TestAxelsson:
 
         assert (cloud.classify_ground(method="axelsson") == 2).all()
 
+    @pytest.mark.parametrize(("max_angle", "code"), [(10.0, 1), (60.0, 2)])
+    def test_a_low_wall_is_told_from_the_ground_by_its_angle(self, max_angle, code):
+        """It is 1 high, nearer than `max_distance`, but rises at 45 degrees from the points beside it."""
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(30.0), np.arange(30.0)))
+        wall = gx == 14
+        classifier = AxelssonGroundClassifier(max_distance=1.5, max_angle=max_angle)
+
+        codes = PointCloud(gx + 500, gy + 500, 1.0 * wall + 40).classify_ground(method=classifier)
+
+        assert set(codes[wall]) == {code}
+        assert set(codes[~wall]) == {2}
+
+    def test_the_first_surface_reaches_beyond_the_cloud_on_every_side(self):
+        """A point outside it would have no triangle to be compared with."""
+        xyz = np.random.default_rng(5).uniform(0, [60, 90, 5], (200, 3))
+        classifier = AxelssonGroundClassifier(seed_size=20.0)
+
+        frame = classifier._frame(xyz, classifier._lowest(PointRecords(*xyz.T), 20.0))
+
+        width, height = xyz[:, :2].max(axis=0)
+        assert frame[:, :2].min(axis=0).tolist() == [-20.0, -20.0]
+        np.testing.assert_allclose(frame[:, :2].max(axis=0), [width + 20, height + 20])
+
     @pytest.mark.parametrize("n", [1, 2, 3])
     def test_a_handful_of_points(self, n):
         """Too few to triangulate among themselves; they are the lowest there are."""
@@ -130,15 +186,17 @@ class TestAxelsson:
 
         assert cloud.classify_ground(method="axelsson").tolist() == [2] * n
 
-    def test_it_stops_when_told_to(self):
-        """One round adds the first points only."""
-        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(0, 60, 2.0), np.arange(0, 60, 2.0)))
-        cloud = PointCloud(gx, gy, 3 * np.sin(gx / 8))
+    def test_a_finer_resolution_follows_the_terrain_more_closely(self):
+        """On gentle waves 60 long, cells of 10 lose a third of the ground and cells of 1 next to none."""
+        gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(0, 60, 1.0), np.arange(0, 60, 1.0)))
+        cloud = PointCloud(gx, gy, 2 * np.sin(gx / 10))
 
-        once = cloud.classify_ground(method=AxelssonGroundClassifier(max_iterations=1))
-        done = cloud.classify_ground(method=AxelssonGroundClassifier())
+        coarse, fine = (
+            (cloud.classify_ground(method=AxelssonGroundClassifier(resolution=r)) == 2).mean() for r in (10.0, 1.0)
+        )
 
-        assert (once == 2).sum() < (done == 2).sum()
+        assert coarse < 0.7
+        assert fine > 0.97
 
 
 @pytest.mark.parametrize(
@@ -148,7 +206,8 @@ class TestAxelsson:
         (lambda: PmfGroundClassifier(slope=-1), "slope must be"),
         (lambda: AxelssonGroundClassifier(seed_size=0), "seed_size must be"),
         (lambda: AxelssonGroundClassifier(max_angle=90), "max_angle must be"),
-        (lambda: AxelssonGroundClassifier(max_iterations=0), "max_iterations must be"),
+        (lambda: AxelssonGroundClassifier(max_angle=0), "max_angle must be"),
+        (lambda: AxelssonGroundClassifier(resolution=-1), "resolution must be"),
     ],
 )
 def test_settings_are_checked(build, message):
