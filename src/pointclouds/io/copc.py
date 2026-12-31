@@ -18,10 +18,10 @@ decompresses every record first, which is the cost COPC exists to avoid.
 both are already core dependencies, so nothing here needs an extra. Everything imports with the core set
 (numpy, laspy, pyproj) and never touches GDAL.
 
-A COPC source may be a local path or a file object exposing `read` / `seek` / `tell` (the
-:class:`FileObject` protocol), which is how a remote cloud is read without this package taking on an HTTP
-client: open the object with `fsspec` (the `[cloud]` extra) and pass it in. The handle must be seekable -
-COPC is a random-access format - and it stays the caller's to close.
+A COPC source may be a local path, a URL, or a file object exposing `read` / `seek` / `tell` (the
+:class:`~pointclouds.io.base.FileObject` protocol). A URL is opened with `fsspec` (the `[cloud]` extra) for each read,
+and only the parts needed are fetched. A caller who reads many windows opens the file and passes the handle, which keeps
+what was fetched. The handle must be seekable - COPC is a random-access format - and it stays the caller's to close.
 
 **EPT lives in its sibling** :mod:`pointclouds.io.ept`. An Entwine tileset is a directory of files behind an
 `ept.json` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
@@ -41,6 +41,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 import laspy
 import numpy as np
@@ -51,6 +52,7 @@ from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
 from pointclouds.io.base import FileObject, Format, Window, WindowedReader
 from pointclouds.io.las import LasEncoding, LasHeaderInfo
+from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
 
 __all__ = ["FORMAT", "CopcHeaderInfo", "CopcReader", "FileObject", "Source", "is_copc", "read_header", "read_window"]
@@ -154,6 +156,13 @@ class CopcReader(WindowedReader):
             ```
     """
 
+    remote: ClassVar[bool] = True
+
+    @classmethod
+    def reads(cls, source: Source) -> bool:
+        """Whether a file has an octree. One on a server is taken to: nothing else can read it there."""
+        return Url.of(source) is not None or is_copc(source)
+
     def _read_header(self) -> CopcHeaderInfo:
         """Read the header and the octree's root properties, touching no point record."""
         with self._open() as reader:
@@ -203,7 +212,18 @@ class CopcReader(WindowedReader):
                 re-raised unchanged, for the same reason.
             ValueError: when the source is a non-seekable file object - COPC needs random access.
         """
-        resolved = _resolve(self.source)
+        url = Url.of(self.source)
+        if url is None:
+            with self._open_file(_resolve(self.source), "read it whole with PointCloud.read_file() instead") as reader:
+                yield reader
+        else:
+            with url.open() as handle, self._open_file(handle, "download it to read it whole") as reader:
+                yield reader
+
+    @staticmethod
+    @contextmanager
+    def _open_file(resolved: Path | FileObject, advice: str) -> Iterator[laspy.CopcReader]:
+        """Open a file that is known to be there; `advice` is what to do when it has no octree."""
         try:
             if isinstance(resolved, Path):
                 reader = laspy.CopcReader.open(resolved)
@@ -240,8 +260,7 @@ class CopcReader(WindowedReader):
                 raise
             label = resolved.name if isinstance(resolved, Path) else "the given file object"
             raise UnsupportedFormatError(
-                f"{label} carries no COPC octree, so it cannot be read through a window; read it whole with "
-                f"PointCloud.read_file() instead ({exc})"
+                f"{label} carries no COPC octree, so it cannot be read through a window; {advice} ({exc})"
             ) from exc
         with reader:
             yield reader
@@ -314,7 +333,7 @@ def is_copc(source: Source) -> bool:
     # Resolve FIRST, outside the try: a bad suffix or a missing file is an error, not a "no" answer, and both
     # raise ValueError - which the `except ValueError` below would otherwise swallow into a wrong False. This
     # call is load-bearing, not redundant with the one inside `_open`; do not remove it.
-    resolved = _resolve(source)
+    resolved = source if Url.of(source) is not None else _resolve(source)
     try:
         with CopcReader(resolved)._open():
             return True

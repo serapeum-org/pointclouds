@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 import numpy as np
 import pytest
 
-from pointclouds.errors import UnknownDimensionError, UnsupportedFormatError
+from pointclouds import PointCloud
+from pointclouds.errors import MissingExtraError, UnknownDimensionError, UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io import base
+from pointclouds.io import FORMATS, base, copc
 from pointclouds.io.base import (
     ChunkedReader,
     ChunkedWriter,
@@ -23,6 +25,10 @@ from pointclouds.io.base import (
     WindowedReader,
     Writer,
 )
+from pointclouds.io.copc import CopcReader
+from pointclouds.io.ept import EptReader
+from pointclouds.io.las import LasReader
+from pointclouds.io.splat import SplatReader
 from pointclouds.records import PointRecords
 
 #: The "files" of the fake format, by name.
@@ -339,3 +345,103 @@ def test_an_interface_cannot_be_used_by_itself(interface):
     """Only a format can."""
     with pytest.raises(TypeError, match="abstract"):
         interface("somewhere") if issubclass(interface, Reader) else interface()
+
+
+class TestOpen:
+    """`FORMATS.open` gives a reader for a source of which nothing is known."""
+
+    @pytest.mark.parametrize(
+        ("sample", "reader", "can"),
+        [
+            ("sample_las", LasReader, ChunkedReader),
+            ("sample_laz", LasReader, ChunkedReader),
+            ("sample_copc", CopcReader, WindowedReader),
+            ("sample_ept", EptReader, WindowedReader),
+        ],
+    )
+    def test_the_reader_that_can_do_the_most(self, sample, reader, can, request):
+        """A LAZ file with an octree is read in windows, one without in chunks; the suffix is the same."""
+        opened = FORMATS.open(request.getfixturevalue(sample))
+
+        assert type(opened) is reader
+        assert isinstance(opened, can)
+        assert opened.header.crs.to_epsg() == 28992
+
+    def test_one_that_can_only_be_read_whole(self, tmp_path):
+        """A splat file, which has no header either."""
+        opened = FORMATS.open(tmp_path / "scene.splat")
+
+        assert type(opened) is SplatReader
+        assert opened.header is None
+
+    def test_an_open_file(self, sample_copc):
+        """The caller keeps it."""
+        with open(sample_copc, "rb") as handle:
+            assert FORMATS.open(handle).header.count == 1600
+            assert not handle.closed
+
+    def test_what_cannot_be_opened_is_refused(self, tmp_path):
+        """A file that is not there, a format nobody reads, and what is no source at all."""
+        with pytest.raises(FileNotFoundError, match="nope.laz"):
+            FORMATS.open(tmp_path / "nope.laz")
+        with pytest.raises(UnsupportedFormatError, match="no format reads 'survey.xyz'"):
+            FORMATS.open("survey.xyz")
+        with pytest.raises(TypeError, match="must be a path or a file object"):
+            FORMATS.open(5)
+
+
+class TestOnAServer:
+    """A URL is a source like any other, for the formats that are read in parts."""
+
+    def test_a_signed_address_is_known_by_its_path(self):
+        """And its signature is not part of a message."""
+        reader = FORMATS.reader_for("https://host/a.COPC.LAZ?sv=1&sig=secret")
+
+        assert type(reader) is CopcReader
+        with pytest.raises(UnsupportedFormatError, match=r"^no format reads 'a.xyz'; expected") as refused:
+            FORMATS.reader_for("https://host/a.xyz?sig=secret")
+        assert "secret" not in str(refused.value)
+
+    def test_a_format_read_from_this_machine_only_says_so(self):
+        """And which ones are read from a server."""
+        with pytest.raises(UnsupportedFormatError, match="'a.las' is on a server, .* copc, ept; download it first"):
+            FORMATS.open("https://host/a.las")
+
+    def test_without_the_extra_it_is_named(self, monkeypatch):
+        """The same for every format."""
+        monkeypatch.setitem(sys.modules, "fsspec", None)
+
+        with pytest.raises(MissingExtraError, match=r"pointclouds\[cloud\]"):
+            PointCloud.read_file("https://host/a.copc.laz")
+
+    @pytest.fixture
+    def server(self, sample_copc, sample_laz, sample_ept):
+        """The samples on `fsspec`'s in-memory filesystem, which is reached by URL like any other."""
+        fsspec = pytest.importorskip("fsspec")
+        memory = fsspec.filesystem("memory")
+        memory.pipe({"/tiles/a.copc.laz": sample_copc.read_bytes(), "/tiles/plain.laz": sample_laz.read_bytes()})
+        for path in sample_ept.rglob("*.*"):
+            memory.pipe(f"/set/{path.relative_to(sample_ept).as_posix()}", path.read_bytes())
+        yield "memory:/"
+        memory.store.clear()
+
+    @pytest.mark.cloud
+    @pytest.mark.parametrize("name", ["tiles/a.copc.laz", "set", "set/ept.json"])
+    def test_it_is_read_like_a_local_one(self, server, name, sample_copc):
+        """Header first, a window, and whole."""
+        address, box = f"{server}/{name}", (155000, 463000, 155020, 463020)
+
+        cloud, window = PointCloud.read_file(address), PointCloud.read_window(address, bbox=box)
+
+        assert (cloud.loaded, cloud.count, cloud.source) == (False, 1600, address)
+        assert np.sort(window.x).tolist() == np.sort(PointCloud.read_window(sample_copc, bbox=box).x).tolist()
+        assert np.sort(cloud.x).tolist() == np.sort(PointCloud.read_window(sample_copc).x).tolist()
+        assert isinstance(FORMATS.open(address), WindowedReader)
+
+    @pytest.mark.cloud
+    def test_a_file_without_an_octree_says_what_to_do(self, server):
+        """`read_file` would not help: it is what was called."""
+        with pytest.raises(UnsupportedFormatError, match="carries no COPC octree, .*; download it to read it whole"):
+            PointCloud.read_file(f"{server}/tiles/plain.laz")
+        assert copc.is_copc(f"{server}/tiles/a.copc.laz")
+        assert not copc.is_copc(f"{server}/tiles/plain.laz")

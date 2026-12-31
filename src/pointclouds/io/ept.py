@@ -36,10 +36,10 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds._registry import Registry
-from pointclouds.errors import MissingExtraError
 from pointclouds.geometry import BBox
 from pointclouds.io.base import Format, Window, WindowedReader
 from pointclouds.io.las import LasEncoding
+from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
@@ -124,19 +124,11 @@ class Store(ABC):
             FileNotFoundError: when a local path has no `ept.json`.
             MissingExtraError: when a URL is given but the `[cloud]` extra is not installed.
         """
-        text = str(source)
-        if "://" in text:
-            try:
-                import fsspec
-            except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-                raise MissingExtraError(
-                    "reading a remote EPT needs the optional cloud stack (fsspec). Install it with: "
-                    "pip install pointclouds[cloud]"
-                ) from exc
-            fs, _, (path,) = fsspec.get_fs_token_paths(text.removesuffix(_MANIFEST).rstrip("/"))
+        if (url := Url.of(source)) is not None:
+            fs, path = Url(url.address.removesuffix(_MANIFEST).rstrip("/")).locate()
             return RemoteStore(path, fs)
-        path = Path(source)
-        root = path.parent if path.name == _MANIFEST else path
+        given = Path(source)
+        root = given.parent if given.name == _MANIFEST else given
         if not (root / _MANIFEST).is_file():
             raise FileNotFoundError(f"no EPT manifest at {root / _MANIFEST}")
         return LocalStore(root)
@@ -530,6 +522,8 @@ class EptReader(WindowedReader):
             ```
     """
 
+    remote: ClassVar[bool] = True
+
     @cached_property
     def _store(self) -> Store:
         """Where the files are."""
@@ -620,8 +614,7 @@ def is_ept(source: Source) -> bool:
         >>> is_ept("examples/data/sample-ept")  # doctest: +SKIP
         True
     """
-    text = str(source)
-    if "://" in text:
+    if Url.of(source) is not None:
         try:
             return Store.of(source).exists(_MANIFEST)
         except (ModuleNotFoundError, FileNotFoundError, ValueError):

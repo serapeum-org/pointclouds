@@ -134,12 +134,41 @@ What every format fills in, and the registry that finds the right one for a sour
 reader or a writer on one of these interfaces; another package advertises it in the entry-point group
 `pointclouds.formats`.
 
+A caller who does not know what a source is opens it and asks the reader what it can do:
+
+```python
+from pointclouds.io import FORMATS, Window, WindowedReader
+
+reader = FORMATS.open(address)              # LAS, LAZ, COPC, EPT, a splat file; a path, a URL or an open file
+reader.header.count, reader.header.bounds, reader.header.crs
+
+if isinstance(reader, WindowedReader):      # it has an index, so a part costs only that part
+    part = reader.window(Window(box, resolution=spacing, dimensions=("intensity",)))
+else:                                       # it has none, so it has to be read whole
+    everything = reader.read()
+```
+
+Both give a `PointRecords`; `PointCloud.from_records` makes a cloud of it. A URL needs the `[cloud]` extra, and is read
+in parts only, so a plain LAS or LAZ file has to be downloaded first.
+
 ::: pointclouds.io.base
+
+::: pointclouds.io.remote
 
 ## LAS / LAZ engine
 
-The laspy-backed reader behind `PointCloud.read_file`. Most callers never need it directly; it is documented
-because the header/record split is part of the package's contract.
+The laspy-backed reader and writer behind `PointCloud.read_file` and `PointCloud.to_file`. The writer also takes the
+points a table at a time, so a file larger than memory can be written, and rewritten from itself:
+
+```python
+from pointclouds.io.las import LasReader, LasWriter
+
+reader = LasReader("tile.laz")
+template = next(reader.iter_chunks(1))      # which attributes the new file has; the point itself is not written
+with LasWriter().open("ground.laz", template, reader.encoding) as sink:
+    for chunk in reader.iter_chunks(1_000_000):
+        sink.write(chunk.take(chunk.column("classification") == 2))
+```
 
 ::: pointclouds.io.las
 

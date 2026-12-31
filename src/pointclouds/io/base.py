@@ -29,6 +29,7 @@ from pyproj import CRS
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
+from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
 from pointclouds.schema import STANDARD
 
@@ -273,6 +274,9 @@ class Reader(ABC):
         source: what it reads, as it was given.
     """
 
+    #: Whether it reads from a URL as well as from this machine.
+    remote: ClassVar[bool] = False
+
     #: How a source is read, for messages: "it cannot be read whole / in chunks / in windows".
     _way: ClassVar[str] = "whole"
 
@@ -283,6 +287,18 @@ class Reader(ABC):
             source: a path, a URL or a file object, as far as the format takes them.
         """
         self.source = source
+
+    @classmethod
+    def reads(cls, source: Any) -> bool:
+        """Whether a source of the right kind holds what this reader needs.
+
+        Args:
+            source: a path, a URL or a file object the format recognises.
+
+        Returns:
+            `True`, unless the format has to look inside: a `.laz` file may or may not have the octree of COPC.
+        """
+        return True
 
     def __repr__(self) -> str:
         """Name the class and the source."""
@@ -502,6 +518,13 @@ class ChunkedWriter(Writer):
         return sink.path
 
 
+def _name_of(source: Any) -> str:
+    """Return the name of a source for a message, and for its suffix."""
+    if (url := Url.of(source)) is not None:
+        return url.name
+    return Path(source).name if isinstance(source, str | os.PathLike) else "the given file object"
+
+
 @dataclass(frozen=True)
 class Format:
     """A file format: how to recognise it, and the classes that read and write it.
@@ -539,8 +562,7 @@ class Format:
 
                 ```
         """
-        named = isinstance(source, str | os.PathLike)
-        if named and Path(source).suffix.lower() in self.suffixes:
+        if isinstance(source, str | os.PathLike) and Path(_name_of(source)).suffix.lower() in self.suffixes:
             return True
         return self.claims is not None and self.claims(source)
 
@@ -631,18 +653,73 @@ class FormatRegistry:
         if not isinstance(source, str | os.PathLike | FileObject):
             raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
         for _ in range(2):
-            for fmt in self:
-                if fmt.reader is not None and issubclass(fmt.reader, needs) and fmt.recognises(source):
-                    return fmt.reader(source)
+            for reader in self._readers(source, needs):
+                return reader(source)
             self.load_plugins()
-        what = repr(Path(source).name) if isinstance(source, str | os.PathLike) else "the given file object"
+        raise UnsupportedFormatError(self._why_not(source, needs))
+
+    def open(self, source: Any) -> Reader:
+        """Return the reader that can do the most with a source.
+
+        For a caller who has a source and no plan yet: one that reads in windows when the source has an index, else one
+        that reads in chunks, else one that reads it whole. What it can do is a question of its class.
+
+        Args:
+            source: a path, a URL or a file object.
+
+        Returns:
+            The reader. The source has been looked into where the name alone does not tell.
+
+        Raises:
+            FileNotFoundError: when there is no such file.
+            UnsupportedFormatError: when no format recognises the source. It is also a `ValueError`.
+            TypeError: when the source is neither a path nor an open file.
+
+        Examples:
+            - The header, and then a part or everything:
+                ```python
+                >>> from pointclouds.io import FORMATS, Window, WindowedReader
+                >>> def points_in(source, box, spacing=None):
+                ...     reader = FORMATS.open(source)
+                ...     print(reader.header.count, "points", reader.header.crs.to_epsg())
+                ...     if isinstance(reader, WindowedReader):
+                ...         return reader.window(Window(box, spacing))
+                ...     return reader.read()
+                >>> len(points_in("examples/data/sample.copc.laz", (155000, 463000, 155020, 463020)))  # doctest: +SKIP
+                1600 points 28992
+                121
+
+                ```
+        """
+        for needs in (WindowedReader, ChunkedReader):
+            for reader in self._readers(source, needs):
+                if reader.reads(source):
+                    return reader(source)
+        return self.reader_for(source)
+
+    def _readers(self, source: Any, needs: type) -> Iterator[type[Reader]]:
+        """Go through the readers that recognise a source, can do what is needed and reach the source."""
         for fmt in self:
-            if fmt.reader is not None and fmt.recognises(source):
-                able = ", ".join(self._names("reader", needs))
-                raise UnsupportedFormatError(
-                    f"{what} has the format {fmt.name!r}, which cannot be read {needs._way}; formats that can: {able}"
-                )
-        raise UnsupportedFormatError(f"no format reads {what}; expected one of {self._suffixes('reader', needs)}")
+            reader = fmt.reader
+            if reader is None or not issubclass(reader, needs) or not (reader.remote or Url.of(source) is None):
+                continue
+            if fmt.recognises(source):
+                yield reader
+
+    def _why_not(self, source: Any, needs: Any) -> str:
+        """Say why no reader will do: the format is unknown, cannot do it, or cannot do it from a server."""
+        name = _name_of(source)
+        able = [fmt.name for fmt in self._able("reader", needs)]
+        known = [fmt.name for fmt in self if fmt.reader is not None and fmt.recognises(source)]
+        if known and Url.of(source) is not None:
+            there = [fmt.name for fmt in self._able("reader", needs) if fmt.reader is not None and fmt.reader.remote]
+            return f"{name!r} is on a server, from which these formats are read: {', '.join(there)}; download it first"
+        if known:
+            return (
+                f"{name!r} has the format {known[0]!r}, which cannot be read {needs._way}; formats that can: "
+                f"{', '.join(able)}"
+            )
+        return f"no format reads {name!r}; expected one of {self._suffixes('reader', needs)}"
 
     @overload
     def writer_for(self, path: Any) -> Writer: ...
@@ -677,10 +754,6 @@ class FormatRegistry:
     def _able(self, side: str, needs: type) -> list[Format]:
         """Return the formats that have a reader, or a writer, of some kind."""
         return [fmt for fmt in self if (cls := getattr(fmt, side)) is not None and issubclass(cls, needs)]
-
-    def _names(self, side: str, needs: type) -> list[str]:
-        """Return the names of the formats that have a reader, or a writer, of some kind."""
-        return [fmt.name for fmt in self._able(side, needs)]
 
     def _suffixes(self, side: str, needs: type) -> list[str]:
         """Return the suffixes of the formats that have a reader, or a writer, of some kind."""
