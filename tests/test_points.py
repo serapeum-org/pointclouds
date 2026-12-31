@@ -91,6 +91,33 @@ class TestConstruction:
         assert tiny_cloud.dimensions == ("X", "Y", "Z", "classification")
 
 
+class TestAttributesHoldOnlyWhatIsCarried:
+    """`attributes` lists the dimensions a cloud has, with no placeholder for the ones it has not."""
+
+    def test_a_cloud_built_with_an_empty_array_does_not_carry_it(self):
+        """A zero-length array means "absent" to the constructor, so it is not an attribute."""
+        cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2), red=np.empty(0), intensity=np.array([1, 2]))
+
+        assert list(cloud.attributes) == ["intensity"]
+        assert cloud.red.size == 0, "the property still reads as an empty array"
+
+    def test_a_file_read_carries_no_placeholder_for_an_undeclared_dimension(self, sample_laz):
+        """The sample is point format 7: no near-infrared, and no LAS 1.4 scan angle is populated."""
+        cloud = PointCloud.read_file(sample_laz, lazy=False)
+
+        assert all(values.size == cloud.count for values in cloud.attributes.values())
+        assert "nir" not in cloud.attributes
+        assert cloud.nir.size == 0
+
+    def test_a_windowed_read_carries_no_placeholder_either(self, sample_copc):
+        """A COPC window of point format 6 has no colour, so `red` is not in the mapping."""
+        window = PointCloud.read_window(sample_copc, bbox=(155000, 463000, 155020, 463020))
+
+        assert window.count > 0
+        assert all(values.size == window.count for values in window.attributes.values())
+        assert not {"red", "green", "blue", "nir"} & set(window.attributes)
+
+
 class _TaggedCloud(PointCloud):
     """A trivial subclass, to check that operations give back the caller's own type."""
 

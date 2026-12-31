@@ -89,7 +89,8 @@ class PointCloud:
         ``classification``, ``return_number``, ``number_of_returns``, ``scan_angle``, ``point_source_id``,
         ``gps_time``, ``red``/``green``/``blue``, ``nir``, ``user_data``) are cast to their canonical dtype;
         any other keyword is kept as an extra dimension of its own dtype. A ``None`` or zero-length attribute
-        means "absent", and is simply not carried.
+        means "absent", and is simply not carried: it does not appear in :attr:`attributes`, and its property
+        reads as an empty array.
 
         Args:
             x: ``(N,)`` x-coordinates.
@@ -127,6 +128,7 @@ class PointCloud:
             count = values.shape[0] if values.ndim else 1
             if values.size and count != n:
                 raise ValueError(f"{name} has length {count}, expected 0 or {n}")
+        self._attributes = _carried(self._attributes, n)
 
     @classmethod
     def read_file(
@@ -381,7 +383,8 @@ class PointCloud:
         self._z = arrays["z"]
         # Everything read_points returns beyond the coordinates - the standard attribute table plus any extra
         # (ExtraBytes) dimensions the file carried - becomes an attribute.
-        self._attributes = {name: values for name, values in arrays.items() if name not in ("x", "y", "z")}
+        attributes = {name: values for name, values in arrays.items() if name not in ("x", "y", "z")}
+        self._attributes = _carried(attributes, len(self._x))
         self._loaded = True
         return self
 
@@ -1119,6 +1122,26 @@ class PointCloud:
 
 
 _EMPTY_F8 = np.empty(0, dtype=np.float64)
+
+
+def _carried(attributes: dict[str, np.ndarray], count: int) -> dict[str, np.ndarray]:
+    """Drop the zero-length arrays that stand for a dimension a cloud with points does not carry.
+
+    The readers return a zero-length array for every standard dimension a file's point format does not declare,
+    and the constructor accepts one to mean "absent". Neither is an attribute of the cloud, so neither is kept:
+    absence is the missing key, and the per-attribute properties supply the empty array on the way out.
+
+    A cloud with no points is the exception. All of its arrays are zero-length, so length cannot tell an absent
+    dimension from a present one, and every array given is kept as a column.
+
+    Args:
+        attributes: lower-case name to array.
+        count: how many points the cloud holds.
+
+    Returns:
+        The attributes the cloud carries.
+    """
+    return {name: values for name, values in attributes.items() if values.size or not count}
 
 
 def _ept_depth(level: int | range | None) -> int | None:
