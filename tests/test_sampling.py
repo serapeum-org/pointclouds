@@ -117,13 +117,29 @@ class TestVoxelCentroid:
         assert len(thinned) == len(members) < 800
         for row, points in enumerate(members.values()):
             np.testing.assert_allclose(thinned.to_array()[row], xyz[points].mean(axis=0))
-            for name in ("amplitude", "rotation"):
-                expected = cloud.attributes[name][points].astype(float).mean(axis=0)
-                np.testing.assert_allclose(thinned.attributes[name][row], expected, rtol=1e-6)
+            expected = cloud.attributes["amplitude"][points].astype(float).mean()
+            np.testing.assert_allclose(thinned.attributes["amplitude"][row], expected, rtol=1e-6)
             nearest = min(points, key=lambda i: np.linalg.norm(xyz[i] - xyz[points].mean(axis=0)))
             assert thinned.classification[row] == cloud.classification[nearest]
+            assert thinned.rotation[row].tolist() == cloud.rotation[nearest].tolist()
         assert thinned.attributes["amplitude"].dtype == np.float32
         assert thinned.crs == cloud.crs
+
+    def test_what_has_no_mean_is_taken_from_a_member(self):
+        """Two splats turned opposite ways averaged to no rotation at all. A colour and a size do have a mean."""
+        turned = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [-1, 0, 0, 0]], dtype=np.float32)
+        splats = PointCloud(
+            x=np.array([0.0, 0.4, 0.9]), y=np.zeros(3), z=np.zeros(3), rotation=turned, normal=turned[:, :3],
+            color=np.array([[0, 0, 0], [0.3, 0, 0], [0.6, 0, 0.9]]), scale=np.eye(3), opacity=np.array([0, 0.5, 1]),
+        )  # fmt: skip
+
+        thinned = splats.decimate(method="voxel_centroid", voxel_size=1.0)
+
+        assert thinned.rotation.tolist() == [[0, 1, 0, 0]], "that of the member nearest the centre, x = 0.433"
+        assert thinned.attributes["normal"].tolist() == [[0, 1, 0]], "a vector nobody described is not averaged either"
+        assert thinned.color[0] == pytest.approx([0.3, 0, 0.3])
+        assert thinned.scale[0] == pytest.approx([1 / 3] * 3)
+        assert thinned.opacity[0] == pytest.approx(0.5)
 
     def test_one_cube_per_point_changes_nothing(self, cloud):
         """The order of the cloud is kept."""

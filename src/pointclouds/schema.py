@@ -41,6 +41,7 @@ class Dimension:
         dtype: the :class:`numpy.dtype` the dimension's array is cast to.
         width: how many values each point carries. `1` for an ordinary `(N,)` dimension; `k` for a vector
             dimension stored as an `(N, k)` array, such as a 4-element rotation quaternion.
+        averages: whether the mean of several values is a value of the same kind. That of quaternions is not a rotation.
 
     Examples:
         - Anything :class:`numpy.dtype` accepts is normalised to a dtype:
@@ -71,14 +72,16 @@ class Dimension:
     name: str
     dtype: np.dtype
     width: int
+    averages: bool
 
-    def __init__(self, name: str, dtype: DTypeLike, width: int = 1) -> None:
+    def __init__(self, name: str, dtype: DTypeLike, width: int = 1, *, averages: bool = True) -> None:
         """Describe a dimension, normalising the dtype.
 
         Args:
             name: the canonical name; must be lower-case.
             dtype: anything :class:`numpy.dtype` accepts - a NumPy type, a string code or a dtype.
             width: how many values each point carries; `1` unless the dimension is a vector.
+            averages: whether the mean of several values is a value of the same kind.
 
         Raises:
             ValueError: when `name` is empty or not lower-case, or `width` is below `1`.
@@ -91,6 +94,7 @@ class Dimension:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "dtype", np.dtype(dtype))
         object.__setattr__(self, "width", width)
+        object.__setattr__(self, "averages", averages)
 
 
 class Schema:
@@ -394,7 +398,7 @@ STANDARD = Schema(
 SPLAT = Schema(
     [
         Dimension("scale", np.float32, width=3),
-        Dimension("rotation", np.float32, width=4),
+        Dimension("rotation", np.float32, width=4, averages=False),
         Dimension("opacity", np.float32),
         Dimension("color", np.float32, width=3),
     ]

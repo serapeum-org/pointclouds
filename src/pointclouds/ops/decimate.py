@@ -22,6 +22,7 @@ from pointclouds.ops.aggregate import Count, Mean
 from pointclouds.ops.base import Resampler, Selector, require_positive
 from pointclouds.ops.windows import Contributions
 from pointclouds.records import PointRecords
+from pointclouds.schema import SPLAT
 
 __all__ = ["FarthestPointSample", "PoissonSample", "RandomSample", "Sampler", "VoxelCentroid", "VoxelSample"]
 
@@ -230,11 +231,10 @@ class VoxelSample(Sampler, kind="sample.voxel"):
 class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
     """Replaces the points in each occupied cube by one at their mean position.
 
-    An attribute stored as fractions is averaged too, each component of a vector on its own. That suits a colour or a
-    scale but not the `rotation` of a splat cloud, as the mean of quaternions is no rotation; thin such a cloud with
-    :class:`VoxelSample`. The mean of whole numbers would be a class or a return number no point has, so those are taken
-    from the member nearest the centre. The grid is that of :class:`VoxelSample`, and the new points are listed in the
-    order of the first member of each cube.
+    An attribute stored as fractions is averaged too. Not every mean makes sense: that of whole numbers would be a class
+    or a return number no point has, that of the `rotation` of a splat is no rotation, and that of a vector this package
+    does not know may be anything. Those are taken from the member nearest the centre. The grid is that of
+    :class:`VoxelSample`, and the new points are listed in the order of the first member of each cube.
 
     Attributes:
         size: the cube's edge length, in CRS units.
@@ -294,7 +294,7 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
 
         averaged = {}
         for name, values in records.attributes.items():
-            if values.dtype.kind == "f":
+            if values.dtype.kind == "f" and (SPLAT[name].averages if name in SPLAT else values.ndim == 1):
                 flat = values.reshape(len(values), -1)
                 means = np.column_stack([mean(component) for component in flat.T])
                 averaged[name] = means.reshape(len(first), *values.shape[1:]).astype(values.dtype)
