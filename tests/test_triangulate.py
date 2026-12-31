@@ -149,13 +149,15 @@ class TestTriangulator:
     )
     def test_points_without_a_triangle_are_refused(self, x, y, match):
         """Each way a triangulation cannot exist says so."""
-        with pytest.raises(ValueError, match=match):
-            Triangulator().triangulate(_records(x, y))
+        records = _records(x, y)
 
-    @pytest.mark.parametrize("max_edge", [0.0, -1.0, float("nan")])
+        with pytest.raises(ValueError, match=match):
+            Triangulator().triangulate(records)
+
+    @pytest.mark.parametrize("max_edge", [0.0, -1.0, float("nan"), float("inf")])
     def test_an_impossible_edge_limit_is_refused(self, max_edge):
         """An edge has a positive length."""
-        with pytest.raises(ValueError, match="max_edge must be positive"):
+        with pytest.raises(ValueError, match="max_edge must be a positive, finite number"):
             Triangulator(max_edge=max_edge)
 
 
@@ -290,8 +292,10 @@ class TestConcaveHull:
 
     def test_a_limit_below_the_point_spacing_is_refused(self):
         """With nothing joined there is nothing to outline."""
+        records = _records(*_grid(0, 0, 4, 4))
+
         with pytest.raises(ValueError, match="smaller than the spacing"):
-            ConcaveHull(max_edge=0.5).ring(_records(*_grid(0, 0, 4, 4)))
+            ConcaveHull(max_edge=0.5).ring(records)
 
 
 class TestSettingsAreValues:

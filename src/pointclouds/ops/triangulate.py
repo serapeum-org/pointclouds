@@ -8,6 +8,7 @@ rather than a raster of it. SciPy only - no GDAL, no pyramids; handing the resul
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -59,10 +60,10 @@ class Triangulator:
         """Reject an edge limit no triangle could meet.
 
         Raises:
-            ValueError: when `max_edge` is given and is not positive.
+            ValueError: when `max_edge` is given and is not a positive, finite number.
         """
-        if self.max_edge is not None and not self.max_edge > 0:
-            raise ValueError(f"max_edge must be positive; got {self.max_edge!r}")
+        if self.max_edge is not None and not (math.isfinite(self.max_edge) and self.max_edge > 0):
+            raise ValueError(f"max_edge must be a positive, finite number; got {self.max_edge!r}")
 
     def triangulate(self, records: PointRecords) -> Mesh:
         """Triangulate a table of points.
