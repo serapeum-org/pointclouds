@@ -491,14 +491,14 @@ class TestToGrid:
 
     def test_a_degenerate_bounds_is_refused(self, grid_cloud):
         """A zero-area extent cannot be gridded."""
-        with pytest.raises(ValueError, match="positive-area bounds"):
+        with pytest.raises(ValueError, match="positive-area extent"):
             grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 0.0, 2.0))
 
     def test_a_flat_default_extent_is_refused(self):
         """A collinear cloud (all points sharing one y) has a zero-area default extent and cannot be gridded."""
         transect = PointCloud(x=np.array([0.0, 1.0, 2.0, 3.0]), y=np.zeros(4), z=np.zeros(4))
 
-        with pytest.raises(ValueError, match="positive-area bounds"):
+        with pytest.raises(ValueError, match="positive-area extent"):
             transect.to_grid(cell_size=1.0)
 
     def test_a_non_positive_cell_size_is_refused(self, grid_cloud):
@@ -583,12 +583,6 @@ class TestToGridReturnsASurface:
         surface = cloud.to_grid(cell_size=1.0, aggregate="max", bounds=(0.0, 0.0, 2.0, 1.0))
 
         assert surface.sample(cloud.x, cloud.y).tolist() == [10.0, 20.0]
-
-    def test_the_module_function_returns_a_surface_too(self, grid_cloud):
-        """`ops.grid.to_grid` and the method return the same type."""
-        from pointclouds.ops.grid import to_grid
-
-        assert isinstance(to_grid(grid_cloud, cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0)), Surface)
 
 
 class TestToGridInterpolation:

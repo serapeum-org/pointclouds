@@ -1,0 +1,186 @@
+"""The parts of gridding on their own: aggregates, windows, and the gridder that joins them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+
+from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError
+from pointclouds.geometry import GridGeometry
+from pointclouds.ops.aggregate import (
+    Aggregator,
+    Count,
+    Idw,
+    Max,
+    Mean,
+    MergeableReducer,
+    Min,
+    Percentile,
+    Rbf,
+    Reducer,
+    Stdev,
+    Tin,
+)
+from pointclouds.ops.grid import Gridder
+from pointclouds.ops.windows import BinWindow, CellWindow, Contributions, RadiusWindow
+from pointclouds.records import PointRecords
+
+#: Every named reducer with the NumPy call that says what it should give for one group.
+ORACLES = {
+    "count": len,
+    "mean": np.mean,
+    "min": np.min,
+    "max": np.max,
+    "stdev": np.std,
+    "median": np.median,
+    "p90": lambda values: np.percentile(values, 90),
+}
+
+
+@pytest.fixture
+def grouped() -> Contributions:
+    """200 values in groups 0 to 7 of 9, so group 8 is empty."""
+    rng = np.random.default_rng(5)
+    return Contributions(rng.integers(0, 8, 200), rng.normal(50, 20, 200), rng.uniform(0.1, 3, 200))
+
+
+@pytest.fixture
+def table() -> PointRecords:
+    """300 points over 20 x 20 units with an intensity."""
+    rng = np.random.default_rng(6)
+    xyz = rng.uniform(0, 20, (3, 300))
+    return PointRecords(*xyz, {"intensity": rng.integers(0, 500, 300)}, crs="EPSG:28992")
+
+
+class TestReducers:
+    """A reducer gives one number per group."""
+
+    @pytest.mark.parametrize("name", ORACLES)
+    def test_each_group_is_reduced_as_numpy_would(self, grouped, name):
+        """The empty group gets `nodata`, except that a count of nothing is zero."""
+        reduced = Aggregator.parse(name).reduce(grouped, 9, nodata=-1.0)
+
+        expected = [ORACLES[name](grouped.values[grouped.group == g]) for g in range(8)]
+        np.testing.assert_allclose(reduced[:8], expected, rtol=1e-12)
+        assert reduced[8] == (0.0 if name == "count" else -1.0)
+
+    def test_idw_weighs_by_the_inverse_distance(self, grouped):
+        """The nearer value counts for more."""
+        reduced = Idw().reduce(grouped, 9)
+
+        members = grouped.group == 3
+        expected = np.average(grouped.values[members], weights=1 / grouped.distance[members])
+        assert reduced[3] == pytest.approx(expected, rel=1e-12)
+        assert np.isnan(reduced[8])
+
+    def test_idw_needs_distances(self, grouped):
+        """Groups without a centre, such as the points of a tree, have none."""
+        with pytest.raises(ValueError, match="idw weighs by distance"):
+            Idw().reduce(grouped._replace(distance=None), 9)
+
+    @pytest.mark.parametrize("reducer", [Count(), Mean(), Min(), Max(), Idw()], ids=lambda r: type(r).__name__)
+    @pytest.mark.parametrize("cut", [0, 1, 77, 200])
+    def test_two_parts_give_what_the_whole_gives(self, grouped, reducer, cut):
+        """Wherever the points are cut, an empty part included."""
+        first, second = (Contributions(*(a[part] for a in grouped)) for part in (slice(cut), slice(cut, None)))
+
+        state = reducer.combine(reducer.partial(first, 9), reducer.partial(second, 9))
+
+        np.testing.assert_allclose(reducer.finalize(state, -1.0), reducer.reduce(grouped, 9, -1.0), rtol=1e-12)
+
+    def test_which_reducers_can_be_fed_in_parts(self):
+        """A percentile needs every value at once, and so does this standard deviation."""
+        assert not isinstance(Percentile(), MergeableReducer)
+        assert not isinstance(Stdev(), MergeableReducer)
+
+
+class TestParse:
+    """Names, percentiles and objects."""
+
+    def test_the_median_is_the_fiftieth_percentile(self):
+        """Two names, one object."""
+        assert Aggregator.parse("median") == Aggregator.parse("p50") == Percentile(50.0)
+
+    def test_an_object_is_taken_as_it_is(self):
+        """Settings meant for names do not touch it."""
+        mine = Rbf("cubic", 2.0)
+
+        assert Aggregator.parse(mine, kernel="linear", smoothing=0.0) is mine
+
+    def test_settings_reach_only_the_aggregate_that_has_them(self):
+        """`to_grid` passes the rbf settings whatever the aggregate."""
+        assert Aggregator.parse("rbf", kernel="linear", smoothing=1.0) == Rbf("linear", 1.0)
+        assert Aggregator.parse("tin", kernel="linear", smoothing=1.0) == Tin()
+
+    @pytest.mark.parametrize("q", [-1.0, 100.5, float("nan")])
+    def test_a_percentile_out_of_range_is_refused(self, q):
+        """Built directly, it is checked as it is by name."""
+        with pytest.raises(ValueError, match="percentile out of range"):
+            Percentile(q)
+
+    def test_windows_by_name(self):
+        """The radius belongs to one of them."""
+        assert CellWindow.parse("bin", radius=5) == BinWindow()
+        assert CellWindow.parse("radius") == RadiusWindow(None)
+
+    @pytest.mark.parametrize("radius", [0, -2.0, float("nan")])
+    def test_a_radius_that_reaches_nothing_is_refused(self, table, radius):
+        """It used to give an empty grid without a word."""
+        cloud = PointCloud._from_records(table)
+
+        with pytest.raises(ValueError, match="radius must be a positive, finite number"):
+            cloud.to_grid(cell_size=5, mode="radius", radius=radius)
+
+
+class TestGridder:
+    """A window, an aggregate and a column make a surface."""
+
+    @pytest.mark.parametrize("window", [BinWindow(), RadiusWindow(3.0)], ids=["bin", "radius"])
+    @pytest.mark.parametrize("aggregate", ["max", "mean", "idw", "p25", "nn", "tin"])
+    def test_a_column_is_gridded_as_if_it_were_the_height(self, table, aggregate, window):
+        """The oracle is the same points with their height replaced by the column."""
+        geometry = GridGeometry.from_extent(table.bounds, 4.0)
+        lifted = PointRecords(table.x, table.y, table.column("intensity"))
+
+        ours = Gridder(Aggregator.parse(aggregate), window, dimension="Intensity").grid(table, geometry)
+
+        theirs = Gridder(Aggregator.parse(aggregate), window).grid(lifted, geometry)
+        np.testing.assert_array_equal(ours.array, theirs.array)
+        assert ours.crs == table.crs
+
+    def test_a_column_the_points_do_not_carry_is_named(self, table):
+        """An empty table is not asked for it."""
+        geometry = GridGeometry.from_extent((0, 0, 20, 20), 10.0)
+        gridder = Gridder(dimension="user_data", nodata=-1)
+
+        with pytest.raises(MissingDimensionError, match="user_data"):
+            gridder.grid(table, geometry)
+        assert (gridder.grid(table.take(slice(0)), geometry).array == -1).all()
+
+    def test_a_vector_column_has_no_single_value_to_grid(self):
+        """A quaternion per point is refused."""
+        splats = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"rotation": np.zeros((2, 4))})
+        geometry = GridGeometry.from_extent((-1, -1, 1, 1), 1.0)
+
+        with pytest.raises(ValueError, match="cannot grid 'rotation'"):
+            Gridder(dimension="rotation").grid(splats, geometry)
+
+    def test_an_aggregate_of_your_own(self, table):
+        """One class is all it takes, by object or by name."""
+
+        @dataclass(frozen=True)
+        class Spread(Reducer, name="test_spread"):
+            def reduce(self, contributions, ngroups, nodata=np.nan):
+                high, low = (r.reduce(contributions, ngroups, nodata) for r in (Max(), Min()))
+                return high - low
+
+        cloud = PointCloud._from_records(table)
+
+        by_object = cloud.to_grid(cell_size=5, aggregate=Spread()).array
+
+        expected = cloud.to_grid(cell_size=5, aggregate="max").array - cloud.to_grid(cell_size=5, aggregate="min").array
+        np.testing.assert_array_equal(by_object, expected)
+        np.testing.assert_array_equal(cloud.to_grid(cell_size=5, aggregate="test_spread").array, expected)

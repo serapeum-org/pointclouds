@@ -38,6 +38,21 @@ Every step that turns one cloud into another is an object: `PointCloud.filter`, 
 
 ::: pointclouds.ops.decimate
 
+## Gridding
+
+`PointCloud.to_grid` puts three choices together, each of which can be replaced on its own: the window, the aggregate
+and the column.
+
+::: pointclouds.ops.grid
+
+### Aggregates
+
+::: pointclouds.ops.aggregate
+
+### Windows
+
+::: pointclouds.ops.windows
+
 ## Triangulation and outline
 
 ::: pointclouds.ops.triangulate

@@ -20,6 +20,7 @@ from pointclouds.errors import MissingDimensionError, MissingExtraError
 
 if TYPE_CHECKING:
     from pointclouds.geometry import Mesh, Surface
+    from pointclouds.ops.aggregate import Aggregator
     from pointclouds.points import PointCloud
 
 __all__ = [
@@ -86,7 +87,7 @@ def to_dataset(
     cloud: PointCloud,
     *,
     cell_size: float,
-    aggregate: str = "mean",
+    aggregate: str | Aggregator = "mean",
     mode: str = "bin",
     radius: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
@@ -141,11 +142,8 @@ def to_dataset(
 
             ```
     """
-    from pointclouds.ops.grid import to_grid
-
     require_pyramids()  # fail on a missing extra before paying for the gridding
-    surface = to_grid(
-        cloud,
+    surface = cloud.to_grid(
         cell_size=cell_size,
         aggregate=aggregate,
         mode=mode,

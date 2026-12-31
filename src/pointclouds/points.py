@@ -33,17 +33,18 @@ from pyproj.transformer import TransformerGroup
 from pointclouds._crs import as_crs
 from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
-from pointclouds.geometry import Mesh, Surface
+from pointclouds.geometry import GridGeometry, Mesh, Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
 from pointclouds.io import splat as _splat
-from pointclouds.ops import grid as _grid
+from pointclouds.ops.aggregate import Aggregator
 from pointclouds.ops.base import Operation, Selector
 from pointclouds.ops.boundary import ConcaveHull
 from pointclouds.ops.clip import Region
 from pointclouds.ops.decimate import Sampler
 from pointclouds.ops.filter import AttributeSelector
+from pointclouds.ops.grid import Gridder
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -858,7 +859,7 @@ class PointCloud:
         self,
         *,
         cell_size: float,
-        aggregate: str = "mean",
+        aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
@@ -877,7 +878,8 @@ class PointCloud:
             cell_size: the pixel edge length in CRS units; must be positive.
             aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
                 `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn` (nearest neighbour),
-                `tin` (Delaunay barycentric) or `rbf` (radial basis function).
+                `tin` (Delaunay barycentric) or `rbf` (radial basis function) - or an
+                :class:`~pointclouds.ops.aggregate.Aggregator` of your own.
             mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
                 The interpolators `nn`/`tin`/`rbf` ignore it - they always draw on every point.
             radius: the search radius for `mode="radius"`; defaults to `cell_size * sqrt(2)` when `None`.
@@ -905,17 +907,11 @@ class PointCloud:
             >>> array.tolist()
             [[10.0, 20.0]]
         """
-        return _grid.to_grid(
-            self,
-            cell_size=cell_size,
-            aggregate=aggregate,
-            mode=mode,
-            radius=radius,
-            bounds=bounds,
-            nodata=nodata,
-            rbf_kernel=rbf_kernel,
-            rbf_smoothing=rbf_smoothing,
+        extent = self.bounds if bounds is None else bounds
+        gridder = Gridder.parse(
+            aggregate, mode=mode, radius=radius, nodata=nodata, rbf_kernel=rbf_kernel, rbf_smoothing=rbf_smoothing
         )
+        return gridder.grid(self.records, GridGeometry.from_extent(extent, cell_size))
 
     def classify_ground(
         self,
@@ -964,7 +960,7 @@ class PointCloud:
         self,
         *,
         cell_size: float,
-        aggregate: str = "mean",
+        aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,

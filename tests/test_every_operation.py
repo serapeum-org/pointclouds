@@ -67,7 +67,8 @@ def assert_same(ours: PointRecords, theirs: PointRecords) -> None:
 
 def test_every_registered_operation_has_an_example():
     """A new operation is added to `EXAMPLES`, and so to every check below."""
-    ours = {kind for kind, cls in Operation._registry.items() if cls.__module__.startswith("pointclouds.")}
+    kinds = Operation._registry
+    ours = {kind for kind in kinds if kinds.find(kind).__module__.startswith("pointclouds.")}
 
     assert ours == {operation.kind for operation in EXAMPLES}
 

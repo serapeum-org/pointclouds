@@ -36,19 +36,16 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterable, Mapping
 from dataclasses import MISSING, dataclass, fields
 from enum import Enum
-from importlib.metadata import entry_points
 from typing import Any, ClassVar
 
 import numpy as np
 from pyproj import CRS
 
+from pointclouds._registry import Registry
 from pointclouds.geometry import BBox
 from pointclouds.records import PointRecords
 
 __all__ = ["AllOf", "Annotator", "Not", "Operation", "Resampler", "Scope", "Selector", "Transform"]
-
-#: The entry-point group a package advertises its operations in.
-_PLUGIN_GROUP = "pointclouds.operations"
 
 #: How a number JSON has no spelling for is written in a spec.
 _NON_FINITE = {"inf": math.inf, "-inf": -math.inf, "nan": math.nan}
@@ -151,7 +148,7 @@ class Operation(ABC):
 
     kind: ClassVar[str]
     _scope: ClassVar[Scope] = Scope.GLOBAL
-    _registry: ClassVar[dict[str, type[Operation]]] = {}
+    _registry: ClassVar[Registry[Operation]] = Registry("operation", plugins="pointclouds.operations")
 
     def __init_subclass__(cls, *, kind: str | None = None, scope: Scope | None = None, **kwargs: Any) -> None:
         """Record the scope a subclass declares, and register it under its kind.
@@ -168,14 +165,9 @@ class Operation(ABC):
         super().__init_subclass__(**kwargs)
         if scope is not None:
             cls._scope = scope
-        if kind is None:
-            return
-        holder = Operation._registry.get(kind)
-        # The same class defined again (a notebook cell run twice, a module reloaded) replaces the earlier one.
-        if holder is not None and (holder.__module__, holder.__qualname__) != (cls.__module__, cls.__qualname__):
-            raise ValueError(f"kind {kind!r} is already taken by {holder.__module__}.{holder.__qualname__}")
-        cls.kind = kind
-        Operation._registry[kind] = cls
+        if kind is not None:
+            Operation._registry.add(kind, cls)
+            cls.kind = kind
 
     @property
     def scope(self) -> Scope:
@@ -220,7 +212,7 @@ class Operation(ABC):
                 ```
         """
         cls = type(self)
-        if self._registry.get(getattr(cls, "kind", "")) is not cls:
+        if self._registry.find(getattr(cls, "kind", "")) is not cls:
             raise TypeError(f"{cls.__name__} has no kind of its own, so it cannot be written as a spec")
         spec: dict[str, Any] = {"type": self.kind}
         for field in fields(self):  # type: ignore[arg-type]  # every concrete operation is a dataclass
@@ -258,7 +250,9 @@ class Operation(ABC):
         kind = parameters.pop("type", None)
         if kind is None:
             raise ValueError(f'an operation spec needs a "type"; got {dict(spec)!r}')
-        target = Operation._find(kind)
+        target = Operation._registry.find(kind)
+        if target is None:
+            raise ValueError(f"unknown operation {kind!r}; known are {sorted(Operation._registry)}")
         if not issubclass(target, cls):
             raise ValueError(f"{kind!r} is not a {cls.__name__}")
         known = {field.name: field for field in fields(target)}  # type: ignore[arg-type]
@@ -268,26 +262,6 @@ class Operation(ABC):
         if missing := [name for name in needed if name not in parameters]:
             raise ValueError(f"{kind} needs parameter(s) {missing}")
         return target(**{name: Operation._decode(value) for name, value in parameters.items()})
-
-    @staticmethod
-    def _find(kind: str) -> type[Operation]:
-        """Return the class registered under a kind, loading the plugin that advertises it when there is one.
-
-        Args:
-            kind: the name to look up.
-
-        Returns:
-            The operation class.
-
-        Raises:
-            ValueError: when neither this package nor an installed plugin has it.
-        """
-        if kind not in Operation._registry:
-            for plugin in entry_points(group=_PLUGIN_GROUP, name=kind):
-                plugin.load()  # importing the class registers it
-        if kind not in Operation._registry:
-            raise ValueError(f"unknown operation {kind!r}; known are {sorted(Operation._registry)}")
-        return Operation._registry[kind]
 
     def _encode(self, name: str, value: Any) -> Any:
         """Return a parameter as a value JSON can hold.

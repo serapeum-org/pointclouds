@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 from pyproj import CRS
 
+from pointclouds import _registry
 from pointclouds.geometry import BBox
-from pointclouds.ops import base
 from pointclouds.ops.base import (
     AllOf,
     Annotator,
@@ -282,7 +282,7 @@ class TestRegistry:
 
     def test_a_kind_cannot_be_taken_twice(self):
         """Two classes under one name would make a stored pipeline ambiguous."""
-        with pytest.raises(ValueError, match="kind 'test.above' is already taken by .*Above"):
+        with pytest.raises(ValueError, match="operation name 'test.above' is already taken by .*Above"):
 
             class Other(Selector, kind="test.above"):
                 def select(self, records):
@@ -327,7 +327,7 @@ class TestRegistry:
             found = group == "pointclouds.operations" and name == "test.plugged"
             return [FakeEntryPoint] if found else []
 
-        monkeypatch.setattr(base, "entry_points", entry_points)
+        monkeypatch.setattr(_registry, "entry_points", entry_points)
 
         first = Operation.from_spec({"type": "test.plugged"})
         Operation.from_spec({"type": "test.plugged"})
