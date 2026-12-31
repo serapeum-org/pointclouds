@@ -17,6 +17,7 @@ from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Sc
 from pointclouds.ops.clip import InBBox, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
 from pointclouds.ops.filter import AttributeIn
+from pointclouds.ops.reproject import Reprojection
 from pointclouds.records import PointRecords
 
 RING = [(10, 10), (90, 20), (50, 90)]
@@ -28,6 +29,7 @@ EXAMPLES: list[Operation] = [
     InBBox((20, 0, float("inf"), 70)),
     InPolygon(RING),
     RandomSample(fraction=0.5, seed=3),
+    Reprojection("EPSG:32631", on_invalid="drop"),
     VoxelSample(15.0),
 ]
 

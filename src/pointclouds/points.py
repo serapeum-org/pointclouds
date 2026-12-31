@@ -21,17 +21,14 @@ eager and carries no header, so its ``count`` and ``bounds`` describe the window
 from __future__ import annotations
 
 import os
-import warnings
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from pyproj import CRS, Transformer
-from pyproj.transformer import TransformerGroup
+from pyproj import CRS
 
 from pointclouds._crs import as_crs
-from pointclouds._crs import has_vertical_axis as _has_vertical_axis
 from pointclouds.classify import ground as _ground
 from pointclouds.geometry import GridGeometry, Mesh, Surface
 from pointclouds.io import copc as _copc
@@ -45,6 +42,7 @@ from pointclouds.ops.clip import Region
 from pointclouds.ops.decimate import Sampler
 from pointclouds.ops.filter import AttributeSelector
 from pointclouds.ops.grid import Gridder
+from pointclouds.ops.reproject import Reprojection
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -1242,45 +1240,7 @@ class PointCloud:
 
                 ```
         """
-        if on_invalid not in ("raise", "mask", "drop"):
-            raise ValueError(f"on_invalid must be 'raise', 'mask' or 'drop'; got {on_invalid!r}")
-        source = self.crs
-        if source is None:
-            raise ValueError("cannot reproject a cloud whose crs is None; set a source CRS first")
-        target = CRS.from_user_input(crs)
-        if vertical and not (_has_vertical_axis(source) and _has_vertical_axis(target)):
-            raise ValueError(
-                "vertical=True needs a compound or 3-D CRS (one with a vertical axis) on both sides; "
-                f"got source {source.to_string()!r} and target {target.to_string()!r}. Refusing rather "
-                "than leaving z in the source datum."
-            )
-        errcheck = on_invalid == "raise"
-        if vertical:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # the "best unavailable" warning is turned into a raise below
-                group = TransformerGroup(source, target, always_xy=True)
-            if not group.best_available:
-                raise ValueError(
-                    "vertical=True needs the most accurate vertical operation between "
-                    f"{source.to_string()!r} and {target.to_string()!r}, but its grid (e.g. a geoid model) "
-                    "is not installed; refusing rather than leaving z in the source datum."
-                )
-            x, y, z = group.transformers[0].transform(self.x, self.y, self.z, errcheck=errcheck)
-        else:
-            transformer = Transformer.from_crs(source, target, always_xy=True)
-            x, y = transformer.transform(self.x, self.y, errcheck=errcheck)
-            z = self.z
-        # The result owns independent copies of every attribute, so editing it never reaches back into the source.
-        records = self.records.with_coordinates(x, y, z, crs=target).copy()
-        if on_invalid != "raise":
-            valid = np.isfinite(records.x) & np.isfinite(records.y)
-            if vertical:
-                valid &= np.isfinite(records.z)
-            if on_invalid == "mask":
-                records.x[~valid] = records.y[~valid] = records.z[~valid] = np.nan
-            else:  # "drop" - remove the unreprojectable points and their attributes, keeping alignment
-                records = records.take(valid)
-        return self._from_records(records)
+        return self.apply(Reprojection(crs, vertical=vertical, on_invalid=on_invalid))
 
     def __len__(self) -> int:
         """Return how many points are in memory, loading the records first if needed.

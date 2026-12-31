@@ -7,8 +7,8 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
+from pointclouds._crs import has_vertical_axis
 from pointclouds.io import las
-from pointclouds.points import _has_vertical_axis
 from pointclouds.records import PointRecords
 
 EXPECTED_COUNT = 400
@@ -664,7 +664,7 @@ class TestToCrs:
 
 
 class TestHasVerticalAxis:
-    """The `_has_vertical_axis` helper: does a CRS carry height a vertical shift could use?"""
+    """The `has_vertical_axis` helper: does a CRS carry height a vertical shift could use?"""
 
     @pytest.mark.parametrize(
         "code, expected, operand",
@@ -689,7 +689,7 @@ class TestHasVerticalAxis:
         """
         from pyproj import CRS
 
-        result = _has_vertical_axis(CRS.from_user_input(code))
+        result = has_vertical_axis(CRS.from_user_input(code))
         assert result is expected, f"{code} ({operand}) should be {expected}, got {result}"
 
 
