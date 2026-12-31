@@ -23,7 +23,7 @@ from pointclouds._crs import same_crs
 from pointclouds.geometry import BBox, GridGeometry, Surface
 from pointclouds.io.base import FORMATS, ChunkedReader, ChunkedWriter, Encoding, Reader, Window, WindowedReader
 from pointclouds.ops.aggregate import Aggregator
-from pointclouds.ops.base import Operation, Scope
+from pointclouds.ops.base import Operation, Scope, require_positive
 from pointclouds.ops.grid import Gridder
 from pointclouds.points import PointCloud
 from pointclouds.records import PointRecords
@@ -370,7 +370,7 @@ class Catalog:
             when they are asked for.
 
         Raises:
-            ValueError: when the size is not positive.
+            ValueError: when the size is not a positive, finite number, or the buffer is negative.
 
         Examples:
             - Every point is in one square, however wide the rim:
@@ -382,6 +382,20 @@ class Catalog:
                 [(56, 50), (55, 50)]
 
                 ```
+        """
+        if not 0 <= buffer < np.inf:
+            raise ValueError(f"buffer must be a finite number from zero up; got {buffer!r}")
+        return self._cut(require_positive("size", size), buffer)
+
+    def _cut(self, size: float, buffer: float) -> Iterator[Tile]:
+        """Go through the squares.
+
+        Args:
+            size: see :meth:`tiles`.
+            buffer: see :meth:`tiles`.
+
+        Returns:
+            An iterator over them.
         """
         if not self.count:
             return

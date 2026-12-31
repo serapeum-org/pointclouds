@@ -182,6 +182,26 @@ class TestTiles:
 
         assert len([tile.core for tile in catalog.tiles(100)]) == 4
 
+    def test_squares_where_no_file_is_are_left_out(self, tmp_path):
+        """A survey need not be a rectangle."""
+        paths = [
+            PointCloud(np.array([x, x + 1.0]), np.array([0.0, 1.0]), np.zeros(2)).to_file(tmp_path / f"{x}.laz")
+            for x in (0, 95)
+        ]
+
+        assert [tile.core.xmin for tile in Catalog(paths).tiles(10)] == [0, 90]
+
+    @pytest.mark.parametrize(
+        ("size", "buffer", "message"),
+        [(0, 0, "size must be"), (-5, 0, "size must be"), (np.nan, 0, "size must be"), (5, -1, "buffer must be")],
+    )
+    def test_squares_of_no_size_are_refused(self, catalog, size, buffer, message):
+        """At once, and not when the first is asked for."""
+        with pytest.raises(ValueError, match=message):
+            catalog.tiles(size, buffer=buffer)
+        with pytest.raises(ValueError, match="size must be"):
+            catalog.apply(SPARSE, tile_size=0)
+
     def test_a_single_point(self, tmp_path):
         """Has no extent, and is in a square all the same."""
         path = PointCloud(np.array([5.0]), np.array([7.0]), np.zeros(1)).to_file(tmp_path / "one.laz")
@@ -306,6 +326,15 @@ class TestToFile:
         header = LasReader(path).header
         assert (header.count, header.crs.to_epsg(), header.scales) == (12_000, 4326, (1e-7, 1e-7, 0.01))
         assert header.bounds[0] == pytest.approx(5.387, abs=0.01)
+
+    def test_files_that_do_not_say_how_they_are_stored(self, sample_ept, tmp_path):
+        """The nodes of the sample do, but its manifest does not. In degrees the step is still one for degrees."""
+        catalog = Catalog([sample_ept])
+
+        plain, moved = catalog.to_file(tmp_path / "a.laz"), catalog.to_file(tmp_path / "b.laz", Reprojection(4326))
+
+        assert LasReader(plain).header.scales == (0.01, 0.01, 0.01)
+        assert LasReader(moved).header.scales == (1e-7, 1e-7, 0.01)
 
     def test_as_one_copc_file(self, catalog, merged, tmp_path):
         """Which cannot be written in parts, and must not become a plain LAZ file under that name."""
