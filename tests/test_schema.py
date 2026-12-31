@@ -1,9 +1,4 @@
-"""The dimension vocabulary: `Dimension`, `Schema`, and the two schemas the package ships.
-
-`tests/test_io_records.py` already pins what the record contract does with the standard table; these tests cover
-the schema itself - lookups, registration, ordering and the mapping from another library's spelling - and that
-the legacy `CANONICAL` mapping is still the same table.
-"""
+"""The dimension vocabulary: `Dimension`, `Schema`, and the two schemas the package ships."""
 
 from __future__ import annotations
 

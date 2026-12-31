@@ -214,15 +214,13 @@ class PointCloud:
             >>> window.count, window.loaded  # doctest: +SKIP
             (121, True)
         """
-        if bbox is not None or resolution is not None or level is not None:
-            if lazy is not None:
-                raise ValueError("lazy has no meaning with a window; a windowed read is always eager")
+        windowed = not (bbox is None and resolution is None and level is None)
+        if windowed and lazy is None:
             return cls.read_window(path, bbox=bbox, resolution=resolution, level=level)
         cloud = cls._lazy(FORMATS.reader_for(path))
-        if cloud._header is None and lazy is not None:
-            raise ValueError(
-                f"lazy has no meaning for {Path(path).name!r}, of which nothing is known before it is read"
-            )
+        if lazy is not None and (windowed or cloud._header is None):
+            why = "a window is always read at once" if windowed else "nothing is known of it before it is read"
+            raise ValueError(f"lazy has no meaning for {cloud.source!s} here: {why}")
         # Unset means lazy, as far as there is a header that answers until the points are asked for.
         return cloud.load() if lazy is False or cloud._header is None else cloud
 
@@ -1019,8 +1017,10 @@ class PointCloud:
         extent = self.bounds if bounds is None else bounds
         if bounds is None and np.isnan(extent).any():
             self.records.require_finite(("x", "y"))  # says which points have no place, and what to do
-        rbf: dict[str, Any] = {"rbf_kernel": rbf_kernel, "rbf_smoothing": rbf_smoothing}
-        gridder = Gridder.parse(aggregate, mode=mode, radius=radius, nodata=nodata, dimension=dimension, **rbf)
+        gridder = Gridder.parse(
+            aggregate, mode=mode, radius=radius, nodata=nodata, dimension=dimension, rbf_kernel=rbf_kernel,
+            rbf_smoothing=rbf_smoothing,
+        )  # fmt: skip
         return gridder.grid(self.records, GridGeometry.from_extent(extent, cell_size))
 
     def classify_ground(
@@ -1173,17 +1173,9 @@ class PointCloud:
         from pointclouds import convert
 
         return convert.to_dataset(
-            self,
-            cell_size=cell_size,
-            dimension=dimension,
-            aggregate=aggregate,
-            mode=mode,
-            radius=radius,
-            bounds=bounds,
-            nodata=nodata,
-            rbf_kernel=rbf_kernel,
-            rbf_smoothing=rbf_smoothing,
-        )
+            self, cell_size=cell_size, dimension=dimension, aggregate=aggregate, mode=mode, radius=radius,
+            bounds=bounds, nodata=nodata, rbf_kernel=rbf_kernel, rbf_smoothing=rbf_smoothing,
+        )  # fmt: skip
 
     def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()) -> Any:
         """Build a point ``FeatureCollection`` from the cloud (needs the ``[gis]`` extra).

@@ -184,6 +184,22 @@ def test_the_facade_knows_no_format_by_name():
     assert {name for name in imported if not name.startswith("pointclouds.io.base")} == set()
 
 
+def test_the_facade_has_no_logic_of_its_own():
+    """No method of `PointCloud` but `__init__` has a body of more than ten lines, and no function stands beside it.
+
+    What a method does belongs to an operation, a reader or the point table; the method names it.
+    """
+    module = ast.parse((Path(pointclouds.__file__).parent / "points.py").read_text(encoding="utf-8"))
+    (facade,) = (node for node in module.body if isinstance(node, ast.ClassDef))
+    lengths = {}
+    for method in (node for node in facade.body if isinstance(node, ast.FunctionDef)):
+        body = method.body[1:] if ast.get_docstring(method) else method.body
+        lengths[method.name] = body[-1].end_lineno - body[0].lineno + 1
+
+    assert {name: length for name, length in lengths.items() if length > 10 and name != "__init__"} == {}
+    assert not [node.name for node in module.body if isinstance(node, ast.FunctionDef)]
+
+
 def test_operations_and_classifiers_do_not_import_the_io_layer():
     """Nothing under `ops/` or `classify/` imports `pointclouds.io`.
 
