@@ -325,7 +325,7 @@ class TestDecimate:
         cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
 
         with pytest.raises(ValueError, match="unknown decimation method"):
-            cloud.decimate(method="poisson")
+            cloud.decimate(method="systematic")
 
 
 class TestClip:

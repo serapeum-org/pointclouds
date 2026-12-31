@@ -51,12 +51,12 @@ __all__ = ["AllOf", "Annotator", "Not", "Operation", "Resampler", "Scope", "Sele
 _NON_FINITE = {"inf": math.inf, "-inf": -math.inf, "nan": math.nan}
 
 
-def require_positive(name: str, value: float) -> float:
+def require_positive(name: str, value: float | None) -> float:
     """Return a size, radius or distance as a float, refusing one no operation could use.
 
     Args:
         name: the parameter's name, for the message.
-        value: the number given.
+        value: the number given, or `None` when the caller left out one that is needed.
 
     Returns:
         The number.

@@ -825,32 +825,46 @@ class PointCloud:
         fraction: float | None = None,
         method: str = "random",
         voxel_size: float | None = None,
+        radius: float | None = None,
         seed: int | None = None,
     ) -> PointCloud:
         """Thin the cloud, returning a new cloud with fewer points.
 
         Args:
-            target: for ``method="random"``, how many points to keep; never more than the cloud holds.
-            fraction: for ``method="random"``, the share of points to keep, in ``(0, 1]``. A positive fraction
-                over a non-empty cloud keeps at least one point.
-            method: ``"random"`` for a uniform sample without replacement, ``"voxel"`` for one point per cube.
-            voxel_size: for ``method="voxel"``, the cube edge length in CRS units.
-            seed: seeds the random sample so a run is reproducible; ignored by ``"voxel"``.
+            target: how many points to keep, never more than the cloud holds; for `"random"` and `"farthest"`.
+            fraction: the share of points to keep, in `(0, 1]`; for `"random"`. A positive fraction over a non-empty
+                cloud keeps at least one point.
+            method: `"random"`, a uniform sample without replacement; `"voxel"`, the first point in each cube of
+                space; `"voxel_centroid"`, a new point at the centre of those in each cube; `"poisson"`, points no
+                closer to each other than `radius`; or `"farthest"`, `target` points spread as widely as possible.
+                :mod:`pointclouds.ops.decimate` compares them.
+            voxel_size: the cube's edge length in CRS units; for `"voxel"` and `"voxel_centroid"`.
+            radius: the least distance between two kept points; for `"poisson"`.
+            seed: seeds the random choice so a run is reproducible; for `"random"` and `"poisson"`.
 
         Returns:
             A new, thinned cloud; the original is untouched. Point order is preserved.
 
         Raises:
             ValueError: when the arguments for the chosen method are missing, ambiguous, or out of range, or when
-                ``method`` is neither ``"random"`` nor ``"voxel"``.
+                `method` is not one of those above.
 
         Examples:
-            >>> import numpy as np
-            >>> cloud = PointCloud(x=np.arange(10.0), y=np.zeros(10), z=np.zeros(10))
-            >>> len(cloud.decimate(target=3, seed=0))
-            3
+            - Three of ten points, and one per two units:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(10.0), y=np.zeros(10), z=np.zeros(10))
+                >>> len(cloud.decimate(target=3, seed=0))
+                3
+                >>> cloud.decimate(method="voxel", voxel_size=2.0).x.tolist()
+                [0.0, 2.0, 4.0, 6.0, 8.0]
+
+                ```
         """
-        return self.select(Sampler.parse(method, target=target, fraction=fraction, voxel_size=voxel_size, seed=seed))
+        sampler = Sampler.parse(
+            method, target=target, fraction=fraction, voxel_size=voxel_size, radius=radius, seed=seed
+        )
+        return self.apply(sampler)
 
     def clip(
         self,

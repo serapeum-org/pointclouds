@@ -18,7 +18,13 @@ from pointclouds.classify.noise import NoiseClassifier
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
 from pointclouds.ops.clip import InBBox, InCircle, InPolygon
-from pointclouds.ops.decimate import RandomSample, VoxelSample
+from pointclouds.ops.decimate import (
+    FarthestPointSample,
+    PoissonSample,
+    RandomSample,
+    VoxelCentroid,
+    VoxelSample,
+)
 from pointclouds.ops.filter import AttributeIn, AttributeRange
 from pointclouds.ops.outliers import RadiusOutlier, StatisticalOutlier
 from pointclouds.ops.pipeline import Pipeline
@@ -42,6 +48,9 @@ EXAMPLES: list[Operation] = [
     RandomSample(fraction=0.5, seed=3),
     StatisticalOutlier(k=5, multiplier=1.0),
     Reprojection("EPSG:32631", on_invalid="drop"),
+    FarthestPointSample(25),
+    PoissonSample(8.0, seed=2),
+    VoxelCentroid(15.0),
     VoxelSample(15.0),
     ZhangGroundClassifier(cell_size=10.0, window_cells=3),
 ]
