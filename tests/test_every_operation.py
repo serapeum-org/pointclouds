@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.classify.ground import ZhangGroundClassifier
 from pointclouds.ops.base import AllOf, Annotator, Not, Operation, Resampler, Scope, Selector
 from pointclouds.ops.clip import InBBox, InPolygon
 from pointclouds.ops.decimate import RandomSample, VoxelSample
@@ -31,6 +32,7 @@ EXAMPLES: list[Operation] = [
     RandomSample(fraction=0.5, seed=3),
     Reprojection("EPSG:32631", on_invalid="drop"),
     VoxelSample(15.0),
+    ZhangGroundClassifier(cell_size=10.0, window_cells=3),
 ]
 
 

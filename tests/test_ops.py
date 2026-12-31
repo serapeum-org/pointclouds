@@ -158,6 +158,27 @@ class TestApplyAndSelect:
         with pytest.raises(TypeError, match="apply needs an operation; got 'filter'"):
             attributed_cloud.apply("filter")
 
+    def test_with_attributes_shares_nothing_with_its_sources(self, attributed_cloud):
+        """Neither the cloud nor the array that was attached can be changed through the result."""
+        amplitude = np.arange(4.0)
+
+        out = attributed_cloud.with_attributes(amplitude=amplitude, classification=[1, 1, 1, 1])
+        out.x[:] = -1
+        out.intensity[:] = 0
+        out.attributes["amplitude"][:] = -1
+
+        assert attributed_cloud.x.tolist() == [0.0, 1.0, 2.0, 3.0]
+        assert attributed_cloud.intensity.tolist() == [100, 200, 300, 400]
+        assert attributed_cloud.classification.tolist() == [2, 5, 2, 6]
+        assert amplitude.tolist() == [0.0, 1.0, 2.0, 3.0]
+        assert out.classification.dtype == np.uint8
+
+    @pytest.mark.parametrize("wrong", [{"intensity": [1, 2]}, {"z": np.zeros(4)}], ids=["length", "coordinate"])
+    def test_with_attributes_refuses_what_is_not_an_attribute(self, attributed_cloud, wrong):
+        """One value per point, and never a coordinate."""
+        with pytest.raises(ValueError, match="expected 4|is a coordinate"):
+            attributed_cloud.with_attributes(**wrong)
+
     def test_a_filter_on_several_values_per_point_is_refused(self):
         """A quaternion is not in or out of a set of numbers."""
         cloud = PointCloud(np.zeros(2), np.zeros(2), np.zeros(2), rotation=np.zeros((2, 4)))

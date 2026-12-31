@@ -1,15 +1,8 @@
-"""Individual tree-top detection on a canopy height model. (Phase 4 - migrated from digital-rivers).
+"""Find individual trees on a canopy height model.
 
-Finds the individual tree tops in a canopy height model (CHM, typically a DSM minus a DTM) by Popescu & Wynne's
-(2004) variable-window local-maxima search: a cell is a tree top when it is the highest cell in a square window
-centred on it, and the window half-width grows with the cell's height, because a tall crown is wider than a short
-one and a single fixed window would either split big crowns or merge small ones.
-
-Reshaped from the digital-rivers original, which took a pyramids ``Dataset`` and returned a ``geopandas``
-``GeoDataFrame``: this core takes the CHM as a plain ``(rows, cols)`` array plus its affine ``transform`` (and an
-optional ``crs`` carried onto the result), and returns plain arrays - :class:`TreeTops`. That keeps it inside the
-GDAL-free, geopandas-free core; turning the tops into a pyramids/``GeoDataFrame`` feature set is the separate
-``[gis]`` step, alongside :mod:`pointclouds.convert`.
+:class:`TreeDetector` does the search and :func:`detect_trees` is the same as a function. The canopy height model
+(typically a surface model minus a terrain model) is a plain array with its transform, and the result plain arrays
+(:class:`TreeTops`), so this needs no GDAL. Turning the tops into features is a step for the `[gis]` extra.
 
 References:
     Popescu, S. C. & Wynne, R. H. (2004). "Seeing the trees in the forest: Using LIDAR and multispectral data
@@ -20,6 +13,7 @@ References:
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
@@ -28,7 +22,7 @@ from pyproj import CRS
 from pointclouds._crs import as_crs
 from pointclouds.geometry import Surface
 
-__all__ = ["TreeTops", "detect_trees"]
+__all__ = ["TreeDetector", "TreeTops", "detect_trees"]
 
 
 class TreeTops(NamedTuple):
@@ -54,12 +48,87 @@ class TreeTops(NamedTuple):
     crs: CRS | None
 
 
-def _default_radius(height: float) -> float:
-    """Popescu & Wynne's conifer rule of thumb for the window half-width: ``0.5 + 0.05 * height`` map units.
+@dataclass(frozen=True)
+class TreeDetector:
+    """Finds tree tops on a canopy height model by a search for local maxima.
 
-    About 5% of canopy height plus a small absolute floor, so dense low canopy still gets a usable window.
+    A cell is a top when it is the highest within a square window centred on it, and the window grows with the cell's
+    height, because a tall crown is wider than a short one (Popescu and Wynne 2004).
+
+    Attributes:
+        min_height: the lowest canopy height that can be a top.
+        radius_fn: a callable mapping a cell's height to the half-width of its window, in map units. `None` is their
+            rule for conifers, `0.5 + 0.05 * height`.
+
+    Examples:
+        - One peak on a small canopy model:
+            ```python
+            >>> import numpy as np
+            >>> canopy = np.array([[0.0, 0.0, 0.0], [0.0, 10.0, 0.0], [0.0, 0.0, 0.0]])
+            >>> tops = TreeDetector().detect(Surface(canopy, (0.0, 1.0, 0.0, 3.0, 0.0, -1.0), None))
+            >>> tops.x.tolist(), tops.y.tolist(), tops.height.tolist()
+            ([1.5], [1.5], [10.0])
+
+            ```
     """
-    return 0.5 + 0.05 * height
+
+    min_height: float = 2.0
+    radius_fn: Callable[[float], float] | None = None
+
+    def radius(self, height: float) -> float:
+        """Return the half-width of the window around a cell, in map units.
+
+        Args:
+            height: the cell's height.
+
+        Returns:
+            The half-width.
+
+        Examples:
+            - The default rule for a 20 m tree:
+                ```python
+                >>> TreeDetector().radius(20.0)
+                1.5
+
+                ```
+        """
+        return 0.5 + 0.05 * height if self.radius_fn is None else self.radius_fn(height)
+
+    def detect(self, surface: Surface) -> TreeTops:
+        """Find the tops on a canopy height model.
+
+        Args:
+            surface: the canopy heights, empty cells `NaN`, as :meth:`~pointclouds.points.PointCloud.to_grid`
+                returns them. An empty cell is never a top and never hides one.
+
+        Returns:
+            The tops, in row order; none when no cell reaches `min_height`.
+
+        Raises:
+            ValueError: when the surface's array is not two-dimensional.
+        """
+        heights, transform, crs = surface
+        heights = np.asarray(heights, dtype=np.float64)
+        if heights.ndim != 2:
+            raise ValueError(f"chm must be a 2-D (rows, cols) array; got shape {heights.shape}")
+        cell_size = abs(float(transform[1]))
+        tops = []
+        for row, col in np.argwhere(heights >= self.min_height):  # NaN fails the comparison
+            height = float(heights[row, col])
+            half = max(1, int(self.radius(height) / cell_size)) if cell_size else 1
+            window = heights[max(0, row - half) : row + half + 1, max(0, col - half) : col + half + 1]
+            if height >= np.nanmax(window):
+                tops.append((row, col))
+        at = np.array(tops, dtype=np.int64).reshape(-1, 2)
+        row, col = at[:, 0], at[:, 1]
+        return TreeTops(
+            row=row,
+            col=col,
+            height=heights[row, col],
+            x=transform[0] + (col + 0.5) * transform[1],
+            y=transform[3] + (row + 0.5) * transform[5],
+            crs=as_crs(crs),
+        )
 
 
 def detect_trees(
@@ -119,33 +188,4 @@ def detect_trees(
         chm = chm.array
     if transform is None:
         raise ValueError("transform is required when chm is an array; pass the CHM's geotransform, or a Surface")
-    chm = np.asarray(chm, dtype=np.float64)
-    if chm.ndim != 2:
-        raise ValueError(f"chm must be a 2-D (rows, cols) array; got shape {chm.shape}")
-    radius_fn = _default_radius if radius_fn is None else radius_fn
-    resolved_crs = as_crs(crs)
-
-    rows, cols = chm.shape
-    cell_size = abs(float(transform[1]))
-    candidates = np.argwhere(chm >= min_height)  # a NaN cell fails the comparison, so it is never a candidate
-
-    top_rows: list[int] = []
-    top_cols: list[int] = []
-    top_heights: list[float] = []
-    for r, c in candidates:
-        height = float(chm[r, c])
-        half = max(1, int(radius_fn(height) / cell_size)) if cell_size else 1
-        window = chm[max(0, r - half) : min(rows, r + half + 1), max(0, c - half) : min(cols, c + half + 1)]
-        if not np.isfinite(window).any():  # pragma: no cover - the window always holds the finite candidate cell
-            continue
-        if height >= float(np.nanmax(window)):
-            top_rows.append(int(r))
-            top_cols.append(int(c))
-            top_heights.append(height)
-
-    row = np.asarray(top_rows, dtype=np.int64)
-    col = np.asarray(top_cols, dtype=np.int64)
-    heights = np.asarray(top_heights, dtype=np.float64)
-    x = transform[0] + (col + 0.5) * transform[1]
-    y = transform[3] + (row + 0.5) * transform[5]
-    return TreeTops(row=row, col=col, height=heights, x=x, y=y, crs=resolved_crs)
+    return TreeDetector(min_height, radius_fn).detect(Surface(chm, transform, as_crs(crs)))

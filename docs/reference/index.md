@@ -57,6 +57,21 @@ and the column.
 
 ::: pointclouds.ops.windows
 
+## Classification
+
+A classifier gives every point an ASPRS class code. `PointCloud.classify_ground` returns the codes;
+`PointCloud.apply` returns the cloud carrying them.
+
+::: pointclouds.classify.base
+
+### Ground
+
+::: pointclouds.classify.ground
+
+### Trees
+
+::: pointclouds.classify.trees
+
 ## Triangulation and outline
 
 ::: pointclouds.ops.triangulate

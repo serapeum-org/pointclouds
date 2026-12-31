@@ -29,7 +29,7 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds._crs import as_crs
-from pointclouds.classify import ground as _ground
+from pointclouds.classify.ground import GroundClassifier
 from pointclouds.geometry import GridGeometry, Mesh, Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
@@ -914,45 +914,73 @@ class PointCloud:
     def classify_ground(
         self,
         *,
-        method: str = "zhang",
+        method: str | GroundClassifier = "zhang",
         cell_size: float = 1.0,
         window_cells: int = 5,
         slope_threshold: float = 1.0,
     ) -> np.ndarray:
         """Classify each point as ground or non-ground, returning a per-point ASPRS array.
 
-        Implements Zhang 2003's morphological top-hat filter (``method="zhang"``); see
-        :func:`pointclouds.classify.ground.classify_ground` for the algorithm and parameter detail. This returns
-        the classification rather than mutating the cloud, so a caller can inspect it or build a new cloud from
-        it (e.g. ``cloud.filter``-style selection on ``classes == 2``).
+        This returns the classes and leaves the cloud alone. To get a cloud that carries them, apply the classifier:
+        `cloud.apply(ZhangGroundClassifier(cell_size=2.0))`; see :mod:`pointclouds.classify.ground` for the methods.
 
         Args:
-            method: ``"zhang"`` (the default) or ``"axelsson"`` (not implemented).
-            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang only.
-            window_cells: the side length, in cells, of the morphological structuring element. Zhang only.
-            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang
-                only.
+            method: `"zhang"` (the default), or a :class:`~pointclouds.classify.ground.GroundClassifier`, for which
+                the arguments below are ignored. `"axelsson"` is not implemented.
+            cell_size: the edge length of the intermediate lowest-point grid, in CRS units.
+            window_cells: the side length, in cells, of the morphological window. Zhang only.
+            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang only.
 
         Returns:
-            An ``(N,)`` uint8 array of ASPRS codes - ``2`` (ground) or ``1`` (non-ground) - parallel to this
-            cloud's points.
+            An `(N,)` uint8 array of ASPRS codes - `2` (ground) or `1` (non-ground) - parallel to this cloud's points.
 
         Raises:
-            ValueError: on an unknown ``method`` or an out-of-range geometry argument.
-            NotImplementedError: when ``method="axelsson"``.
+            ValueError: on an unknown `method` or an out-of-range setting.
+            NotImplementedError: when `method="axelsson"`.
 
         Examples:
-            >>> import numpy as np
-            >>> gx, gy = np.meshgrid(np.arange(3.0), np.arange(3.0))
-            >>> cloud = PointCloud(
-            ...     x=np.append(gx.ravel(), 1.0), y=np.append(gy.ravel(), 1.0), z=np.append(np.zeros(9), 50.0)
-            ... )
-            >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
-            [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+            - A flat plane and one point 50 units above it:
+                ```python
+                >>> import numpy as np
+                >>> gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(3.0), np.arange(3.0)))
+                >>> cloud = PointCloud(x=np.append(gx, 1.0), y=np.append(gy, 1.0), z=np.append(np.zeros(9), 50.0))
+                >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
+                [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+
+                ```
         """
-        return _ground.classify_ground(
-            self, method=method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
+        classifier = GroundClassifier.parse(
+            method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
         )
+        return classifier.classify(self.records)
+
+    def with_attributes(self, **attributes: Any) -> PointCloud:
+        """Return a cloud with attributes added or replaced.
+
+        Args:
+            **attributes: attribute name to one value per point. A standard dimension is cast to its canonical dtype;
+                any other name becomes an extra dimension.
+
+        Returns:
+            A new cloud of the same class as this one, with the same points. The original is untouched and shares no
+            array with it.
+
+        Raises:
+            ValueError: when an attribute does not have one value per point, or is named `x`, `y` or `z`.
+
+        Examples:
+            - Attach a classification, then keep the ground:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(3.0), y=np.zeros(3), z=np.array([0.0, 9.0, 0.0]))
+                >>> labelled = cloud.with_attributes(classification=np.where(cloud.z > 5, 1, 2))
+                >>> labelled.filter(classification=2).x.tolist()
+                [0.0, 2.0]
+
+                ```
+        """
+        given = {name: np.array(values) for name, values in attributes.items()}
+        return self._from_records(self.records.with_columns(**given).detached_from(self.records))
 
     def to_dataset(
         self,

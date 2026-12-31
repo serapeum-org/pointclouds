@@ -13,7 +13,7 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud, detect_trees
-from pointclouds.classify.ground import classify_ground
+from pointclouds.classify.ground import ZhangGroundClassifier, classify_ground
 from pointclouds.classify.trees import TreeTops
 from pointclouds.geometry import Surface
 
@@ -81,6 +81,26 @@ class TestClassifyGround:
 
         with pytest.raises(NotImplementedError, match="[Aa]xelsson"):
             classify_ground(cloud, method="axelsson")
+
+    def test_a_classifier_can_be_handed_over_as_the_method(self):
+        """Its own settings count, not the arguments meant for a named method."""
+        cloud = _flat_ground_with_one_tall_point()
+        strict = ZhangGroundClassifier(cell_size=1.0, window_cells=3)
+
+        by_object = cloud.classify_ground(method=strict, cell_size=99.0)
+
+        np.testing.assert_array_equal(by_object, cloud.classify_ground(cell_size=1.0, window_cells=3))
+        np.testing.assert_array_equal(classify_ground(cloud, method=strict), by_object)
+
+    def test_as_an_operation_it_attaches_the_classes(self):
+        """The points are the same; the classes they had are replaced."""
+        cloud = _flat_ground_with_one_tall_point().with_attributes(classification=np.zeros(26))
+
+        out = cloud.apply(ZhangGroundClassifier(window_cells=3))
+
+        np.testing.assert_array_equal(out.classification, cloud.classify_ground(window_cells=3))
+        assert set(cloud.classification.tolist()) == {0}
+        assert len(out) == len(cloud)
 
     def test_an_unknown_method_is_refused(self):
         """Only zhang and axelsson are method names."""
