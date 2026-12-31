@@ -122,6 +122,16 @@ class TestScope:
         assert after.scope is Scope.GLOBAL
         assert before.scope is Scope.LOCAL
 
+    def test_a_transform_inside_a_stage_counts_as_well(self):
+        """A pipeline is an operation, so one that reprojects can be a stage of another."""
+        after = Pipeline((Pipeline((Pipeline((Reprojection("EPSG:4326"),)),)), Crowded(1.0)))
+        before = Pipeline((Crowded(1.0), Pipeline((Reprojection("EPSG:4326"),))))
+
+        assert after.scope is Scope.GLOBAL
+        assert before.scope is Scope.LOCAL
+        assert after.moves
+        assert not Pipeline((Crowded(1.0),)).moves
+
     def test_no_stage_changes_nothing(self, cloud):
         """An empty pipeline is a valid one: a configuration with every step switched off."""
         nothing = Pipeline(())

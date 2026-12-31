@@ -184,6 +184,14 @@ class Operation(ABC):
         """How far, in CRS units, a point's result may depend on other points when the scope is `LOCAL`."""
         return 0.0
 
+    @property
+    def moves(self) -> bool:
+        """Whether the points come out somewhere else, or in other units, than they went in.
+
+        A distance or a grid that was measured before such an operation does not fit the points after it.
+        """
+        return False
+
     @abstractmethod
     def apply(self, records: PointRecords) -> PointRecords:
         """Run the operation.
@@ -472,6 +480,11 @@ class Transform(Operation):
 
     It may drop a point it cannot place, but never adds one.
     """
+
+    @property
+    def moves(self) -> bool:
+        """Always `True`."""
+        return True
 
 
 class Resampler(Operation):
