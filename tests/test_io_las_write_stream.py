@@ -559,6 +559,37 @@ class TestWritingInParts:
 
         assert list(tmp_path.iterdir()) == []
 
+    def test_a_failed_write_leaves_the_file_that_was_there(self, records, tmp_path):
+        """It is replaced by a whole one or not at all."""
+        path = LasWriter().write(records, tmp_path / "keep.laz")
+        far = records.with_coordinates(records.x * 1e12, records.y, records.z)
+
+        with pytest.raises(OverflowError):
+            LasWriter().write(far, path, scales=(0.01,) * 3)
+
+        assert list(tmp_path.iterdir()) == [path]
+        assert len(LasReader(path).read()) == 100
+
+    def test_a_file_can_be_rewritten_from_itself(self, records, tmp_path):
+        """In chunks, so it is read while the new one is written."""
+        path = LasWriter().write(records, tmp_path / "tile.laz")
+        reader = LasReader(path)
+
+        with LasWriter().open(path, reader.read(), reader.encoding) as sink:
+            for chunk in reader.iter_chunks(30):
+                sink.write(chunk.take(chunk.column("intensity") > 30_000))
+
+        kept = LasReader(path).read().column("intensity")
+        assert len(kept) == np.count_nonzero(records.column("intensity") > 30_000)
+
+    def test_a_point_without_a_place_is_refused(self, records, tmp_path):
+        """LAS has no number for it, and it used to leave no point of the file with one."""
+        masked = records.with_coordinates(np.where(np.arange(100) == 7, np.nan, records.x), records.y, records.z)
+
+        with pytest.raises(ValueError, match="1 of 100 points have no finite place"):
+            LasWriter().write(masked, tmp_path / "out.laz")
+        assert list(tmp_path.iterdir()) == []
+
     def test_nothing_written_gives_an_empty_file(self, records, tmp_path):
         """A pipeline that kept no point still leaves a valid file."""
         with LasWriter().open(tmp_path / "none.laz", records):

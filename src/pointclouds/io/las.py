@@ -223,6 +223,9 @@ class LasSink(Sink):
 
     Built by :meth:`LasWriter.open`. The file has the attributes of the table it was opened with, and every table
     written has to carry the same ones.
+
+    It grows beside its destination, under the same name with `.part` added, and takes its place when it is finished. A
+    file that is there already is therefore replaced by a whole one or not at all, and can be the one being read.
     """
 
     def __init__(self, path: Path, header: laspy.LasHeader, attributes: tuple[str, ...]) -> None:
@@ -235,7 +238,8 @@ class LasSink(Sink):
         """
         self.path = path
         self._attributes = attributes
-        self._file = laspy.open(str(path), mode="w", header=header)
+        self._part = path.with_name(path.name + ".part")
+        self._file = laspy.open(str(self._part), mode="w", header=header, do_compress=path.suffix.lower() == ".laz")
 
     def write(self, records: PointRecords) -> None:
         """Add points to the file.
@@ -246,6 +250,7 @@ class LasSink(Sink):
         Raises:
             MissingDimensionError: when an attribute of the file is missing, or there is one the file does not have. It
                 is also a `ValueError`.
+            ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite.
             OverflowError: when a value does not fit the stored representation; see :meth:`LasWriter.open`.
         """
         if set(records.attributes) != set(self._attributes):
@@ -253,6 +258,7 @@ class LasSink(Sink):
                 f"every table written to {self.path.name!r} needs the attributes {sorted(self._attributes)}; this one "
                 f"has {sorted(records.attributes)}"
             )
+        records.require_finite()
         points = laspy.ScaleAwarePointRecord.zeros(len(records), header=self._file.header)
         points.x, points.y, points.z = records.x, records.y, records.z
         for name, values in records.attributes.items():
@@ -266,12 +272,12 @@ class LasSink(Sink):
             The path written.
         """
         self._file.close()
-        return self.path
+        return self._part.replace(self.path)
 
     def abandon(self) -> None:
         """Remove the unfinished file."""
         self._file.close()
-        self.path.unlink(missing_ok=True)
+        self._part.unlink(missing_ok=True)
 
 
 class LasWriter(ChunkedWriter):
