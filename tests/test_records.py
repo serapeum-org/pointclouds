@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import laspy
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import BBox
 from pointclouds.index import SpatialIndex
 from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 
 @pytest.fixture
@@ -530,6 +533,31 @@ class TestFromLaspy:
         assert "amplitude" not in without
         assert with_extras.column("amplitude").tolist() == [1.5, 2.5]
         assert with_extras.column("amplitude").dtype == np.float32
+
+    def test_coordinates_need_not_be_declared(self):
+        """laspy gives scaled ones whatever the format lists; taken for absent, a file would read as empty."""
+        bare = SimpleNamespace(point_format=SimpleNamespace(dimension_names=()), x=[1.0], y=[2.0], z=[3.0])
+
+        assert PointRecords.from_laspy(bare, extras=True).stack().tolist() == [[1.0, 2.0, 3.0]]
+
+    def test_an_extra_cannot_take_the_place_of_a_standard_dimension(self):
+        """A file with an extra dimension called like one would otherwise overwrite it."""
+        names = ("X", "Y", "Z", "gps_time", "Amplitude")
+        fmt = SimpleNamespace(dimension_names=names, extra_dimension_names=("gps_time", "Amplitude"))
+        source = SimpleNamespace(point_format=fmt, x=[0], y=[0], z=[0], gps_time=[7.5], Amplitude=np.array([2], "u1"))
+
+        table = PointRecords.from_laspy(source, extras=True)
+
+        assert table.names == ("x", "y", "z", "gps_time", "amplitude")
+        assert table.column("gps_time").dtype == np.float64
+
+    def test_as_a_mapping_every_name_asked_for_is_there(self):
+        """What the functions of the readers return: a dimension the file lacks is empty and of its type."""
+        arrays = PointRecords.from_laspy(_las(intensity=[7, 8])).as_dict()
+
+        assert set(arrays) == set(STANDARD)
+        assert {name: arrays[name].dtype for name in STANDARD} == {name: STANDARD[name].dtype for name in STANDARD}
+        assert (arrays["intensity"].tolist(), arrays["red"].size) == ([7, 8], 0)
 
     def test_every_array_is_an_owning_copy(self):
         """Editing the table never reaches back into the laspy source."""

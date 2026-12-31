@@ -19,7 +19,8 @@ from pointclouds.errors import (
     UnknownDimensionError,
     UnsupportedFormatError,
 )
-from pointclouds.io import _records, copc, ept, las, splat
+from pointclouds.io import copc, ept, las, splat
+from pointclouds.schema import STANDARD
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ class TestUnknownDimension:
     def test_resolve_raises_it(self):
         """The record contract refuses a non-standard name the same way."""
         with pytest.raises(UnknownDimensionError, match="unknown standard dimension"):
-            _records.resolve(("x", "elevation"))
+            STANDARD.resolve(("x", "elevation"))
 
     def test_a_reader_surfaces_it(self, sample_laz):
         """The error reaches the caller of a reader unchanged."""

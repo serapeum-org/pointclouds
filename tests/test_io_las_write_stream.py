@@ -14,11 +14,12 @@ import pytest
 
 from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
-from pointclouds.io import _records, las
+from pointclouds.io import las
 from pointclouds.io.base import Encoding
 from pointclouds.io.las import LasEncoding, LasReader, LasWriter
 from pointclouds.ops.affine import AffineTransform
 from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 ORIGIN = (155000.0, 463000.0)
 
@@ -59,7 +60,7 @@ class TestAttributeTable:
             "green",
             "blue",
             "nir",
-        } <= set(_records.CANONICAL)
+        } <= set(STANDARD)
 
     def test_a_pointcloud_exposes_every_standard_attribute(self):
         """Each standard dimension is reachable both as a named property and via the attributes mapping."""

@@ -10,6 +10,7 @@ from pointclouds import PointCloud
 from pointclouds._crs import has_vertical_axis
 from pointclouds.io import las
 from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 EXPECTED_COUNT = 400
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155038.0, 463038.0)
@@ -726,11 +727,7 @@ class TestReadWindowDimensions:
         through it onto :attr:`PointCloud.attributes`; if a name stopped being accepted the splat would break
         at a call site, and this fails loudly here instead.
         """
-        from pointclouds.io import _records
-
-        attrs = {
-            name: np.zeros(3, dtype=dtype) for name, dtype in _records.CANONICAL.items() if name not in ("x", "y", "z")
-        }
+        attrs = {name: np.zeros(3, dtype=STANDARD[name].dtype) for name in STANDARD if name not in ("x", "y", "z")}
         cloud = PointCloud(x=np.zeros(3), y=np.zeros(3), z=np.zeros(3), **attrs)
 
         assert set(cloud.attributes) == set(attrs), (

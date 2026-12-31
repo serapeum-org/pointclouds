@@ -22,11 +22,12 @@ from pyproj import CRS
 from pointclouds import PointCloud
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io import _records, copc, las
+from pointclouds.io import copc, las
 from pointclouds.io.base import Window
 from pointclouds.io.copc import CopcReader, CopcWriter
 from pointclouds.io.las import LasReader, LasWriter
 from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 #: The fixture is a 40 x 40 grid at 2 m spacing - see examples/data/make_copc_sample.py.
 EXPECTED_COUNT = 1600
@@ -175,7 +176,7 @@ class TestBoundingBoxWindow:
         """A window returns the same dimension set, dtypes and alignment as a whole-file read."""
         arrays = copc.read_window(sample_copc, bbox=CORNER_BBOX)
 
-        assert set(arrays) == set(_records.CANONICAL), "a window is keyed by every canonical dimension"
+        assert set(arrays) == set(STANDARD), "a window is keyed by every canonical dimension"
         for name in ("x", "y", "z", "intensity", "classification", "return_number", "gps_time"):
             assert arrays[name].shape == (CORNER_COUNT,), f"{name} should be full length on point format 6"
         assert arrays["red"].size == 0, "point format 6 carries no RGB, so it is empty"

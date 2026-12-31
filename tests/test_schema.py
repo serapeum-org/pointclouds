@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from pointclouds.errors import UnknownDimensionError
-from pointclouds.io import _records
 from pointclouds.schema import SPLAT, STANDARD, Dimension, Schema
 
 
@@ -197,16 +196,6 @@ class TestFromExternal:
 class TestShippedSchemas:
     """The two schemas the package defines."""
 
-    def test_the_legacy_canonical_mapping_is_the_standard_schema(self):
-        """`_records.CANONICAL` is the same table, name for name and dtype for dtype."""
-        assert list(_records.CANONICAL) == list(STANDARD)
-        assert all(np.dtype(dtype) == STANDARD[name].dtype for name, dtype in _records.CANONICAL.items())
-
-    def test_resolve_is_the_same_through_the_record_contract(self):
-        """`_records.resolve` and `STANDARD.resolve` agree, including on the default."""
-        assert _records.resolve(("Z", "Intensity")) == STANDARD.resolve(("Z", "Intensity"))
-        assert _records.resolve(None) == STANDARD.resolve(None)
-
     def test_the_splat_schema_describes_the_splat_attributes(self):
         """Four attributes, with the widths the splat readers produce."""
         assert SPLAT.names == ("scale", "rotation", "opacity", "color")
@@ -227,3 +216,25 @@ class TestShippedSchemas:
             dimension = SPLAT[name]
             assert arrays[name].dtype == dimension.dtype
             assert arrays[name].shape == ((2,) if dimension.width == 1 else (2, dimension.width))
+
+
+class TestResolvingARequest:
+    """What a caller asks a reader for, brought to the names of the schema."""
+
+    def test_nothing_said_means_everything(self):
+        """And an empty request means nothing, which is another thing."""
+        assert STANDARD.resolve(None) == STANDARD.names
+        assert STANDARD.resolve(()) == ()
+
+    def test_any_case_in_the_order_given(self):
+        """LAS spells its dimensions one way and another. A caller can rely on the order."""
+        assert STANDARD.resolve(("Z", "Intensity", "X")) == ("z", "intensity", "x")
+
+    @pytest.mark.parametrize("name", ["nosuchdim", "elevation_percentile", "HeightAboveGround"])
+    def test_a_name_it_does_not_have_is_refused(self, name):
+        """Coming back empty would hide a typo. The message lists what there is."""
+        with pytest.raises(KeyError, match="unknown standard dimension") as refused:
+            STANDARD.resolve(("x", name))
+
+        message = str(refused.value)
+        assert all(known in message for known in (name.lower(), *STANDARD.names))

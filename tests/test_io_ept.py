@@ -22,9 +22,10 @@ from pyproj import CRS
 
 from pointclouds import PointCloud
 from pointclouds.errors import MissingDimensionError, MissingExtraError
-from pointclouds.io import _records, ept
+from pointclouds.io import ept
 from pointclouds.io.base import Window
 from pointclouds.io.las import LasEncoding
+from pointclouds.schema import STANDARD
 
 EXPECTED_COUNT = 1600
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155078.0, 463078.0)
@@ -146,7 +147,7 @@ class TestBoundingBoxWindow:
         """A window returns the same dimension set, dtypes and alignment as every other reader."""
         arrays = ept.read_window(any_ept, bbox=CORNER_BBOX)
 
-        assert set(arrays) == set(_records.CANONICAL), "a window is keyed by every canonical dimension"
+        assert set(arrays) == set(STANDARD), "a window is keyed by every canonical dimension"
         for name in ("x", "y", "z", "intensity", "classification", "return_number"):
             assert arrays[name].shape == (CORNER_COUNT,), f"{name} should be full length"
         assert arrays["x"].dtype == np.float64
@@ -438,7 +439,7 @@ class TestBinaryDecoderMapsEveryStandardDimension:
 
     def test_every_declared_standard_dimension_is_read(self):
         """No standard dimension the schema declares comes back empty."""
-        requested = _records.resolve(None)
+        requested = STANDARD.resolve(None)
 
         arrays = _decode(self._node(), self.SCHEMA, requested)
 
