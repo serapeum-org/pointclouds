@@ -224,6 +224,22 @@ class TestApply:
         np.testing.assert_array_equal(together.to_structured(), operation.apply(merged).to_structured())
         assert together.crs == operation.apply(merged).crs
 
+    def test_a_survey_that_is_no_rectangle(self, tmp_path):
+        """Three tiles in an L, on a slope. What lies in the empty corner of their extent must not matter."""
+        rng, classifier = np.random.default_rng(2), PmfGroundClassifier(max_window=17.0, slope=0.1)
+        for name, east, north in (("a", 0, 0), ("b", 60, 0), ("c", 0, 60)):
+            x, y = rng.uniform(0, 60, (2, 14_400)) + [[east], [north]]
+            z = 0.4 * x + 0.3 * y + np.where((abs(x - 57) < 5) & (abs(y - 57) < 5), 6, 0)
+            PointCloud(x, y, z, intensity=np.arange(14_400)).to_file(tmp_path / f"{name}.laz")
+        catalog = Catalog.from_directory(tmp_path)
+
+        whole = classifier.apply(catalog.read().records).column("classification")
+
+        for options in ({}, {"tile_size": 47}):
+            parts = PointRecords.concatenate(list(catalog.apply(classifier, **options)))
+            order, expected = np.lexsort(parts.stack().T), np.lexsort(catalog.read().records.stack().T)
+            np.testing.assert_array_equal(parts.column("classification")[order], whole[expected])
+
     def test_the_rim_is_what_makes_it_so(self, catalog, merged, folder):
         """File by file without one, points at a border lose neighbours and are dropped."""
         alone = sum(len(SPARSE.apply(PointCloud.read_file(path).records)) for path in folder.glob("*.la[sz]"))
