@@ -43,16 +43,15 @@ from pointclouds.io import _records
 
 __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
 
-#: EPT schema dimension names (case-insensitive) mapped onto this package's canonical lower-case names. A name
-#: EPT carries but this package does not map (``Red``, ``GpsTime``, ...) is simply not read.
-_SCHEMA_ALIASES: dict[str, str] = {
-    "x": "x",
-    "y": "y",
-    "z": "z",
-    "intensity": "intensity",
-    "classification": "classification",
-    "returnnumber": "return_number",
-}
+#: EPT schema dimension names (lower-cased) mapped onto this package's canonical names. EPT spells a dimension in
+#: PascalCase (`ReturnNumber`, `GpsTime`) where this package uses snake_case (`return_number`, `gps_time`), so the
+#: map is derived from the canonical table by dropping the underscores - every standard dimension a schema declares
+#: is read, and a dimension added to the table is picked up here without a second list to keep in step.
+#:
+#: `scan_angle` is left out on purpose. EPT's angle dimension is PDAL's `ScanAngleRank`, in whole degrees; this
+#: package's `scan_angle` is the LAS 1.4 field in 0.006-degree increments, and reading one as the other would
+#: silently rescale it (see `pointclouds.io._records.CANONICAL`). A schema name with no canonical home is not read.
+_SCHEMA_ALIASES: dict[str, str] = {name.replace("_", ""): name for name in _records.CANONICAL if name != "scan_angle"}
 
 #: NumPy dtype for each EPT schema ``{type, size}`` pair. EPT types are ``signed`` / ``unsigned`` / ``float``.
 _NUMPY_TYPES: dict[tuple[str, int], type] = {

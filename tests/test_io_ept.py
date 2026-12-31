@@ -340,17 +340,68 @@ class TestBinaryDecoderUnits:
         assert arrays["intensity"].dtype == np.uint16
 
     def test_a_schema_dimension_this_package_does_not_map_is_ignored(self):
-        """An EPT dimension with no canonical home (GpsTime) is simply not returned, not an error."""
+        """An EPT dimension with no canonical home (OriginId) is simply not returned, not an error."""
         schema = [
             {"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0},
-            {"name": "GpsTime", "type": "float", "size": 8},
+            {"name": "OriginId", "type": "float", "size": 8},
         ]
-        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("GpsTime", "<f8")]))
+        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("OriginId", "<f8")]))
 
         arrays = ept._decode_binary(record.tobytes(), schema, ("x",))
 
         assert set(arrays) == {"x"}
         assert arrays["x"].tolist() == [3.0]
+
+
+class TestBinaryDecoderMapsEveryStandardDimension:
+    """A binary node carries whatever its schema declares, exactly as a laszip node does."""
+
+    SCHEMA = [
+        {"name": "X", "type": "float", "size": 8},
+        {"name": "Y", "type": "float", "size": 8},
+        {"name": "Z", "type": "float", "size": 8},
+        {"name": "Intensity", "type": "unsigned", "size": 2},
+        {"name": "ReturnNumber", "type": "unsigned", "size": 1},
+        {"name": "NumberOfReturns", "type": "unsigned", "size": 1},
+        {"name": "Classification", "type": "unsigned", "size": 1},
+        {"name": "UserData", "type": "unsigned", "size": 1},
+        {"name": "PointSourceId", "type": "unsigned", "size": 2},
+        {"name": "GpsTime", "type": "float", "size": 8},
+        {"name": "Red", "type": "unsigned", "size": 2},
+        {"name": "Green", "type": "unsigned", "size": 2},
+        {"name": "Blue", "type": "unsigned", "size": 2},
+        {"name": "Nir", "type": "unsigned", "size": 2},
+    ]
+
+    def _node(self) -> bytes:
+        """Two records with a distinct value in every field, packed the way the schema says."""
+        records = np.zeros(2, dtype=ept._binary_dtype(self.SCHEMA))
+        for offset, entry in enumerate(self.SCHEMA):
+            records[entry["name"]] = [offset + 1, offset + 2]
+        return records.tobytes()
+
+    def test_every_declared_standard_dimension_is_read(self):
+        """No standard dimension the schema declares comes back empty."""
+        requested = _records.resolve(None)
+
+        arrays = ept._decode_binary(self._node(), self.SCHEMA, requested)
+
+        declared = {"x", "y", "z", "intensity", "return_number", "number_of_returns", "classification",
+                    "user_data", "point_source_id", "gps_time", "red", "green", "blue", "nir"}  # fmt: skip
+        assert {name for name in requested if arrays[name].size} == declared
+        assert arrays["gps_time"].tolist() == [10.0, 11.0]
+        assert arrays["point_source_id"].tolist() == [9, 10]
+        assert arrays["nir"].dtype == np.uint16
+
+    def test_the_legacy_scan_angle_rank_is_not_mapped_onto_scan_angle(self):
+        """`ScanAngleRank` is in whole degrees; mapping it onto the 0.006-degree `scan_angle` would rescale it."""
+        schema = [*self.SCHEMA[:3], {"name": "ScanAngleRank", "type": "float", "size": 4}]
+        records = np.zeros(1, dtype=ept._binary_dtype(schema))
+        records["ScanAngleRank"] = 12.0
+
+        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "scan_angle"))
+
+        assert arrays["scan_angle"].size == 0
 
 
 class TestUnknownDataType:
