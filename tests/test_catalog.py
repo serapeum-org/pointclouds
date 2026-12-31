@@ -159,8 +159,9 @@ class TestReading:
         indexed = Catalog([sample_copc, EptReader(sample_ept)])
 
         assert indexed.window(indexed.bounds, resolution=50).count == 200
+        plain = Catalog.from_directory(folder)
         with pytest.raises(ValueError, match="a.las has no index"):
-            Catalog.from_directory(folder).window((155_000, 463_000, 155_200, 463_200), resolution=5)
+            plain.window((155_000, 463_000, 155_200, 463_200), resolution=5)
 
 
 class TestTiles:

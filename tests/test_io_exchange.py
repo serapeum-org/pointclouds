@@ -46,8 +46,9 @@ class TestEveryFormat:
         """Text has none: a dimension of its own comes back in 64 bits."""
         back = PointCloud.read_file(cloud.to_file(tmp_path / f"cloud{suffix}"))
 
-        own = (np.float32, np.int32) if suffix in (".ply", ".pcd") else (np.float64, np.float64)
-        assert (back.attributes["amplitude"].dtype, back.attributes["track"].dtype) == own
+        amplitude, track = (np.float32, np.int32) if suffix in (".ply", ".pcd") else (np.float64, np.float64)
+        assert back.attributes["amplitude"].dtype == amplitude
+        assert back.attributes["track"].dtype == track
         assert back.classification.dtype == np.uint8
 
     def test_only_coordinates(self, tmp_path, suffix):

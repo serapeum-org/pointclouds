@@ -230,8 +230,9 @@ class TestChunkedWriter:
 
     def test_a_sink_that_failed_is_not_finished(self, table):
         """An error in the block leaves no file that looks complete."""
-        with pytest.raises(RuntimeError, match="half way"), MemoryWriter().open("half.mem", table) as sink:
-            sink.write(table)
+        sink = MemoryWriter().open("half.mem", table)
+        sink.write(table)
+        with pytest.raises(RuntimeError, match="half way"), sink:
             raise RuntimeError("half way")
 
         assert "half.mem" not in DISK
@@ -276,8 +277,9 @@ class TestFormatRegistry:
     def test_a_name_belongs_to_one_format(self, formats):
         """Registering another under it is a mistake; the same one again is not."""
         formats.register(MEMORY)
+        other = Format("memory", frozenset({".other"}), WholeReader)
         with pytest.raises(ValueError, match="'memory' is already"):
-            formats.register(Format("memory", frozenset({".other"}), WholeReader))
+            formats.register(other)
 
     def test_the_names_are_listed(self, formats):
         """In the order they were registered, which is the order they are asked in."""
@@ -355,8 +357,9 @@ class TestEncoding:
 @pytest.mark.parametrize("interface", [Reader, ChunkedReader, WindowedReader, Writer, ChunkedWriter, Sink])
 def test_an_interface_cannot_be_used_by_itself(interface):
     """Only a format can."""
+    source = ["somewhere"] if issubclass(interface, Reader) else []
     with pytest.raises(TypeError, match="abstract"):
-        interface("somewhere") if issubclass(interface, Reader) else interface()
+        interface(*source)
 
 
 class TestOpen:
@@ -438,9 +441,8 @@ class TestUnfinished:
         path = tmp_path / "notes.txt"
         path.write_text("old")
 
-        with pytest.raises(OSError, match="disk full"), Unfinished(path) as part:
-            part.write_text("ne")
-            raise OSError("disk full")
+        with pytest.raises(UnicodeEncodeError), Unfinished(path) as part:
+            part.write_text("new \u00e9", encoding="ascii")
 
         assert [file.name for file in tmp_path.iterdir()] == ["notes.txt"]
         assert path.read_text() == "old"

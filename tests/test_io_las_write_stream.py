@@ -630,8 +630,9 @@ class TestWritingInParts:
 
     def test_a_failed_write_leaves_no_file(self, records, tmp_path):
         """Half a file would read as a whole one."""
-        with pytest.raises(RuntimeError, match="half way"), LasWriter().open(tmp_path / "half.laz", records) as sink:
-            sink.write(records)
+        sink = LasWriter().open(tmp_path / "half.laz", records)
+        sink.write(records)
+        with pytest.raises(RuntimeError, match="half way"), sink:
             raise RuntimeError("half way")
 
         assert list(tmp_path.iterdir()) == []
