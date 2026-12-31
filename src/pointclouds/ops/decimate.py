@@ -216,6 +216,9 @@ class VoxelSample(Sampler, kind="sample.voxel"):
 
         Returns:
             The sorted indices of the points to keep.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         if not len(records):
             return np.empty(0, dtype=np.intp)
@@ -227,9 +230,11 @@ class VoxelSample(Sampler, kind="sample.voxel"):
 class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
     """Replaces the points in each occupied cube by one at their mean position.
 
-    An attribute stored as fractions is averaged too. The mean of whole numbers would be a class or a return number no
-    point has, so those are taken from the member nearest the centre. The grid is that of :class:`VoxelSample`, and
-    the new points are listed in the order of the first member of each cube.
+    An attribute stored as fractions is averaged too, each component of a vector on its own. That suits a colour or a
+    scale but not the `rotation` of a splat cloud, as the mean of quaternions is no rotation; thin such a cloud with
+    :class:`VoxelSample`. The mean of whole numbers would be a class or a return number no point has, so those are taken
+    from the member nearest the centre. The grid is that of :class:`VoxelSample`, and the new points are listed in the
+    order of the first member of each cube.
 
     Attributes:
         size: the cube's edge length, in CRS units.
@@ -265,6 +270,9 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
 
         Returns:
             The new table.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         if not len(records):
             return records.copy()
@@ -335,6 +343,9 @@ class PoissonSample(Sampler, kind="sample.poisson"):
 
         Returns:
             The sorted indices of the points to keep.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         xyz, index = records.stack(), records.index(3)
         kept = []
@@ -386,6 +397,9 @@ class FarthestPointSample(Sampler, kind="sample.farthest"):
 
         Returns:
             The sorted indices of the points to keep.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         keep = min(int(self.target), len(records))
         if not keep:

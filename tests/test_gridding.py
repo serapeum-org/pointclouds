@@ -219,8 +219,8 @@ class TestGridder:
         @dataclass(frozen=True)
         class Spread(Reducer, name="test_spread"):
             def reduce(self, contributions, ngroups, nodata=np.nan):
-                high, low = (r.reduce(contributions, ngroups, nodata) for r in (Max(), Min()))
-                return high - low
+                spread = Max().reduce(contributions, ngroups) - Min().reduce(contributions, ngroups)
+                return np.where(np.isnan(spread), nodata, spread)
 
         cloud = PointCloud._from_records(table)
 
@@ -229,6 +229,8 @@ class TestGridder:
         expected = cloud.to_grid(cell_size=5, aggregate="max").array - cloud.to_grid(cell_size=5, aggregate="min").array
         np.testing.assert_array_equal(by_object, expected)
         np.testing.assert_array_equal(cloud.to_grid(cell_size=5, aggregate="test_spread").array, expected)
+        beside = cloud.to_grid(cell_size=5, aggregate="test_spread", bounds=(-10, 0, 0, 5), nodata=-9999)
+        assert beside.array.tolist() == [[-9999.0, -9999.0]], "an empty cell holds nodata, not a difference of two"
 
 
 class TestGridChunks:

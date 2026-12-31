@@ -58,7 +58,7 @@ class CloudDistance(Annotator, scope=Scope.POINT):
             The new columns by name, one value per point.
 
         Raises:
-            ValueError: when the two clouds are in different CRSs.
+            ValueError: when the two clouds are in different CRSs, or a point has a coordinate that is not finite.
         """
         if self.reference.crs is not None and records.crs is not None and self.reference.crs != records.crs:
             raise ValueError(f"the reference is in {self.reference.crs} and the points are in {records.crs}")

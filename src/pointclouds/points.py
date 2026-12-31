@@ -969,7 +969,8 @@ class PointCloud:
         Raises:
             ValueError: on a non-positive `cell_size`; a non-positive-area extent (a degenerate `bounds`, or
                 the default extent of a flat cloud whose points share a single x or a single y); an unknown
-                `mode`; an unrecognised `aggregate`; or a `dimension` with several values per point.
+                `mode`; a `radius` that is not positive with `mode="radius"`; an unrecognised `aggregate`; or a
+                `dimension` with several values per point.
             MissingDimensionError: when `dimension` is a standard dimension this cloud does not carry. It is also a
                 `ValueError`.
             UnknownDimensionError: when `dimension` is neither a column of this cloud nor a standard dimension. It is
@@ -1103,8 +1104,8 @@ class PointCloud:
 
         Raises:
             ModuleNotFoundError: when pyramids is not installed (names the `[gis]` extra).
-            ValueError: for a non-positive `cell_size`, an empty extent, an unknown `mode` or an
-                unrecognised `aggregate`.
+            ValueError: for a non-positive `cell_size`, an empty extent, an unknown `mode`, a `radius` that is not
+                positive with `mode="radius"`, or an unrecognised `aggregate`.
 
         Examples:
             - Grid to a raster and read its CRS (needs the `[gis]` extra):

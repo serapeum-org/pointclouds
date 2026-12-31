@@ -14,7 +14,8 @@ class line; it is then accepted by name wherever an aggregate is, and as an obje
 @dataclass(frozen=True)
 class Spread(Reducer, name="spread"):
     def reduce(self, contributions, ngroups, nodata=np.nan):
-        return Max().reduce(contributions, ngroups, nodata) - Min().reduce(contributions, ngroups, nodata)
+        spread = Max().reduce(contributions, ngroups) - Min().reduce(contributions, ngroups)
+        return np.where(np.isnan(spread), nodata, spread)
 ```
 """
 

@@ -130,7 +130,7 @@ def to_dataset(
     Raises:
         MissingExtraError: when pyramids is not installed (names the `[gis]` extra).
         ValueError: propagated from `to_grid` for a non-positive `cell_size`, an empty extent, an unknown
-            `mode` or an unrecognised `aggregate`.
+            `mode`, a `radius` that is not positive with `mode="radius"`, or an unrecognised `aggregate`.
 
     Examples:
         - Grid to a 2 x 2 raster (needs the `[gis]` extra):

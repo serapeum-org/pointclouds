@@ -64,8 +64,8 @@ class HeightAboveGround(Annotator, kind="height.ground"):
 
         Raises:
             MissingDimensionError: when the points have no classification.
-            ValueError: when none of them is ground, or `"rbf"` has no surface through those that are, such as points
-                all on one line.
+            ValueError: when none of them is ground, a point has a coordinate that is not finite, or `"rbf"` has no
+                surface through the ground points, such as points all on one line.
         """
         if not len(records):
             return {"height_above_ground": np.empty(0)}
@@ -95,7 +95,9 @@ class HeightAboveTerrain(Annotator, scope=Scope.POINT):
 
     Attributes:
         terrain: the terrain heights, as :meth:`~pointclouds.points.PointCloud.to_grid` returns them. A point off
-            the surface, or over an empty cell, gets `NaN`.
+            the surface, or over an empty cell, gets `NaN`. Empty cells have to be `NaN`, which they are unless
+            `to_grid` was given another `nodata`: a surface does not say which number means "empty", so -9999 would be
+            taken for a height.
 
     Examples:
         - A flat terrain at 100, and a point outside it:

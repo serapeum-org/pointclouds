@@ -145,6 +145,9 @@ class ZhangGroundClassifier(GroundClassifier, kind="classify.ground.zhang"):
 
         Returns:
             `(N,)` uint8 array of ASPRS class codes.
+
+        Raises:
+            ValueError: when a point has an x or y that is not finite. One without a height is not ground.
         """
         from scipy.ndimage import grey_opening
 
@@ -251,6 +254,9 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
 
         Returns:
             `(N,)` uint8 array of ASPRS class codes.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         from scipy.ndimage import maximum_filter, minimum_filter
 
@@ -343,6 +349,9 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
 
         Returns:
             `(N,)` uint8 array of ASPRS class codes.
+
+        Raises:
+            ValueError: when a point has a coordinate that is not finite.
         """
         if not len(records):
             return np.empty(0, dtype=np.uint8)
