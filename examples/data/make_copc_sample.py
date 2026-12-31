@@ -267,6 +267,11 @@ def write(path: Path) -> int:
         centre, halfsize, spacing, start_of_first_evlr + EVLR_HEADER_SIZE, len(entries)
     )
 
+    # A LAZ block starts with the place of its chunk table, counted from the start of the file. The compressor wrote
+    # to a buffer of its own, so it counted from the start of the block.
+    (table,) = struct.unpack_from("<q", point_data)
+    point_data = struct.pack("<q", offset_to_point_data + table) + point_data[8:]
+
     out = io.BytesIO()
     header.write_to(out, ensure_same_size=True)
     out.write(point_data)
