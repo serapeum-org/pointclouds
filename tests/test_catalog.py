@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -293,11 +295,22 @@ class TestElsewhere:
 
     def test_in_other_processes(self, catalog, merged):
         """Where everything has to be sent, there and back."""
-        with ProcessPoolExecutor(2) as pool:
+        with ProcessPoolExecutor(2, mp_context=multiprocessing.get_context("spawn")) as pool:
             together = PointRecords.concatenate(list(catalog.apply(Pipeline((GROUND, SPARSE)), executor=pool)))
 
         expected = Pipeline((GROUND, SPARSE)).apply(merged)
         np.testing.assert_array_equal(together.to_structured(), expected.to_structured())
+
+    def test_a_pool_that_forks_is_refused(self, catalog):
+        """It is what Linux has by default before Python 3.14, and it hung once the parent had read a LAZ file.
+
+        Windows cannot make one, so a pool that says it is one stands in for it.
+        """
+        with ThreadPoolExecutor(1) as pool:
+            pool._mp_context = SimpleNamespace(get_start_method=lambda: "fork")
+
+            with pytest.raises(ValueError, match="process pool that forks can wait forever.*get_context\\('spawn'\\)"):
+                catalog.apply(GROUND, executor=pool)
 
     def test_no_more_is_handed_out_than_is_taken(self, catalog, monkeypatch):
         """Results would pile up otherwise. What was not taken is called off."""

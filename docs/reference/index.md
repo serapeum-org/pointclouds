@@ -23,8 +23,20 @@ dtm = catalog.to_grid(cell_size=1.0, aggregate="min", operation=ground)
 catalog.to_file("ground.laz", ground)
 ```
 
-`apply`, `to_file` and `to_grid` take an `executor`, such as a `concurrent.futures.ProcessPoolExecutor`, to work on
-several files at a time. An operation that has to see the whole cloud is refused.
+`apply`, `to_file` and `to_grid` take an `executor`, to work on several files at a time:
+
+```python
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
+
+if __name__ == "__main__":
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as pool:
+        catalog.to_file("ground.laz", ground, executor=pool)
+```
+
+A pool that forks its processes, which is the default on Linux before Python 3.14, is refused: the threads that
+decompress LAZ do not survive a fork, and the work would never end. An operation that has to see the whole cloud is
+refused as well.
 
 ::: pointclouds.catalog
 

@@ -533,7 +533,9 @@ class Catalog:
             tile_size: work on squares of this side and not on whole files, for files that are too large to be in
                 memory. The results then come square by square. It has no effect on an operation that works in chunks.
             executor: where to do the work, such as a :class:`~concurrent.futures.ProcessPoolExecutor`; `None` for here.
-                The results are the same and come in the same order.
+                The results are the same and come in the same order. On Linux before Python 3.14 a process pool forks
+                unless it is told not to, which does not go with the threads that decompress LAZ. Give it
+                `mp_context=multiprocessing.get_context("spawn")` there.
 
         Returns:
             An iterator over the results. Without `tile_size` they are, one after another, what the operation gives for
@@ -541,7 +543,7 @@ class Catalog:
             :class:`~pointclouds.io.base.Sink` of a file, which :meth:`to_grid` and :meth:`to_file` do.
 
         Raises:
-            ValueError: at once, when the operation has to see the whole cloud.
+            ValueError: at once, when the operation has to see the whole cloud, or the executor forks.
 
         Examples:
             - Leave out a point with no other near it, in a line that is cut in two:
@@ -561,6 +563,13 @@ class Catalog:
             raise ValueError(
                 f"{operation.label} has to see the whole cloud, so it cannot run on a part of it; if everything fits "
                 "in memory, use catalog.read().apply(...)"
+            )
+        # The start method is known only to the pool; one that has no such attribute does not fork.
+        context = getattr(executor, "_mp_context", None)
+        if context is not None and context.get_start_method() == "fork":
+            raise ValueError(
+                "a process pool that forks can wait forever: the threads that decompress LAZ do not survive a fork; "
+                "create it with mp_context=multiprocessing.get_context('spawn')"
             )
         parts: Iterable[Tile | _WholeFile]
         if operation.scope is Scope.POINT:
