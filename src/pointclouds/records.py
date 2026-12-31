@@ -659,15 +659,15 @@ but not others; give every cloud the dimension, or none
     def index(self, dims: int = 2) -> SpatialIndex:
         """Return a spatial index over the points, built on first use and kept.
 
-        The index does not follow an edit made to the coordinate arrays in place; take a :meth:`copy` to get a
-        table whose index is built afresh.
+        An edit made to the coordinate arrays in place is noticed the next time the index is asked for, which then
+        builds it again. An index already handed out keeps answering for the coordinates it was built from.
 
         Args:
             dims: `2` to index `(x, y)`, the neighbourhoods gridding uses, or `3` to index `(x, y, z)`.
 
         Returns:
-            The :class:`~pointclouds.index.SpatialIndex`. Asking again for the same `dims` returns the same
-            object, so several operations on one table share one tree.
+            The :class:`~pointclouds.index.SpatialIndex`. While the coordinates stay as they are, asking again for
+            the same `dims` returns the same object, so several operations on one table share one tree.
 
         Raises:
             ValueError: when `dims` is neither `2` nor `3`.
@@ -686,10 +686,13 @@ but not others; give every cloud the dimension, or none
         """
         if dims not in (2, 3):
             raise ValueError(f"dims must be 2 or 3; got {dims!r}")
-        if dims not in self._index:
-            axes = (self._x, self._y) if dims == 2 else (self._x, self._y, self._z)
-            self._index[dims] = SpatialIndex(np.column_stack(axes))
-        return self._index[dims]
+        axes = np.column_stack((self._x, self._y) if dims == 2 else (self._x, self._y, self._z))
+        held = self._index.get(dims)
+        # Comparing the coordinates is a single pass over them; building the tree is far more. Without the check, a
+        # caller who shifts `x` in place would silently get neighbours from where the points used to be.
+        if held is None or not np.array_equal(held.coordinates, axes):
+            held = self._index[dims] = SpatialIndex(axes)
+        return held
 
     # ------------------------------------------------------------------ in and out of other shapes
 

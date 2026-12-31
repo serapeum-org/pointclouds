@@ -83,6 +83,21 @@ class SpatialIndex:
         """
         return int(self._tree.m)
 
+    @property
+    def coordinates(self) -> np.ndarray:
+        """The `(N, d)` coordinates the index was built from.
+
+        Examples:
+            - One row per indexed point:
+                ```python
+                >>> import numpy as np
+                >>> SpatialIndex(np.array([[1.0, 2.0], [3.0, 4.0]])).coordinates.tolist()
+                [[1.0, 2.0], [3.0, 4.0]]
+
+                ```
+        """
+        return np.asarray(self._tree.data)
+
     def nearest(self, targets: np.ndarray, k: int = 1) -> tuple[np.ndarray, np.ndarray]:
         """Find the `k` indexed points closest to each target.
 

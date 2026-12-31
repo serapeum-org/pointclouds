@@ -443,6 +443,20 @@ class TestIndex:
         assert records.index(3) is not records.index(2)
         assert (records.index(2).dims, records.index(3).dims) == (2, 3)
 
+    @pytest.mark.parametrize("dims", [2, 3])
+    def test_an_edit_in_place_is_noticed(self, records, dims):
+        """Shifting the points and asking again must not find them where they used to be."""
+        before = records.index(dims)
+
+        records.x[:] += 100.0
+        after = records.index(dims)
+
+        distance, _ = after.nearest(after.coordinates)
+        np.testing.assert_array_equal(after.coordinates[:, 0], records.x)
+        assert after is not before
+        assert distance.max() == 0.0
+        assert records.index(dims) is after, "with nothing changed since, the tree is kept"
+
     def test_the_index_is_over_this_tables_points(self, records):
         """The nearest point to a table point is that point."""
         _, nearest = records.index().nearest(np.column_stack([records.x, records.y]))
