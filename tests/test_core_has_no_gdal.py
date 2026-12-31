@@ -1,7 +1,7 @@
 """The core must import and work with no pyramids and no GDAL installed.
 
-This is the automated guard for the package's defining constraint: only ``pointclouds.convert`` may touch
-pyramids/GDAL, and only when the ``[gis]`` extra is present. If these imports start pulling GDAL, the core stops
+This is the automated guard for the package's defining constraint: only `pointclouds.convert` may touch
+pyramids/GDAL, and only when the `[gis]` extra is present. If these imports start pulling GDAL, the core stops
 installing on platforms pyramids has no wheel for - which is the whole reason the dependency is optional.
 """
 

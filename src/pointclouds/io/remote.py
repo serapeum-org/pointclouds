@@ -70,6 +70,15 @@ class Url:
 
         Raises:
             MissingExtraError: when the `[cloud]` extra is not installed.
+
+        Examples:
+            - The filesystem keeps what was fetched:
+                ```python
+                >>> fs, path = Url("memory://tiles/a.laz").locate()  # doctest: +SKIP
+                >>> fs.exists(path)  # doctest: +SKIP
+                False
+
+                ```
         """
         try:
             import fsspec
@@ -89,6 +98,15 @@ class Url:
 
         Raises:
             MissingExtraError: when the `[cloud]` extra is not installed.
+
+        Examples:
+            - The first bytes of a file on a server:
+                ```python
+                >>> with Url("https://host/a.copc.laz").open() as handle:  # doctest: +SKIP
+                ...     handle.read(4)
+                b'LASF'
+
+                ```
         """
         fs, path = self.locate()
         return fs.open(path, "rb")

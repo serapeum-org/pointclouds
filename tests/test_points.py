@@ -384,7 +384,7 @@ class TestToArray:
         assert tiny_cloud.to_array().shape == (4, 3)
 
     def test_dimension_names_are_case_insensitive(self, tiny_cloud):
-        """The names ``X`` and ``x`` select the same dimension."""
+        """The names `X` and `x` select the same dimension."""
         assert np.array_equal(tiny_cloud.to_array(("X", "Z")), tiny_cloud.to_array(("x", "z")))
 
     def test_attributes_can_be_stacked_too(self, tiny_cloud):
@@ -685,10 +685,10 @@ class TestHasVerticalAxis:
         Args:
             code: the EPSG code to inspect.
             expected: whether the CRS should be reported as carrying height.
-            operand: which clause of ``is_compound or is_vertical or naxes >= 3`` drives the answer.
+            operand: which clause of `is_compound or is_vertical or naxes >= 3` drives the answer.
 
         Test scenario:
-            Compound, pure-vertical and 3-D CRSs report ``True``; plain 2-D horizontal CRSs report ``False``.
+            Compound, pure-vertical and 3-D CRSs report `True`; plain 2-D horizontal CRSs report `False`.
         """
         from pyproj import CRS
 
@@ -723,7 +723,7 @@ class TestReadWindowDimensions:
     def test_the_constructor_accepts_every_canonical_attribute_by_keyword(self):
         """`cls(crs=crs, **arrays)` relies on the constructor taking each canonical dimension as a keyword.
 
-        The constructor captures ``**attributes``, so every canonical non-coordinate dimension round-trips
+        The constructor captures `**attributes`, so every canonical non-coordinate dimension round-trips
         through it onto :attr:`PointCloud.attributes`; if a name stopped being accepted the splat would break
         at a call site, and this fails loudly here instead.
         """

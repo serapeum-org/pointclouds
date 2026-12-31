@@ -27,7 +27,14 @@ class PcdReader(WholeReader):
     """
 
     def _decode(self) -> PointRecords:
-        """Read the header and the points behind it."""
+        """Read the header and the points behind it.
+
+        Returns:
+            The points.
+
+        Raises:
+            UnsupportedFormatError: when the header is not whole, the data is compressed, or the file ends early.
+        """
         path = Path(self.source)
         with open(path, "rb") as handle:
             header, comments = self._header(handle, path.name)
@@ -56,7 +63,18 @@ class PcdReader(WholeReader):
 
     @staticmethod
     def _header(handle: Any, name: str) -> tuple[dict[str, list[str]], list[str]]:
-        """Read up to the `DATA` line; return the values of each entry, and the comments."""
+        """Read up to the `DATA` line; return the values of each entry, and the comments.
+
+        Args:
+            handle: the open file, at its start.
+            name: its name, for a message.
+
+        Returns:
+            The values of each entry by its name, and the comments without their mark.
+
+        Raises:
+            UnsupportedFormatError: when an entry that is needed is missing.
+        """
         header: dict[str, list[str]] = {}
         comments = []
         for raw in handle:
@@ -74,7 +92,18 @@ class PcdReader(WholeReader):
 
     @staticmethod
     def _record(header: Mapping[str, list[str]], name: str) -> np.dtype:
-        """Return the dtype of a point. A field called `_` is padding; each gets a name of its own."""
+        """Return the dtype of a point. A field called `_` is padding; each gets a name of its own.
+
+        Args:
+            header: the entries of the header.
+            name: the name of the file, for a message.
+
+        Returns:
+            A structured dtype with a field per dimension.
+
+        Raises:
+            UnsupportedFormatError: when the entries do not describe the same number of fields.
+        """
         fields, sizes, kinds = header["FIELDS"], header["SIZE"], header["TYPE"]
         counts = header.get("COUNT", ["1"] * len(fields))
         if not len(fields) == len(sizes) == len(kinds) == len(counts):

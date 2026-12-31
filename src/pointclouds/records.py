@@ -1120,7 +1120,14 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
 
 
 def _require_pandas() -> Any:
-    """Import pandas, or raise a hint that names the extra."""
+    """Import pandas, or raise a hint that names the extra.
+
+    Returns:
+        The module.
+
+    Raises:
+        MissingExtraError: when it is not installed.
+    """
     try:
         import pandas
     except ModuleNotFoundError as exc:

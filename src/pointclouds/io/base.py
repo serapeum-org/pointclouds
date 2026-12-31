@@ -104,13 +104,61 @@ class FileObject(Protocol):
     """
 
     def read(self, size: int = -1) -> bytes:
-        """Read up to `size` bytes, all that remain when it is negative."""
+        """Read up to `size` bytes, all that remain when it is negative.
+
+        Args:
+            size: how many bytes at most.
+
+        Returns:
+            The bytes; fewer than asked for at the end.
+
+        Examples:
+            - As any file does:
+                ```python
+                >>> import io
+                >>> io.BytesIO(b"LASF").read(2)
+                b'LA'
+
+                ```
+        """
 
     def seek(self, offset: int, whence: int = 0) -> int:
-        """Move to an offset and return the new position."""
+        """Move to an offset and return the new position.
+
+        Args:
+            offset: how far.
+            whence: from where: `0` the start, `1` the position, `2` the end.
+
+        Returns:
+            The new position, from the start.
+
+        Examples:
+            - To the end:
+                ```python
+                >>> import io
+                >>> io.BytesIO(b"LASF").seek(0, 2)
+                4
+
+                ```
+        """
 
     def tell(self) -> int:
-        """Return the position."""
+        """Return the position.
+
+        Returns:
+            The position, from the start.
+
+        Examples:
+            - After reading three bytes:
+                ```python
+                >>> import io
+                >>> handle = io.BytesIO(b"LASF")
+                >>> _ = handle.read(3)
+                >>> handle.tell()
+                3
+
+                ```
+        """
 
 
 class Encoding:
@@ -129,6 +177,15 @@ class Encoding:
 
         Returns:
             `None`, for a format that does not say otherwise: the writer chooses.
+
+        Examples:
+            - A LAS file keeps a step that is finer than a centimetre:
+                ```python
+                >>> from pointclouds.io.las import LasEncoding
+                >>> LasEncoding((0.001, 0.001, 1.0), (5.0, 5.0, 0.0)).after_moving()
+                LasEncoding(scales=(0.001, 0.001, 0.01), offsets=None)
+
+                ```
         """
         return None
 
@@ -140,6 +197,16 @@ class Encoding:
 
         Returns:
             This one when both are equal, and otherwise `None` for a format that does not say otherwise.
+
+        Examples:
+            - A finer step wins, and an encoding nobody can compare it with leaves the choice to the writer:
+                ```python
+                >>> from pointclouds.io.las import LasEncoding
+                >>> survey = LasEncoding((0.001, 0.001, 0.001))
+                >>> survey.merged_with(LasEncoding((0.01, 0.01, 0.01))) == survey, survey.merged_with(Encoding())
+                (True, None)
+
+                ```
         """
         return self if self == other else None
 
@@ -152,6 +219,15 @@ class Encoding:
 
         Returns:
             The encodings merged one after the other; `None` when no cloud has one.
+
+        Examples:
+            - The finest step of three files:
+                ```python
+                >>> from pointclouds.io.las import LasEncoding
+                >>> Encoding.common(LasEncoding((step, step, step)) for step in (0.01, 0.001, 0.1)).scales
+                (0.001, 0.001, 0.001)
+
+                ```
         """
         parts = list(encodings)
         known = [part for part in parts if part is not None]
@@ -301,6 +377,17 @@ class Reader(ABC):
 
         Returns:
             `True`, unless the format has to look inside: a `.laz` file may or may not have the octree of COPC.
+
+        Examples:
+            - Both are `.laz` files:
+                ```python
+                >>> from pointclouds.io.copc import CopcReader
+                >>> CopcReader.reads("examples/data/sample.copc.laz")  # doctest: +SKIP
+                True
+                >>> CopcReader.reads("examples/data/sample.laz")  # doctest: +SKIP
+                False
+
+                ```
         """
         return True
 
@@ -310,7 +397,20 @@ class Reader(ABC):
 
     @cached_property
     def header(self) -> Header | None:
-        """What the source says about itself, read on first use and kept; `None` for a format without a header."""
+        """What the source says about itself, read on first use and kept; `None` for a format without a header.
+
+        Returns:
+            The header, whose class is the format's own.
+
+        Examples:
+            - The points stay where they are:
+                ```python
+                >>> from pointclouds.io.las import LasReader
+                >>> LasReader("examples/data/sample.laz").header.count  # doctest: +SKIP
+                400
+
+                ```
+        """
         return self._read_header()
 
     @property
@@ -331,6 +431,15 @@ class Reader(ABC):
 
         Returns:
             The points, in the source's CRS.
+
+        Examples:
+            - The coordinates always come along:
+                ```python
+                >>> from pointclouds.io.las import LasReader
+                >>> LasReader("examples/data/sample.laz").read(("Classification",)).names  # doctest: +SKIP
+                ('x', 'y', 'z', 'classification')
+
+                ```
         """
 
 
@@ -349,6 +458,18 @@ class WholeReader(Reader):
         Raises:
             MissingDimensionError: when the file has no such attribute. It is also a `ValueError`. A standard one that
                 the file lacks is left out, as for any other format.
+
+        Examples:
+            - One attribute of two:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.text import TextReader, TextWriter
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"intensity": [40], "speed": np.array([0.5])})
+                >>> path = TextWriter().write(records, Path(tempfile.mkdtemp()) / "one.xyz")
+                >>> TextReader(path).read(("Speed",)).names
+                ('x', 'y', 'z', 'speed')
+
+                ```
         """
         records = self._decode()
         if dimensions is None:
@@ -378,6 +499,18 @@ class ChunkedReader(Reader):
 
         Returns:
             An iterator over the tables, in the order of the source.
+
+        Examples:
+            - Two at a time:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = LasWriter().write(records, Path(tempfile.mkdtemp()) / "five.laz")
+                >>> [chunk.x.tolist() for chunk in LasReader(path).iter_chunks(2)]
+                [[0.0, 1.0], [2.0, 3.0], [4.0]]
+
+                ```
         """
 
 
@@ -401,6 +534,18 @@ class WindowedReader(Reader):
 
         Raises:
             ValueError: when the format has no such level.
+
+        Examples:
+            - Both edges are in it:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.copc import CopcReader, CopcWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = CopcWriter().write(records, Path(tempfile.mkdtemp()) / "five.copc.laz")
+                >>> sorted(CopcReader(path).window(Window((1, -1, 3, 1))).x.tolist())
+                [1.0, 2.0, 3.0]
+
+                ```
         """
         self._check_level(window.level)
         records = self._fetch(window)
@@ -416,6 +561,18 @@ class WindowedReader(Reader):
 
         Returns:
             The points, in the source's CRS.
+
+        Examples:
+            - In the order of the octree, which is not that of the points:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.copc import CopcReader, CopcWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = CopcWriter().write(records, Path(tempfile.mkdtemp()) / "five.copc.laz")
+                >>> sorted(CopcReader(path).read().x.tolist())
+                [0.0, 1.0, 2.0, 3.0, 4.0]
+
+                ```
         """
         return self.window(Window(dimensions=dimensions))
 
@@ -489,6 +646,14 @@ def crs_to_text(crs: CRS) -> str:
 
     Returns:
         Text that :func:`crs_from_text` understands.
+
+    Examples:
+        - By its code:
+            ```python
+            >>> crs_to_text(CRS.from_epsg(28992))
+            'EPSG:28992'
+
+            ```
     """
     authority = crs.to_authority(min_confidence=100)
     return ":".join(authority) if authority else crs.to_wkt()
@@ -604,6 +769,21 @@ class Sink(ABC):
 
         Args:
             records: the points; the first table decides which attributes the file has.
+
+        Examples:
+            - The same table twice:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = Path(tempfile.mkdtemp()) / "five.laz"
+                >>> sink = LasWriter().open(path, records)
+                >>> sink.write(records)
+                >>> sink.write(records)
+                >>> len(LasReader(sink.close()).read())
+                10
+
+                ```
         """
 
     @abstractmethod
@@ -612,11 +792,40 @@ class Sink(ABC):
 
         Returns:
             The path written.
+
+        Examples:
+            - The file is there from then on:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = Path(tempfile.mkdtemp()) / "five.laz"
+                >>> sink = LasWriter().open(path, records)
+                >>> path.exists(), sink.close().exists()
+                (False, True)
+
+                ```
         """
 
     @abstractmethod
     def abandon(self) -> None:
-        """Give the file up after an error, leaving nothing behind that looks complete."""
+        """Give the file up after an error, leaving nothing behind that looks complete.
+
+        Examples:
+            - Nothing is left of it:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = Path(tempfile.mkdtemp()) / "five.laz"
+                >>> sink = LasWriter().open(path, records)
+                >>> sink.write(records)
+                >>> sink.abandon()
+                >>> list(path.parent.iterdir())
+                []
+
+                ```
+        """
 
     def __enter__(self) -> Self:
         """Start writing."""
@@ -650,6 +859,16 @@ class Writer(ABC):
 
         Returns:
             `True`, unless the format is for one kind of table: a `.ply` file holds splats or plain points.
+
+        Examples:
+            - A table with an attribute of a splat is not a plain point set:
+                ```python
+                >>> from pointclouds.io.splat import GaussianPlyWriter
+                >>> plain = PointRecords([0.0], [0.0], [0.0])
+                >>> GaussianPlyWriter.writes(plain), GaussianPlyWriter.writes(plain.with_columns(opacity=[1.0]))
+                (False, True)
+
+                ```
         """
         return True
 
@@ -679,6 +898,17 @@ class Writer(ABC):
 
         Returns:
             The path written.
+
+        Examples:
+            - As a table for a spreadsheet:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.text import TextWriter
+                >>> records = PointRecords([1.5], [2.0], [3.0])
+                >>> TextWriter().write(records, Path(tempfile.mkdtemp()) / "one.csv").read_text().split()
+                ['x,y,z', '1.5,2.0,3.0']
+
+                ```
         """
 
 
@@ -697,6 +927,20 @@ class ChunkedWriter(Writer):
 
         Returns:
             The sink to write to. Use it in a `with` block, or close it.
+
+        Examples:
+            - The template says which attributes there are, and is not written:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = Path(tempfile.mkdtemp()) / "five.laz"
+                >>> with LasWriter().open(path, records) as sink:
+                ...     sink.write(records.take(slice(2)))
+                >>> len(LasReader(path).read())
+                2
+
+                ```
         """
 
     def write(self, records: PointRecords, path: Any, encoding: Encoding | None = None, **options: Any) -> Any:
@@ -710,6 +954,18 @@ class ChunkedWriter(Writer):
 
         Returns:
             The path written.
+
+        Examples:
+            - Read back:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasReader, LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = LasWriter().write(records, Path(tempfile.mkdtemp()) / "five.laz")
+                >>> LasReader(path).read().x.tolist()
+                [0.0, 1.0, 2.0, 3.0, 4.0]
+
+                ```
         """
         with self.open(path, records, encoding, **options) as sink:
             sink.write(records)
@@ -902,18 +1158,25 @@ class FormatRegistry:
             TypeError: when the source is neither a path nor an open file.
 
         Examples:
-            - The header, and then a part or everything:
+            - A file with an index is read in windows:
                 ```python
-                >>> from pointclouds.io import FORMATS, Window, WindowedReader
-                >>> def points_in(source, box, spacing=None):
-                ...     reader = FORMATS.open(source)
-                ...     print(reader.header.count, "points", reader.header.crs.to_epsg())
-                ...     if isinstance(reader, WindowedReader):
-                ...         return reader.window(Window(box, spacing))
-                ...     return reader.read()
-                >>> len(points_in("examples/data/sample.copc.laz", (155000, 463000, 155020, 463020)))  # doctest: +SKIP
-                1600 points 28992
+                >>> from pointclouds.io import FORMATS, Window
+                >>> reader = FORMATS.open("examples/data/sample.copc.laz")  # doctest: +SKIP
+                >>> reader.header.count, reader.header.crs.to_epsg()  # doctest: +SKIP
+                (1600, 28992)
+                >>> len(reader.window(Window((155000, 463000, 155020, 463020))))  # doctest: +SKIP
                 121
+
+                ```
+            - One without an index, in chunks:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io import FORMATS
+                >>> from pointclouds.io.las import LasWriter
+                >>> records = PointRecords(np.arange(5.0), np.zeros(5), np.zeros(5))
+                >>> path = LasWriter().write(records, Path(tempfile.mkdtemp()) / "five.laz")
+                >>> [len(chunk) for chunk in FORMATS.open(path).iter_chunks(3)]
+                [3, 2]
 
                 ```
         """

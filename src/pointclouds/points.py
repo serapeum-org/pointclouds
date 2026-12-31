@@ -1,21 +1,21 @@
 """The :class:`PointCloud` container.
 
-A point cloud is held as parallel 1-D arrays - index ``i`` selects the i-th point across every field - so a filter
+A point cloud is held as parallel 1-D arrays - index `i` selects the i-th point across every field - so a filter
 or decimation stays aligned across coordinates and attributes. This module is the nucleus of the package and must
 import with the core dependency set alone (numpy / laspy / pyproj); it must never import GDAL or pyramids.
 
 Reading is **header-first** (T-8). :meth:`PointCloud.read_file` opens a file and, by default, reads only its
-header: ``crs``, ``bounds``, ``count`` and ``dimensions`` answer immediately, at a cost independent of the file's
-size. The record arrays decompress on first access to ``x`` / ``y`` / ``z`` or to any attribute array, or eagerly
-via :meth:`PointCloud.load`. The distinction that matters, and the reason ``count`` is not an alias for ``len``:
+header: `crs`, `bounds`, `count` and `dimensions` answer immediately, at a cost independent of the file's
+size. The record arrays decompress on first access to `x` / `y` / `z` or to any attribute array, or eagerly
+via :meth:`PointCloud.load`. The distinction that matters, and the reason `count` is not an alias for `len`:
 
-- ``cloud.count`` is the header's point count - free, no records read.
-- ``len(cloud)`` is how many points are **in memory**, so on a lazy cloud it forces the read.
+- `cloud.count` is the header's point count - free, no records read.
+- `len(cloud)` is how many points are **in memory**, so on a lazy cloud it forces the read.
 
-Reading can also be **windowed** (T-16). :meth:`PointCloud.read_window` - and ``read_file(bbox=, resolution=)``,
+Reading can also be **windowed** (T-16). :meth:`PointCloud.read_window` - and `read_file(bbox=, resolution=)`,
 which delegates to it - asks a COPC file's octree for only the points inside a bounding box, or only a coarse
 enough level of detail, instead of decompressing the whole cloud and masking it afterwards. A windowed cloud is
-eager and carries no header, so its ``count`` and ``bounds`` describe the window rather than the file.
+eager and carries no header, so its `count` and `bounds` describe the window rather than the file.
 """
 
 from __future__ import annotations
@@ -440,93 +440,93 @@ class PointCloud:
 
     @property
     def x(self) -> np.ndarray:
-        """``(N,)`` float64 x-coordinates, loading the records first if needed."""
+        """`(N,)` float64 x-coordinates, loading the records first if needed."""
         return self.records.x
 
     @property
     def y(self) -> np.ndarray:
-        """``(N,)`` float64 y-coordinates, loading the records first if needed."""
+        """`(N,)` float64 y-coordinates, loading the records first if needed."""
         return self.records.y
 
     @property
     def z(self) -> np.ndarray:
-        """``(N,)`` float64 z-coordinates, loading the records first if needed."""
+        """`(N,)` float64 z-coordinates, loading the records first if needed."""
         return self.records.z
 
     def _attribute(self, name: str) -> np.ndarray:
-        """Return the attribute array named ``name``, loading first, or an empty array of its dtype when absent.
+        """Return the attribute array named `name`, loading first, or an empty array of its dtype when absent.
 
         Args:
             name: a canonical attribute name.
 
         Returns:
-            The ``(N,)`` array, or a zero-length array of the canonical dtype when the cloud does not carry it.
+            The `(N,)` array, or a zero-length array of the canonical dtype when the cloud does not carry it.
         """
         return self.records.get(name)
 
     @property
     def intensity(self) -> np.ndarray:
-        """``(N,)`` uint16 return intensity (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 return intensity (empty when absent), loading the records first if needed."""
         return self._attribute("intensity")
 
     @property
     def classification(self) -> np.ndarray:
-        """``(N,)`` uint8 ASPRS class codes (empty when absent), loading the records first if needed."""
+        """`(N,)` uint8 ASPRS class codes (empty when absent), loading the records first if needed."""
         return self._attribute("classification")
 
     @property
     def return_number(self) -> np.ndarray:
-        """``(N,)`` uint8 return numbers (empty when absent), loading the records first if needed."""
+        """`(N,)` uint8 return numbers (empty when absent), loading the records first if needed."""
         return self._attribute("return_number")
 
     @property
     def number_of_returns(self) -> np.ndarray:
-        """``(N,)`` uint8 number of returns in the pulse (empty when absent), loading the records if needed."""
+        """`(N,)` uint8 number of returns in the pulse (empty when absent), loading the records if needed."""
         return self._attribute("number_of_returns")
 
     @property
     def scan_angle(self) -> np.ndarray:
-        """``(N,)`` int16 scan angle (empty when absent), loading the records first if needed.
+        """`(N,)` int16 scan angle (empty when absent), loading the records first if needed.
 
-        This is the LAS 1.4 ``scan_angle`` field (point formats 6-10, 0.006-degree increments). The legacy
-        ``scan_angle_rank`` of formats 0-5 uses different units and is not mapped onto this field, so it reads
+        This is the LAS 1.4 `scan_angle` field (point formats 6-10, 0.006-degree increments). The legacy
+        `scan_angle_rank` of formats 0-5 uses different units and is not mapped onto this field, so it reads
         back empty on a pre-1.4 file.
         """
         return self._attribute("scan_angle")
 
     @property
     def point_source_id(self) -> np.ndarray:
-        """``(N,)`` uint16 point source id (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 point source id (empty when absent), loading the records first if needed."""
         return self._attribute("point_source_id")
 
     @property
     def gps_time(self) -> np.ndarray:
-        """``(N,)`` float64 GPS time (empty when absent), loading the records first if needed."""
+        """`(N,)` float64 GPS time (empty when absent), loading the records first if needed."""
         return self._attribute("gps_time")
 
     @property
     def red(self) -> np.ndarray:
-        """``(N,)`` uint16 red channel (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 red channel (empty when absent), loading the records first if needed."""
         return self._attribute("red")
 
     @property
     def green(self) -> np.ndarray:
-        """``(N,)`` uint16 green channel (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 green channel (empty when absent), loading the records first if needed."""
         return self._attribute("green")
 
     @property
     def blue(self) -> np.ndarray:
-        """``(N,)`` uint16 blue channel (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 blue channel (empty when absent), loading the records first if needed."""
         return self._attribute("blue")
 
     @property
     def nir(self) -> np.ndarray:
-        """``(N,)`` uint16 near-infrared channel (empty when absent), loading the records first if needed."""
+        """`(N,)` uint16 near-infrared channel (empty when absent), loading the records first if needed."""
         return self._attribute("nir")
 
     @property
     def user_data(self) -> np.ndarray:
-        """``(N,)`` uint8 user-data field (empty when absent), loading the records first if needed."""
+        """`(N,)` uint8 user-data field (empty when absent), loading the records first if needed."""
         return self._attribute("user_data")
 
     @property
@@ -570,7 +570,7 @@ class PointCloud:
         """The per-point attribute arrays by name, loading the records first if needed.
 
         The mapping holds only the dimensions the cloud actually carries - the standard attribute table where
-        populated, plus any extra (``ExtraBytes``) dimensions. It is a fresh dict, so adding or removing a key
+        populated, plus any extra (`ExtraBytes`) dimensions. It is a fresh dict, so adding or removing a key
         does not change the cloud; the arrays inside are the cloud's own, so editing one *in place* does reach
         the cloud (copy an array first if that matters).
 
@@ -601,7 +601,7 @@ class PointCloud:
 
     @property
     def crs(self) -> CRS | None:
-        """The cloud's CRS as a :class:`pyproj.CRS`, or ``None``. Answers from the header; never loads records."""
+        """The cloud's CRS as a :class:`pyproj.CRS`, or `None`. Answers from the header; never loads records."""
         if self._records is None and self._header is not None:
             return self._header.crs
         return self.records.crs
@@ -611,13 +611,13 @@ class PointCloud:
         """How many points the cloud holds, from the header when there is one.
 
         This is the cheap question: on a lazy cloud it answers without decompressing a single record, which is
-        what ``len(cloud)`` cannot do. The two agree once the records are in memory.
+        what `len(cloud)` cannot do. The two agree once the records are in memory.
         """
         return int(self._header.count) if self._header is not None else len(self.records)
 
     @property
     def bounds(self) -> tuple[float, float, float, float]:
-        """``(xmin, ymin, xmax, ymax)``, from the header when there is one, else computed from the arrays.
+        """`(xmin, ymin, xmax, ymax)`, from the header when there is one, else computed from the arrays.
 
         Raises:
             ValueError: when the cloud is empty and has no header to take bounds from.
@@ -940,7 +940,7 @@ class PointCloud:
             A new cloud holding every point from every input, in input order.
 
         Raises:
-            ValueError: when ``clouds`` is empty, the clouds disagree on CRS, or an attribute is present on some
+            ValueError: when `clouds` is empty, the clouds disagree on CRS, or an attribute is present on some
                 clouds but absent on others.
 
         Examples:
@@ -1178,21 +1178,21 @@ class PointCloud:
         )  # fmt: skip
 
     def to_feature_collection(self, *, dimensions: tuple[str, ...] = ()) -> Any:
-        """Build a point ``FeatureCollection`` from the cloud (needs the ``[gis]`` extra).
+        """Build a point `FeatureCollection` from the cloud (needs the `[gis]` extra).
 
-        A convenience wrapper over :func:`pointclouds.convert.to_feature_collection`: one 2-D ``POINT`` feature
-        per point in the cloud's CRS, ``z`` as a column, plus any attribute named in ``dimensions``.
+        A convenience wrapper over :func:`pointclouds.convert.to_feature_collection`: one 2-D `POINT` feature
+        per point in the cloud's CRS, `z` as a column, plus any attribute named in `dimensions`.
 
         Args:
-            dimensions: the attribute names to attach as columns besides ``z`` - e.g. ``("intensity",)``.
-                ``x``, ``y`` and ``z`` are also accepted; the default empty tuple attaches nothing beyond ``z``.
+            dimensions: the attribute names to attach as columns besides `z` - e.g. `("intensity",)`.
+                `x`, `y` and `z` are also accepted; the default empty tuple attaches nothing beyond `z`.
 
         Returns:
-            A ``pyramids.feature.FeatureCollection`` of one point per cloud point, in the cloud's CRS.
+            A `pyramids.feature.FeatureCollection` of one point per cloud point, in the cloud's CRS.
 
         Raises:
-            ModuleNotFoundError: when pyramids is not installed (names the ``[gis]`` extra).
-            ValueError: when a name in ``dimensions`` is neither ``x``/``y``/``z`` nor a dimension the cloud
+            ModuleNotFoundError: when pyramids is not installed (names the `[gis]` extra).
+            ValueError: when a name in `dimensions` is neither `x`/`y`/`z` nor a dimension the cloud
                 carries.
         """
         from pointclouds import convert

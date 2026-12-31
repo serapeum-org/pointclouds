@@ -1,8 +1,8 @@
 """The LAS/LAZ reader's completion (#18): full attribute table, streaming, and the write round-trip.
 
 The write path is assembled by laspy from an in-memory cloud; the read path is this package's own. So a
-round-trip here exercises both halves - a cloud written by ``to_file`` / ``las.write`` and read back by
-``read_file`` / ``read_points`` must come back with its attribute table and CRS intact, which is #18's stated
+round-trip here exercises both halves - a cloud written by `to_file` / `las.write` and read back by
+`read_file` / `read_points` must come back with its attribute table and CRS intact, which is #18's stated
 acceptance criterion.
 """
 

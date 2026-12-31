@@ -89,6 +89,15 @@ class LasHeaderInfo:
 
         Returns:
             The metadata, independent of the open file.
+
+        Examples:
+            - The names of the format, and those a read gives:
+                ```python
+                >>> info = LasHeaderInfo.from_laspy(laspy.LasHeader(version="1.4", point_format=6))
+                >>> "synthetic" in info.dimensions, "synthetic" in info.attributes, info.attributes[:2]
+                (True, False, ('intensity', 'return_number'))
+
+                ```
         """
         return cls(
             count=int(header.point_count),
@@ -181,6 +190,20 @@ class LasEncoding(Encoding):
 
         The points may have come closer together, so a coarser step is not kept. In another CRS x and y are in other
         units.
+
+        Args:
+            crs: the CRS they are in now, when it is another one than before.
+
+        Returns:
+            What is left, without the offsets.
+
+        Examples:
+            - Millimetres that became degrees:
+                ```python
+                >>> LasEncoding((0.001, 0.001, 0.001)).after_moving(CRS.from_epsg(4326)).scales
+                (1e-07, 1e-07, 0.001)
+
+                ```
         """
         if crs is None:
             return LasEncoding(tuple(map(min, self.scales, self.DEFAULT)))
@@ -188,7 +211,22 @@ class LasEncoding(Encoding):
         return LasEncoding((x, y, min(z, self.scales[2])))
 
     def merged_with(self, other: Encoding | None) -> Encoding | None:
-        """Take the finer step of the two on each axis; points no file says anything about have the default one."""
+        """Take the finer step of the two on each axis; points no file says anything about have the default one.
+
+        Args:
+            other: the encoding of the other cloud, or `None`.
+
+        Returns:
+            The encoding for both; `None` when the other is of another format.
+
+        Examples:
+            - With points from arrays:
+                ```python
+                >>> LasEncoding((0.001, 0.1, 0.01), (5.0, 5.0, 0.0)).merged_with(None)
+                LasEncoding(scales=(0.001, 0.01, 0.01), offsets=None)
+
+                ```
+        """
         if not isinstance(other, LasEncoding):
             return self.after_moving() if other is None else None
         offsets = self.offsets if self.offsets == other.offsets else None
@@ -339,6 +377,15 @@ class LasPacker:
                 is also a `ValueError`.
             ValueError: when a point has no place: LAS cannot store a coordinate that is NaN or infinite.
             OverflowError: when a value does not fit the stored representation.
+
+        Examples:
+            - A coordinate becomes a whole number of steps:
+                ```python
+                >>> records = PointRecords([10.25], [0.0], [0.0])
+                >>> LasPacker(records).pack(records).X.tolist()
+                [25]
+
+                ```
         """
         if set(records.attributes) != set(self.attributes):
             raise MissingDimensionError(
@@ -484,6 +531,20 @@ class LasSink(Sink):
         Raises:
             ValueError: when the attributes are other ones, or a point has no place; see :meth:`LasPacker.pack`.
             OverflowError: when a value does not fit the stored representation; see :meth:`LasWriter.open`.
+
+        Examples:
+            - The three points twice:
+                ```python
+                >>> import tempfile
+                >>> records = PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3))
+                >>> path = Path(tempfile.mkdtemp()) / "three.las"
+                >>> sink = LasWriter().open(path, records)
+                >>> sink.write(records)
+                >>> sink.write(records)
+                >>> LasReader(sink.close()).header.count
+                6
+
+                ```
         """
         self._file.write_points(self._packer.pack(records))
 
@@ -492,12 +553,38 @@ class LasSink(Sink):
 
         Returns:
             The path written.
+
+        Examples:
+            - Until then it has another name:
+                ```python
+                >>> import tempfile
+                >>> records = PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3))
+                >>> path = Path(tempfile.mkdtemp()) / "three.las"
+                >>> sink = LasWriter().open(path, records)
+                >>> [file.name for file in path.parent.iterdir()], sink.close().name
+                (['three.las.part'], 'three.las')
+
+                ```
         """
         self._file.close()
         return self._unfinished.finish()
 
     def abandon(self) -> None:
-        """Remove the unfinished file."""
+        """Remove the unfinished file.
+
+        Examples:
+            - Nothing is left behind:
+                ```python
+                >>> import tempfile
+                >>> records = PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3))
+                >>> path = Path(tempfile.mkdtemp()) / "three.las"
+                >>> sink = LasWriter().open(path, records)
+                >>> sink.abandon()
+                >>> list(path.parent.iterdir())
+                []
+
+                ```
+        """
         self._file.close()
         self._unfinished.discard()
 
@@ -591,6 +678,17 @@ def read_header(path: str | Path) -> LasHeaderInfo:
     Raises:
         FileNotFoundError: when the path does not exist.
         ValueError: when the suffix is neither `.las` nor `.laz`.
+
+    Examples:
+        - Without reading a point:
+            ```python
+            >>> import tempfile
+            >>> path = Path(tempfile.mkdtemp()) / "three.laz"
+            >>> _ = LasWriter().write(PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3)), path)
+            >>> read_header(path).count, read_header(path).bounds
+            (3, (0.0, 0.0, 2.0, 0.0))
+
+            ```
     """
     header = LasReader(path).header
     assert isinstance(header, LasHeaderInfo)  # noqa: S101 - a LAS file always has one

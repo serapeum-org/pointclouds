@@ -1,12 +1,12 @@
 """The pyramids boundary: importing pyramids happens here and nowhere else.
 
-This is the ONLY module in the package permitted to import ``pyramids``, and it does so lazily inside
+This is the ONLY module in the package permitted to import `pyramids`, and it does so lazily inside
 :func:`require_pyramids` behind a guarded import. Importing this module with the core dependency set alone must
-succeed; only *calling into* the GIS stack requires the ``[gis]`` extra.
+succeed; only *calling into* the GIS stack requires the `[gis]` extra.
 
-The converters build on the core ``ops.grid.to_grid``: :func:`to_dataset` grids a cloud to a pyramids
-``Dataset``, and :func:`to_feature_collection` turns a (typically decimated) cloud into a point
-``FeatureCollection``. Each calls into the GIS stack only when invoked, so importing this module - and the
+The converters build on the core `ops.grid.to_grid`: :func:`to_dataset` grids a cloud to a pyramids
+`Dataset`, and :func:`to_feature_collection` turns a (typically decimated) cloud into a point
+`FeatureCollection`. Each calls into the GIS stack only when invoked, so importing this module - and the
 package - with the core dependency set alone still succeeds.
 """
 

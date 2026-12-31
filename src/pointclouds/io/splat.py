@@ -99,7 +99,14 @@ class SplatReader(WholeReader):
     )
 
     def _decode(self) -> PointRecords:
-        """Read the file and bring the bytes to 0-1, and to -1 to 1 for the rotation."""
+        """Read the file and bring the bytes to 0-1, and to -1 to 1 for the rotation.
+
+        Returns:
+            The splats.
+
+        Raises:
+            UnsupportedFormatError: when the file is not a whole number of splats.
+        """
         path = Path(self.source)
         data = path.read_bytes()
         if len(data) % self.RECORD.itemsize != 0:
@@ -164,7 +171,25 @@ class GaussianPlyReader(WholeReader):
 
     @classmethod
     def reads(cls, source: Any) -> bool:
-        """Whether the vertices of a file have what a splat has; plain points are another format."""
+        """Whether the vertices of a file have what a splat has; plain points are another format.
+
+        Args:
+            source: the path of a `.ply` file.
+
+        Returns:
+            `True` when every property of a splat is there.
+
+        Examples:
+            - A file of plain points:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.ply import PlyWriter
+                >>> records = PointRecords([1.0], [2.0], [3.0])
+                >>> GaussianPlyReader.reads(PlyWriter().write(records, Path(tempfile.mkdtemp()) / "one.ply"))
+                False
+
+                ```
+        """
         ply = PlyFile(source)
         return "vertex" in ply.elements and set(cls.FIELDS) <= set(ply.elements["vertex"].names)
 
@@ -189,7 +214,14 @@ class GaussianPlyReader(WholeReader):
         )
 
     def _vertices(self) -> np.ndarray:
-        """Read the vertices of a file that is a splat set, or say what it is instead."""
+        """Read the vertices of a file that is a splat set, or say what it is instead.
+
+        Returns:
+            A structured array with a field per property.
+
+        Raises:
+            UnsupportedFormatError: when it is a mesh, or a vertex lacks a property.
+        """
         ply = PlyFile(self.source)
         name = ply.path.name
         if "face" in ply.elements:
@@ -212,7 +244,22 @@ class GaussianPlyWriter(_SplatSetWriter):
 
     @classmethod
     def writes(cls, records: PointRecords) -> bool:
-        """Whether a table is of splats: it has an attribute of one. Whether it has all four is checked on writing."""
+        """Whether a table is of splats: it has an attribute of one. Whether it has all four is checked on writing.
+
+        Args:
+            records: what is to be written.
+
+        Returns:
+            `True` when it is.
+
+        Examples:
+            - An opacity makes it one:
+                ```python
+                >>> GaussianPlyWriter.writes(PointRecords([0.0], [0.0], [0.0], {"opacity": [1.0]}))
+                True
+
+                ```
+        """
         return any(name in records for name in SPLAT)
 
     def _encode(self, records: PointRecords, path: Path) -> Path:
@@ -242,7 +289,17 @@ SUFFIXES = {*SPLATS.suffixes, *GAUSSIAN_PLY.suffixes}
 
 
 def _is_ply(path: str | Path) -> bool:
-    """Whether a path names a `.ply` and not a `.splat`; a path that names neither is refused."""
+    """Whether a path names a `.ply` and not a `.splat`; a path that names neither is refused.
+
+    Args:
+        path: the path.
+
+    Returns:
+        `True` for `.ply`.
+
+    Raises:
+        UnsupportedFormatError: when it ends in neither suffix.
+    """
     suffix = Path(path).suffix.lower()
     if suffix not in SUFFIXES:
         raise UnsupportedFormatError(

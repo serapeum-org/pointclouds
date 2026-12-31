@@ -83,7 +83,24 @@ def has_vertical_axis(crs: CRS) -> bool:
 
 
 def same_crs(a: CRS | None, b: CRS | None) -> bool:
-    """Whether two CRSs are the same, counting `None` as equal only to `None`."""
+    """Whether two CRSs are the same, counting `None` as equal only to `None`.
+
+    Args:
+        a: a CRS, or `None` for none known.
+        b: the other.
+
+    Returns:
+        `True` when they are.
+
+    Examples:
+        - Not knowing is not the same as any CRS:
+            ```python
+            >>> rd = CRS.from_epsg(28992)
+            >>> same_crs(rd, CRS.from_user_input("EPSG:28992")), same_crs(rd, None), same_crs(None, None)
+            (True, False, True)
+
+            ```
+    """
     if a is None or b is None:
         return a is None and b is None
     return a == b

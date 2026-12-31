@@ -149,7 +149,17 @@ def _resolve(source: Source) -> Path | FileObject:
 
 
 def _named(path: str | os.PathLike[str]) -> Path:
-    """Return a path whose name can be that of a COPC file, and refuse any other."""
+    """Return a path whose name can be that of a COPC file, and refuse any other.
+
+    Args:
+        path: the path.
+
+    Returns:
+        It, as a :class:`~pathlib.Path`.
+
+    Raises:
+        UnsupportedFormatError: when it does not end in `.laz`.
+    """
     named = Path(path)
     if named.suffix.lower() not in _SUFFIXES:
         raise UnsupportedFormatError(
@@ -181,7 +191,27 @@ class CopcReader(WindowedReader):
 
     @classmethod
     def reads(cls, source: Source) -> bool:
-        """Whether a file has an octree. One on a server is taken to: nothing else can read it there."""
+        """Whether a file has an octree. One on a server is taken to: nothing else can read it there.
+
+        Args:
+            source: a path, a URL or a file object.
+
+        Returns:
+            `True` when it has.
+
+        Raises:
+            FileNotFoundError: when there is no such file.
+
+        Examples:
+            - Two `.laz` files:
+                ```python
+                >>> CopcReader.reads("examples/data/sample.copc.laz")  # doctest: +SKIP
+                True
+                >>> CopcReader.reads("examples/data/sample.laz")  # doctest: +SKIP
+                False
+
+                ```
+        """
         return Url.of(source) is not None or is_copc(source)
 
     def _read_header(self) -> CopcHeaderInfo:
@@ -246,7 +276,19 @@ class CopcReader(WindowedReader):
     @staticmethod
     @contextmanager
     def _open_file(resolved: Path | FileObject, advice: str) -> Iterator[laspy.CopcReader]:
-        """Open a file that is known to be there; `advice` is what to do when it has no octree."""
+        """Open a file that is known to be there; `advice` is what to do when it has no octree.
+
+        Args:
+            resolved: the file, which exists.
+            advice: what to do instead, for the message.
+
+        Yields:
+            An open :class:`laspy.CopcReader`.
+
+        Raises:
+            UnsupportedFormatError: when the file has no octree.
+            ValueError: when a file object cannot seek.
+        """
         try:
             if isinstance(resolved, Path):
                 reader = laspy.CopcReader.open(resolved)

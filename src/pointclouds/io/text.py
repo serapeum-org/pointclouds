@@ -32,7 +32,14 @@ class TextReader(WholeReader):
     _COMMENTS = ("#", "//")
 
     def _decode(self) -> PointRecords:
-        """Look at the first lines, and then read the numbers."""
+        """Look at the first lines, and then read the numbers.
+
+        Returns:
+            The points.
+
+        Raises:
+            UnsupportedFormatError: when a line holds something other than numbers, or fewer or more of them.
+        """
         path = Path(self.source)
         with open(path, encoding="utf-8-sig", errors="replace") as handle:
             heading, first, skipped, separator = self._start(handle)

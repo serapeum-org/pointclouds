@@ -124,6 +124,17 @@ class Store(ABC):
         Raises:
             FileNotFoundError: when a local path has no `ept.json`.
             MissingExtraError: when a URL is given but the `[cloud]` extra is not installed.
+
+        Examples:
+            - The directory, or the manifest in it:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> Store.of(root / "ept.json").exists("ept.json")
+                True
+
+                ```
         """
         if (url := Url.of(source)) is not None:
             fs, path = Url(url.address.removesuffix(_MANIFEST).rstrip("/")).locate()
@@ -143,6 +154,17 @@ class Store(ABC):
 
         Returns:
             The raw bytes.
+
+        Examples:
+            - The manifest as it is stored:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> Store.of(root).read_bytes("ept.json")
+                b'{"points": 4}'
+
+                ```
         """
 
     @abstractmethod
@@ -154,6 +176,17 @@ class Store(ABC):
 
         Returns:
             `True` if there is.
+
+        Examples:
+            - There is no hierarchy here:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> Store.of(root).exists("ept-hierarchy/0-0-0-0.json")
+                False
+
+                ```
         """
 
     def read_json(self, relative: str) -> dict[str, Any]:
@@ -164,6 +197,17 @@ class Store(ABC):
 
         Returns:
             The parsed object.
+
+        Examples:
+            - The manifest, parsed:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> Store.of(root).read_json("ept.json")
+                {'points': 4}
+
+                ```
         """
         return json.loads(self.read_bytes(relative).decode("utf-8"))
 
@@ -180,11 +224,47 @@ class LocalStore(Store):
         self._root = Path(root)
 
     def read_bytes(self, relative: str) -> bytes:
-        """Read a file of the directory."""
+        """Read a file of the directory.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            The raw bytes.
+
+        Examples:
+            - The start of the manifest:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> LocalStore(root).read_bytes("ept.json")[:9]
+                b'{"points"'
+
+                ```
+        """
         return (self._root / relative).read_bytes()
 
     def exists(self, relative: str) -> bool:
-        """Look for a file in the directory."""
+        """Look for a file in the directory.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            `True` if it is in the directory.
+
+        Examples:
+            - A directory is no file:
+                ```python
+                >>> import tempfile
+                >>> root = Path(tempfile.mkdtemp())
+                >>> _ = (root / "ept.json").write_text('{"points": 4}')
+                >>> LocalStore(root).exists("ept.json"), LocalStore(root.parent).exists(root.name)
+                (True, False)
+
+                ```
+        """
         return (self._root / relative).is_file()
 
 
@@ -202,12 +282,46 @@ class RemoteStore(Store):
         self._fs = fs
 
     def read_bytes(self, relative: str) -> bytes:
-        """Fetch a file."""
+        """Fetch a file.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            The raw bytes.
+
+        Examples:
+            - The manifest of a public dataset:
+                ```python
+                >>> import fsspec  # doctest: +SKIP
+                >>> store = RemoteStore("bucket/survey", fsspec.filesystem("s3", anon=True))  # doctest: +SKIP
+                >>> store.read_bytes("ept.json")[:1]  # doctest: +SKIP
+                b'{'
+
+                ```
+        """
         with self._fs.open(f"{self._root}/{relative}", "rb") as handle:
             return handle.read()
 
     def exists(self, relative: str) -> bool:
-        """Ask the filesystem for a file."""
+        """Ask the filesystem for a file.
+
+        Args:
+            relative: its path relative to the dataset root.
+
+        Returns:
+            `True` if it is on the server.
+
+        Examples:
+            - Asked of the server:
+                ```python
+                >>> import fsspec  # doctest: +SKIP
+                >>> store = RemoteStore("bucket/survey", fsspec.filesystem("s3", anon=True))  # doctest: +SKIP
+                >>> store.exists("ept.json")  # doctest: +SKIP
+                True
+
+                ```
+        """
         return bool(self._fs.exists(f"{self._root}/{relative}"))
 
 
@@ -246,6 +360,16 @@ class EptInfo:
 
         Returns:
             The metadata.
+
+        Examples:
+            - The least a manifest has to say:
+                ```python
+                >>> manifest = {"bounds": [0, 0, 0, 8, 8, 8], "points": 4, "dataType": "binary"}
+                >>> info = EptInfo.from_manifest({**manifest, "schema": [{"name": "Intensity"}]})
+                >>> info.count, info.bounds, info.dimensions, info.attributes
+                (4, (0.0, 0.0, 8.0, 8.0), ('Intensity',), ('intensity',))
+
+                ```
         """
         tight = manifest.get("boundsConforming") or manifest["bounds"]
         declared = _standard_entries(manifest.get("schema", []))
@@ -316,6 +440,15 @@ class NodeCodec(ABC):
 
         Raises:
             ValueError: when no codec reads that type.
+
+        Examples:
+            - By the name in the manifest:
+                ```python
+                >>> schema = [{"name": name, "type": "signed", "size": 4, "scale": 0.5} for name in "XYZ"]
+                >>> NodeCodec.of("binary", schema).extension
+                'bin'
+
+                ```
         """
         codec = NodeCodec._registry.find(data_type)
         if codec is None:
@@ -334,6 +467,16 @@ class NodeCodec(ABC):
 
         Returns:
             The points of the node.
+
+        Examples:
+            - One point, stored in half units:
+                ```python
+                >>> schema = [{"name": name, "type": "signed", "size": 4, "scale": 0.5} for name in "XYZ"]
+                >>> data = np.array([2, 4, 6], "<i4").tobytes()
+                >>> NodeCodec.of("binary", schema).decode(data, Window(), None).stack().tolist()
+                [[1.0, 2.0, 3.0]]
+
+                ```
         """
 
 
@@ -344,7 +487,28 @@ class LaszipCodec(NodeCodec, data_type="laszip"):
     self_describing: ClassVar[bool] = True
 
     def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
-        """Read the node with laspy."""
+        """Read the node with laspy.
+
+        Args:
+            data: the content of the node's file.
+            window: which attributes to return.
+            crs: the dataset's CRS.
+
+        Returns:
+            The points of the node.
+
+        Examples:
+            - A node is a file of its own:
+                ```python
+                >>> import tempfile
+                >>> from pointclouds.io.las import LasWriter
+                >>> node = PointRecords([1.0], [2.0], [3.0])
+                >>> path = LasWriter().write(node, Path(tempfile.mkdtemp()) / "0-0-0-0.laz")
+                >>> LaszipCodec([]).decode(path.read_bytes(), Window(dimensions=()), None).stack().tolist()
+                [[1.0, 2.0, 3.0]]
+
+                ```
+        """
         extras = window.dimensions is None
         return PointRecords.from_laspy(laspy.read(io.BytesIO(data)), window.standard, extras=extras, crs=crs)
 
@@ -356,8 +520,20 @@ class BinaryCodec(NodeCodec, data_type="binary"):
     def dtype(self) -> np.dtype:
         """The structured dtype of a record: one field per schema entry, in order.
 
+        Returns:
+            The dtype, little-endian.
+
         Raises:
             ValueError: when an entry's `{type, size}` is not an EPT numeric type.
+
+        Examples:
+            - Twelve bytes a point:
+                ```python
+                >>> schema = [{"name": name, "type": "signed", "size": 4, "scale": 0.5} for name in "XYZ"]
+                >>> BinaryCodec(schema).dtype.itemsize
+                12
+
+                ```
         """
         fields = []
         for entry in self.schema:
@@ -368,7 +544,26 @@ class BinaryCodec(NodeCodec, data_type="binary"):
         return np.dtype(fields)
 
     def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
-        """Unpack the records, applying each dimension's scale and offset."""
+        """Unpack the records, applying each dimension's scale and offset.
+
+        Args:
+            data: the content of the node's file.
+            window: which attributes to return.
+            crs: the dataset's CRS.
+
+        Returns:
+            The points of the node.
+
+        Examples:
+            - Two points, stored without what they have in common:
+                ```python
+                >>> schema = [{"name": name, "type": "signed", "size": 4, "offset": 100} for name in "XYZ"]
+                >>> data = np.arange(6, dtype="<i4").tobytes()
+                >>> BinaryCodec(schema).decode(data, Window(), None).x.tolist()
+                [100.0, 103.0]
+
+                ```
+        """
         records, entries = np.frombuffer(data, dtype=self.dtype), _standard_entries(self.schema)
         # A table needs its coordinates, whatever else is asked for.
         wanted = [name for name in dict.fromkeys(("x", "y", "z", *window.standard)) if name in entries]
@@ -376,7 +571,16 @@ class BinaryCodec(NodeCodec, data_type="binary"):
 
     @staticmethod
     def _column(records: np.ndarray, entry: dict[str, Any], name: str) -> np.ndarray:
-        """Return one dimension as this package stores it."""
+        """Return one dimension as this package stores it.
+
+        Args:
+            records: the packed records.
+            entry: the schema entry of the dimension.
+            name: its name in this package.
+
+        Returns:
+            The column, scaled and in the type it always has.
+        """
         column = records[str(entry["name"])]
         scale, offset = entry.get("scale"), entry.get("offset")
         if scale is not None or offset is not None:
@@ -395,14 +599,43 @@ class ZstandardCodec(BinaryCodec, data_type="zstandard"):
     def decode(self, data: bytes, window: Window, crs: CRS | None) -> PointRecords:
         """Decompress the node, and unpack its records.
 
+        Args:
+            data: the content of the node's file.
+            window: which attributes to return.
+            crs: the dataset's CRS.
+
+        Returns:
+            The points of the node.
+
         Raises:
             MissingExtraError: when there is nothing to decompress it with.
+
+        Examples:
+            - Compressed by Python itself, from 3.14 on:
+                ```python
+                >>> schema = [{"name": name, "type": "signed", "size": 4, "offset": 100} for name in "XYZ"]
+                >>> from compression.zstd import compress  # doctest: +SKIP
+                >>> data = compress(np.arange(3, dtype="<i4").tobytes())  # doctest: +SKIP
+                >>> ZstandardCodec(schema).decode(data, Window(), None).x.tolist()  # doctest: +SKIP
+                [100.0]
+
+                ```
         """
         return super().decode(self._decompress(data), window, crs)
 
     @staticmethod
     def _decompress(data: bytes) -> bytes:
-        """Decompress a node, whose size need not be written in it."""
+        """Decompress a node, whose size need not be written in it.
+
+        Args:
+            data: the compressed node.
+
+        Returns:
+            Its content.
+
+        Raises:
+            MissingExtraError: when there is nothing to decompress it with.
+        """
         try:
             from compression.zstd import decompress
         except ModuleNotFoundError:

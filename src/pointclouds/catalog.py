@@ -66,6 +66,18 @@ class CatalogFile:
 
         Raises:
             ValueError: when no format reads the source, or its format does not say where the points are.
+
+        Examples:
+            - From the header alone:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> file = CatalogFile.open(path)
+                >>> file.count, file.bounds.xmax
+                (4, 3.0)
+
+                ```
         """
         reader = source if isinstance(source, Reader) else FORMATS.open(source)
         header = reader.header
@@ -77,11 +89,41 @@ class CatalogFile:
         return cls(reader, BBox.of(header.bounds) if header.count else None, int(header.count), dimensions)
 
     def read(self) -> PointRecords:
-        """Read every point."""
+        """Read every point.
+
+        Returns:
+            The points, with the attributes asked for when the file was opened.
+
+        Examples:
+            - Two of them are enough to see it:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> CatalogFile.open(path).read().z.tolist()
+                [0.0, 1.0, 2.0, 3.0]
+
+                ```
+        """
         return self.reader.read(self.dimensions)
 
     def chunks(self) -> Iterator[PointRecords]:
-        """Read the points in parts, or whole when the format has no parts. There is always at least one table."""
+        """Read the points in parts, or whole when the format has no parts. There is always at least one table.
+
+        Returns:
+            An iterator over the tables, in the order of the file.
+
+        Examples:
+            - A small file is one part:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> [len(chunk) for chunk in CatalogFile.open(path).chunks()]
+                [4]
+
+                ```
+        """
         if self.count and isinstance(self.reader, ChunkedReader):
             yield from self.reader.iter_chunks(_CHUNK, self.dimensions)
         else:
@@ -99,6 +141,17 @@ class CatalogFile:
 
         Raises:
             ValueError: when a resolution is asked for and the file has no index.
+
+        Examples:
+            - A plain LAZ file has no index, so all its points are looked at:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> CatalogFile.open(path).within(BBox(1, -1, 2, 1)).x.tolist()
+                [1.0, 2.0]
+
+                ```
         """
         if isinstance(self.reader, WindowedReader):
             return self.reader.window(Window(box, resolution, dimensions=self.dimensions))
@@ -107,7 +160,26 @@ class CatalogFile:
         return PointRecords.concatenate([chunk.take(box.contains(chunk.x, chunk.y)) for chunk in self.chunks()])
 
     def near(self, box: BBox) -> bool:
-        """Whether the file may have points in a box."""
+        """Whether the file may have points in a box.
+
+        Args:
+            box: the box, edges included.
+
+        Returns:
+            `False` when its extent and the box have nothing in common, or it has no points.
+
+        Examples:
+            - Told from the header:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> file = CatalogFile.open(path)
+                >>> file.near(BBox(3, 0, 9, 9)), file.near(BBox(4, 0, 9, 9))
+                (True, False)
+
+                ```
+        """
         return self.bounds is not None and self.bounds.intersects(box)
 
 
@@ -133,7 +205,23 @@ class Tile:
 
     @cached_property
     def records(self) -> PointRecords:
-        """The points of the square and its rim, read on first use."""
+        """The points of the square and its rim, read on first use.
+
+        Returns:
+            The table, from every file that reaches into the square or its rim.
+
+        Examples:
+            - A square of two with a rim of one:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> first, *_ = Catalog([path]).tiles(2, buffer=1)
+                >>> first.records.x.tolist(), first.owned.tolist()
+                ([0.0, 1.0, 2.0, 3.0], [True, True, False, False])
+
+                ```
+        """
         around = _widened(self.core, self.buffer)
         return PointRecords.concatenate([file.within(around) for file in self.files])
 
@@ -152,6 +240,19 @@ class Tile:
 
         Returns:
             An iterator over one table, or none when no point belongs to the square.
+
+        Examples:
+            - The rim is looked at and left out of the result:
+                ```python
+                >>> import tempfile
+                >>> x = np.arange(4.0)
+                >>> path = PointCloud(x, x * 0, x).to_file(Path(tempfile.mkdtemp()) / "line.laz")
+                >>> from pointclouds.ops.filter import AttributeRange
+                >>> first, *_ = Catalog([path]).tiles(2, buffer=1)
+                >>> [part.x.tolist() for part in first.run(AttributeRange("z", 1, 9))]
+                [[1.0]]
+
+                ```
         """
         owned = self.owned
         if owned.any():
@@ -191,6 +292,14 @@ def _run_on(records: PointRecords, owned: np.ndarray, operation: Operation) -> P
 
     They are marked by a column, which every operation carries along as it does any other, so it does not matter whether
     the operation drops, reorders or moves them.
+
+    Args:
+        records: the points and their surroundings.
+        owned: which of them the result is about.
+        operation: what to do.
+
+    Returns:
+        The result for the owned points, without the mark.
     """
     result = operation.apply(records.with_columns(**{_OWN: owned}))
     kept = result.take(result.column(_OWN).astype(bool))
@@ -576,7 +685,16 @@ class Catalog:
     def _parts(
         self, operation: Operation | None, tile_size: float | None, executor: Executor | None
     ) -> Iterator[PointRecords]:
-        """Return the points in parts, worked on or as they are."""
+        """Return the points in parts, worked on or as they are.
+
+        Args:
+            operation: what to do first, or `None`.
+            tile_size: see :meth:`apply`.
+            executor: see :meth:`apply`.
+
+        Returns:
+            An iterator over the parts.
+        """
         if operation is None:
             return itertools.chain.from_iterable(file.chunks() for file in self.files)
         return iter(self.apply(operation, tile_size=tile_size, executor=executor))

@@ -127,7 +127,17 @@ class PlyFile:
 
     @staticmethod
     def _header_lines(handle: BinaryIO) -> list[str]:
-        """Read up to the end of the header and return its lines."""
+        """Read up to the end of the header and return its lines.
+
+        Args:
+            handle: the open file, at its start.
+
+        Returns:
+            The lines between the first and the last.
+
+        Raises:
+            UnsupportedFormatError: when it does not start with `ply`, or the header has no end.
+        """
         if handle.read(3) != b"ply":
             raise UnsupportedFormatError("not a PLY file: it does not start with the 'ply' magic line")
         lines: list[str] = []
@@ -140,7 +150,17 @@ class PlyFile:
 
     @staticmethod
     def _parse(lines: list[str]) -> tuple[str, dict[str, PlyElement]]:
-        """Return the encoding and the elements the header lines declare."""
+        """Return the encoding and the elements the header lines declare.
+
+        Args:
+            lines: the lines of the header.
+
+        Returns:
+            The encoding, and the elements by name.
+
+        Raises:
+            UnsupportedFormatError: when no line says how the numbers are written.
+        """
         encoding, current = "", ""
         counts: dict[str, int] = {}
         properties: dict[str, list[tuple[str, str]]] = {}
@@ -183,7 +203,14 @@ class PlyFile:
         return points
 
     def _read_text(self) -> np.ndarray:
-        """Read vertices that are written as text, one to a line, after a line for everything listed before them."""
+        """Read vertices that are written as text, one to a line, after a line for everything listed before them.
+
+        Returns:
+            A structured array with a field per property.
+
+        Raises:
+            UnsupportedFormatError: when there are fewer lines than vertices.
+        """
         record, vertex = self._record("vertex"), self.elements["vertex"]
         before = itertools.takewhile(lambda element: element != "vertex", self.elements)
         with open(self.path, "rb") as handle:
@@ -195,7 +222,17 @@ class PlyFile:
         return np.loadtxt(lines, dtype=record, ndmin=1) if lines else np.empty(0, record)
 
     def _record(self, element: str) -> np.dtype:
-        """Return the dtype of an element's records, or say which property is in the way."""
+        """Return the dtype of an element's records, or say which property is in the way.
+
+        Args:
+            element: the name of the element.
+
+        Returns:
+            The dtype of one record.
+
+        Raises:
+            UnsupportedFormatError: when a property is not a plain number.
+        """
         try:
             return self.elements[element].dtype(self._ORDERS.get(self.encoding, "<"))
         except KeyError as exc:
@@ -242,7 +279,14 @@ class PlyReader(WholeReader):
     _NAMES: ClassVar[Mapping[str, str]] = {"nx": "normal_x", "ny": "normal_y", "nz": "normal_z"}
 
     def _decode(self) -> PointRecords:
-        """Read the vertices."""
+        """Read the vertices.
+
+        Returns:
+            The points.
+
+        Raises:
+            UnsupportedFormatError: when the file lists faces.
+        """
         ply = PlyFile(self.source)
         if "face" in ply.elements and ply.elements["face"].count:
             raise UnsupportedFormatError(f"{ply.path.name!r} is a mesh .ply: it lists faces, and not only points")
