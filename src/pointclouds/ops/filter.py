@@ -163,7 +163,14 @@ class AttributeIn(AttributeSelector, kind="filter.in"):
         object.__setattr__(self, "values", tuple(np.unique(np.asarray(wanted)).tolist()))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points whose value is wanted."""
+        """Return the mask of points whose value is wanted.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         values = self._values(records)
         return np.zeros(0, dtype=bool) if values is None else np.isin(values, np.asarray(self.values))
 
@@ -211,6 +218,13 @@ class AttributeRange(AttributeSelector, kind="filter.range"):
         object.__setattr__(self, "high", high)
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points whose value is in the range."""
+        """Return the mask of points whose value is in the range.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         values = self._values(records)
         return np.zeros(0, dtype=bool) if values is None else (values >= self.low) & (values <= self.high)

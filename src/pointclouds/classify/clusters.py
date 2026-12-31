@@ -53,7 +53,14 @@ class Dbscan(Annotator, kind="cluster.dbscan"):
             raise ValueError(f"min_points must be at least 1; got {self.min_points!r}")
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
-        """Return the cluster of each point, as `int32`."""
+        """Return the cluster of each point, as `int32`.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+        """
         n = len(records)
         if not n:
             return {"cluster_id": np.empty(0, dtype=np.int32)}
@@ -116,5 +123,12 @@ class ConnectedComponents(Annotator, kind="cluster.connected"):
         object.__setattr__(self, "radius", require_positive("radius", self.radius))
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
-        """Return the cluster of each point, as `int32`."""
+        """Return the cluster of each point, as `int32`.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+        """
         return Dbscan(self.radius, min_points=1).compute(records)

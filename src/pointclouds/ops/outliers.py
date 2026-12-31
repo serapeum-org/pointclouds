@@ -63,7 +63,14 @@ class RadiusOutlier(Selector, kind="outlier.radius", scope=Scope.LOCAL):
         return self.radius
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points with fewer than `min_neighbours` others within the radius."""
+        """Return the mask of points with fewer than `min_neighbours` others within the radius.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         if not len(records):
             return np.zeros(0, dtype=bool)
         return records.index(3).crowding(self.radius) < self.min_neighbours
@@ -109,7 +116,14 @@ class StatisticalOutlier(Selector, kind="outlier.statistical"):
             raise ValueError(f"multiplier must be a finite number; got {self.multiplier!r}")
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of outliers. A cloud of one point has nothing to compare it with, and so none."""
+        """Return the mask of outliers. A cloud of one point has nothing to compare it with, and so none.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         others = min(self.k, len(records) - 1)
         if others < 1:
             return np.zeros(len(records), dtype=bool)

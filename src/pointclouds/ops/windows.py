@@ -79,6 +79,18 @@ class CellWindow(ABC):
 
         Returns:
             The values by flat (row-major) cell index, each with its distance to the cell centre.
+
+        Examples:
+            - One point in the second of two cells, half a unit below its centre:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.array([1.5]), np.array([0.0]), np.array([7.0]))
+                >>> grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+                >>> group, values, distance = BinWindow().contributions(records, records.z, grid)
+                >>> group.tolist(), values.tolist(), distance.tolist()
+                ([1], [7.0], [0.5])
+
+                ```
         """
 
 
@@ -103,7 +115,16 @@ class BinWindow(CellWindow):
     """
 
     def contributions(self, records: PointRecords, values: np.ndarray, grid: GridGeometry) -> Contributions:
-        """Sort the points inside the grid into the cell each falls in."""
+        """Sort the points inside the grid into the cell each falls in.
+
+        Args:
+            records: the points.
+            values: `(N,)` array of what to grid.
+            grid: the grid.
+
+        Returns:
+            The values by flat cell index, each with its distance to the cell centre.
+        """
         inside = grid.extent.contains(records.x, records.y)
         x, y = records.x[inside], records.y[inside]
         row, col = grid.cell_index(x, y)
@@ -143,7 +164,16 @@ class RadiusWindow(CellWindow):
             object.__setattr__(self, "radius", require_positive("radius", self.radius))
 
     def contributions(self, records: PointRecords, values: np.ndarray, grid: GridGeometry) -> Contributions:
-        """Give each cell every point within the radius of its centre."""
+        """Give each cell every point within the radius of its centre.
+
+        Args:
+            records: the points.
+            values: `(N,)` array of what to grid.
+            grid: the grid.
+
+        Returns:
+            The values by flat cell index, each with its distance to the cell centre.
+        """
         radius = grid.cell_size * math.sqrt(2) if self.radius is None else self.radius
         centre_x, centre_y = grid.centres()
         neighbours = records.index(2).within(np.column_stack([centre_x, centre_y]), radius)

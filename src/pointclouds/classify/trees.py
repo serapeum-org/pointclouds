@@ -189,6 +189,12 @@ class TreeSegmenter(Annotator, kind="segment.trees"):
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
         """Return the tree of each point, as `int32`.
 
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+
         Raises:
             MissingDimensionError: when `dimension` is a standard dimension the points do not carry.
             UnknownDimensionError: when the points have no such column.

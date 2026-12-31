@@ -51,6 +51,12 @@ class CloudDistance(Annotator, scope=Scope.POINT):
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
         """Return the distances.
 
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+
         Raises:
             ValueError: when the two clouds are in different CRSs.
         """

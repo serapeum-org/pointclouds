@@ -62,7 +62,14 @@ class AffineTransform(Transform, kind="transform.affine", scope=Scope.POINT):
         object.__setattr__(self, "matrix", tuple(map(tuple, matrix.tolist())))
 
     def apply(self, records: PointRecords) -> PointRecords:
-        """Return the moved points, attributes and CRS unchanged."""
+        """Return the moved points, attributes and CRS unchanged.
+
+        Args:
+            records: the points to work on; never modified.
+
+        Returns:
+            The new table.
+        """
         matrix = np.asarray(self.matrix)
         moved = records.stack() @ matrix[:3, :3].T + matrix[:3, 3]
         return records.with_coordinates(*moved.T)

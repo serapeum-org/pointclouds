@@ -43,8 +43,39 @@ class Classifier(Annotator):
 
         Returns:
             `(N,)` uint8 array of ASPRS class codes.
+
+        Examples:
+            - The codes alone:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.classify.noise import NoiseClassifier
+                >>> from pointclouds.ops.filter import AttributeRange
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.array([3.0, -99.0]))
+                >>> NoiseClassifier(AttributeRange("z", high=-50)).classify(records).tolist()
+                [1, 7]
+
+                ```
         """
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
-        """Return the codes as the `classification` column."""
+        """Return the codes as the `classification` column.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+
+        Examples:
+            - The same codes under their column's name:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.classify.noise import NoiseClassifier
+                >>> from pointclouds.ops.filter import AttributeRange
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.array([3.0, -99.0]))
+                >>> list(NoiseClassifier(AttributeRange("z", high=-50)).compute(records))
+                ['classification']
+
+                ```
+        """
         return {"classification": self.classify(records)}

@@ -55,6 +55,12 @@ class HeightAboveGround(Annotator, kind="height.ground"):
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
         """Return the heights.
 
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+
         Raises:
             MissingDimensionError: when the points have no classification.
             ValueError: when none of them is ground.
@@ -101,6 +107,12 @@ class HeightAboveTerrain(Annotator, scope=Scope.POINT):
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
         """Return the heights.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
 
         Raises:
             ValueError: when the terrain and the points are in different CRSs.

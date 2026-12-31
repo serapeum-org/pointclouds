@@ -138,6 +138,18 @@ class Aggregator(ABC):
 
         Returns:
             `(ncells,)` float64 array.
+
+        Examples:
+            - Whatever the kind of aggregate, the call is the same:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.windows import BinWindow
+                >>> records = PointRecords(np.array([0.5, 0.6]), np.full(2, 0.5), np.array([4.0, 6.0]))
+                >>> grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+                >>> [kind.fill(records, records.z, grid, BinWindow(), -1).tolist() for kind in (Max(), Nearest())]
+                [[6.0, -1.0], [4.0, 6.0]]
+
+                ```
         """
 
 
@@ -158,7 +170,30 @@ class Reducer(Aggregator):
     def fill(
         self, records: PointRecords, values: np.ndarray, grid: GridGeometry, window: CellWindow, nodata: float
     ) -> np.ndarray:
-        """Reduce what the window gives each cell."""
+        """Reduce what the window gives each cell.
+
+        Args:
+            records: the points.
+            values: `(N,)` float64 array of what to grid.
+            grid: the grid to fill.
+            window: which points count towards each cell.
+            nodata: what to write in a cell that has no value.
+
+        Returns:
+            `(ncells,)` float64 array, row by row.
+
+        Examples:
+            - The window decides which values a cell is given:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.windows import RadiusWindow
+                >>> records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))
+                >>> grid = GridGeometry.from_extent((0, 0, 2, 1), cell_size=1.0)
+                >>> Max().fill(records, records.z, grid, RadiusWindow(1.0), np.nan).tolist()
+                [4.0, 4.0]
+
+                ```
+        """
         return self.reduce(window.contributions(records, values, grid), grid.ncells, nodata)
 
     @abstractmethod
@@ -172,11 +207,29 @@ class Reducer(Aggregator):
 
         Returns:
             `(ngroups,)` float64 array.
+
+        Examples:
+            - Two groups, the second empty:
+                ```python
+                >>> import numpy as np
+                >>> Mean().reduce(Contributions(np.array([0, 0]), np.array([1.0, 3.0])), ngroups=2, nodata=-1).tolist()
+                [2.0, -1.0]
+
+                ```
         """
 
     @staticmethod
     def _spread(occupied: np.ndarray, reduced: np.ndarray, nodata: float) -> np.ndarray:
-        """Return the reduced values, with `nodata` for every group that has none."""
+        """Return the reduced values, with `nodata` for every group that has none.
+
+        Args:
+            occupied: `(ngroups,)` mask of the groups with values.
+            reduced: `(ngroups,)` result; ignored for the groups without.
+            nodata: what the groups without get.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         return np.where(occupied, reduced, float(nodata))
 
 
@@ -212,11 +265,41 @@ class MergeableReducer(Reducer):
 
         Returns:
             The state, one or more `(ngroups,)` arrays.
+
+        Examples:
+            - The state of a mean is a count and a sum:
+                ```python
+                >>> import numpy as np
+                >>> part = Contributions(np.array([0, 0, 1]), np.array([1.0, 3.0, 5.0]))
+                >>> count, total = Mean().partial(part, ngroups=2)
+                >>> count.tolist(), total.tolist()
+                ([2, 1], [4.0, 5.0])
+
+                ```
         """
 
     @abstractmethod
     def combine(self, first: State, second: State) -> State:
-        """Return the state of two parts taken together."""
+        """Return the state of two parts taken together.
+
+        Args:
+            first: the state of one part.
+            second: the state of another.
+
+        Returns:
+            The state of both, in the same form.
+
+        Examples:
+            - The higher of two maxima:
+                ```python
+                >>> import numpy as np
+                >>> first = Max().partial(Contributions(np.array([0]), np.array([3.0])), ngroups=1)
+                >>> second = Max().partial(Contributions(np.array([0]), np.array([8.0])), ngroups=1)
+                >>> Max().finalize(Max().combine(first, second), np.nan).tolist()
+                [8.0]
+
+                ```
+        """
 
     @abstractmethod
     def finalize(self, state: State, nodata: float) -> np.ndarray:
@@ -228,45 +311,142 @@ class MergeableReducer(Reducer):
 
         Returns:
             `(ngroups,)` float64 array.
+
+        Examples:
+            - A count of two and a sum of four:
+                ```python
+                >>> import numpy as np
+                >>> Mean().finalize((np.array([2, 0]), np.array([4.0, 0.0])), nodata=-1).tolist()
+                [2.0, -1.0]
+
+                ```
         """
 
     def reduce(self, contributions: Contributions, ngroups: int, nodata: float = np.nan) -> np.ndarray:
-        """Reduce everything at once: one part, finished."""
+        """Reduce everything at once: one part, finished.
+
+        Args:
+            contributions: the values and the group of each.
+            ngroups: how many groups there are.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+
+        Examples:
+            - The same as `partial` followed by `finalize`:
+                ```python
+                >>> import numpy as np
+                >>> Count().reduce(Contributions(np.array([0, 0, 1]), np.zeros(3)), ngroups=2).tolist()
+                [2.0, 1.0]
+
+                ```
+        """
         return self.finalize(self.partial(contributions, ngroups), nodata)
 
 
 @dataclass(frozen=True)
 class Count(MergeableReducer, name="count"):
-    """How many values each group has. An empty group honestly has zero, so `nodata` is never used."""
+    """How many values each group has. An empty group honestly has zero, so `nodata` is never used.
+
+    Examples:
+        - Three values, none, and one:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 2]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Count().reduce(found, 3).tolist()
+            [3.0, 0.0, 1.0]
+
+            ```
+    """
 
     def partial(self, contributions: Contributions, ngroups: int) -> State:
-        """Count the values of each group."""
+        """Count the values of each group.
+
+        Args:
+            contributions: the values of this part and the group of each.
+            ngroups: how many groups there are.
+
+        Returns:
+            One array: the count of each group.
+        """
         return (np.bincount(contributions.group, minlength=ngroups),)
 
     def combine(self, first: State, second: State) -> State:
-        """Add the counts."""
+        """Add the counts.
+
+        Args:
+            first: the state of one part.
+            second: the state of another.
+
+        Returns:
+            The state of both, in the same form.
+        """
         return (first[0] + second[0],)
 
     def finalize(self, state: State, nodata: float) -> np.ndarray:
-        """Return the counts as floats."""
+        """Return the counts as floats.
+
+        Args:
+            state: what the parts combined to.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         return state[0].astype(np.float64)
 
 
 @dataclass(frozen=True)
 class Mean(MergeableReducer, name="mean"):
-    """The mean of each group."""
+    """The mean of each group.
+
+    Examples:
+        - The middle group has no values:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 2]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Mean().reduce(found, 3).tolist()
+            [3.0, nan, 4.0]
+
+            ```
+    """
 
     def partial(self, contributions: Contributions, ngroups: int) -> State:
-        """Count and sum the values of each group."""
+        """Count and sum the values of each group.
+
+        Args:
+            contributions: the values of this part and the group of each.
+            ngroups: how many groups there are.
+
+        Returns:
+            Two arrays: the count and the sum of each group.
+        """
         group, values, _ = contributions
         return np.bincount(group, minlength=ngroups), np.bincount(group, weights=values, minlength=ngroups)
 
     def combine(self, first: State, second: State) -> State:
-        """Add the counts and the sums."""
+        """Add the counts and the sums.
+
+        Args:
+            first: the state of one part.
+            second: the state of another.
+
+        Returns:
+            The state of both, in the same form.
+        """
         return first[0] + second[0], first[1] + second[1]
 
     def finalize(self, state: State, nodata: float) -> np.ndarray:
-        """Divide the sums by the counts."""
+        """Divide the sums by the counts.
+
+        Args:
+            state: what the parts combined to.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         count, total = state
         return self._spread(count > 0, total / np.maximum(count, 1), nodata)
 
@@ -278,24 +458,59 @@ class _Extreme(MergeableReducer):
     _start: ClassVar[float]
 
     def partial(self, contributions: Contributions, ngroups: int) -> State:
-        """Find the extreme value of each group, and whether the group has any."""
+        """Find the extreme value of each group, and whether the group has any.
+
+        Args:
+            contributions: the values of this part and the group of each.
+            ngroups: how many groups there are.
+
+        Returns:
+            Two arrays: whether the group has values, and its extreme.
+        """
         reduced = np.full(ngroups, self._start)
         self._pick.at(reduced, contributions.group, contributions.values)
         return np.bincount(contributions.group, minlength=ngroups) > 0, reduced
 
     def combine(self, first: State, second: State) -> State:
-        """Keep the more extreme of the two."""
+        """Keep the more extreme of the two.
+
+        Args:
+            first: the state of one part.
+            second: the state of another.
+
+        Returns:
+            The state of both, in the same form.
+        """
         return first[0] | second[0], self._pick(first[1], second[1])
 
     def finalize(self, state: State, nodata: float) -> np.ndarray:
-        """Return the extreme values."""
+        """Return the extreme values.
+
+        Args:
+            state: what the parts combined to.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         occupied, reduced = state
         return self._spread(occupied, reduced, nodata)
 
 
 @dataclass(frozen=True)
 class Min(_Extreme, name="min"):
-    """The lowest value of each group."""
+    """The lowest value of each group.
+
+    Examples:
+        - The lowest of each group, and a marker for the empty one:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 2]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Min().reduce(found, 3, nodata=-1).tolist()
+            [1.0, -1.0, 4.0]
+
+            ```
+    """
 
     _pick: ClassVar[np.ufunc] = np.minimum
     _start: ClassVar[float] = np.inf
@@ -303,7 +518,18 @@ class Min(_Extreme, name="min"):
 
 @dataclass(frozen=True)
 class Max(_Extreme, name="max"):
-    """The highest value of each group."""
+    """The highest value of each group.
+
+    Examples:
+        - The highest of each group, and a marker for the empty one:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 2]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Max().reduce(found, 3, nodata=-1).tolist()
+            [6.0, -1.0, 4.0]
+
+            ```
+    """
 
     _pick: ClassVar[np.ufunc] = np.maximum
     _start: ClassVar[float] = -np.inf
@@ -311,10 +537,28 @@ class Max(_Extreme, name="max"):
 
 @dataclass(frozen=True)
 class Idw(MergeableReducer, name="idw"):
-    """The mean of each group, each value weighted by the inverse of its distance to the group's centre."""
+    """The mean of each group, each value weighted by the inverse of its distance to the group's centre.
+
+    Examples:
+        - A value 1 away counts three times as much as one 3 away:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0]), np.array([10.0, 20.0]), distance=np.array([1.0, 3.0]))
+            >>> Idw().reduce(found, 1).round(6).tolist()
+            [12.5]
+
+            ```
+    """
 
     def partial(self, contributions: Contributions, ngroups: int) -> State:
         """Sum the weights and the weighted values of each group.
+
+        Args:
+            contributions: the values of this part and the group of each.
+            ngroups: how many groups there are.
+
+        Returns:
+            Two arrays: the sum of the weights and of the weighted values.
 
         Raises:
             ValueError: when the contributions have no distances.
@@ -329,11 +573,27 @@ class Idw(MergeableReducer, name="idw"):
         )
 
     def combine(self, first: State, second: State) -> State:
-        """Add the weights and the weighted sums."""
+        """Add the weights and the weighted sums.
+
+        Args:
+            first: the state of one part.
+            second: the state of another.
+
+        Returns:
+            The state of both, in the same form.
+        """
         return first[0] + second[0], first[1] + second[1]
 
     def finalize(self, state: State, nodata: float) -> np.ndarray:
-        """Divide the weighted sums by the weights."""
+        """Divide the weighted sums by the weights.
+
+        Args:
+            state: what the parts combined to.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         weight, weighted = state
         occupied = weight > 0
         return self._spread(occupied, weighted / np.where(occupied, weight, 1.0), nodata)
@@ -341,13 +601,32 @@ class Idw(MergeableReducer, name="idw"):
 
 @dataclass(frozen=True)
 class Stdev(Reducer, name="stdev"):
-    """The population standard deviation of each group."""
+    """The population standard deviation of each group.
+
+    Examples:
+        - One value has no spread:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 2]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Stdev().reduce(found, 3).round(3).tolist()
+            [2.16, nan, 0.0]
+
+            ```
+    """
 
     def reduce(self, contributions: Contributions, ngroups: int, nodata: float = np.nan) -> np.ndarray:
         """Take the mean first and the deviations from it second.
 
         The usual one-pass form subtracts two large sums, which loses every digit for projected elevations near 1e9.
         This one does not, and cannot come out negative.
+
+        Args:
+            contributions: the values and the group of each.
+            ngroups: how many groups there are.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
         """
         group, values, _ = contributions
         count = np.bincount(group, minlength=ngroups)
@@ -362,6 +641,16 @@ class Percentile(Reducer, name="median"):
 
     Attributes:
         q: which one, from 0 to 100. The default is the median.
+
+    Examples:
+        - The median of each group, and the value nine tenths of the way up:
+            ```python
+            >>> import numpy as np
+            >>> found = Contributions(np.array([0, 0, 0, 1]), np.array([1.0, 2.0, 6.0, 4.0]))
+            >>> Percentile().reduce(found, 2).tolist(), Percentile(90).reduce(found, 2).round(1).tolist()
+            ([2.0, 4.0], [5.2, 4.0])
+
+            ```
     """
 
     q: float = 50.0
@@ -376,7 +665,16 @@ class Percentile(Reducer, name="median"):
             raise ValueError(f"percentile out of range: {self.q}; expected 0..100")
 
     def reduce(self, contributions: Contributions, ngroups: int, nodata: float = np.nan) -> np.ndarray:
-        """Sort the values by group, then take the percentile of each run."""
+        """Sort the values by group, then take the percentile of each run.
+
+        Args:
+            contributions: the values and the group of each.
+            ngroups: how many groups there are.
+            nodata: the result for a group with no values.
+
+        Returns:
+            `(ngroups,)` float64 array.
+        """
         reduced = np.full(ngroups, float(nodata))
         order = np.argsort(contributions.group, kind="stable")
         group, values = contributions.group[order], contributions.values[order]
@@ -392,7 +690,30 @@ class Interpolator(Aggregator):
     def fill(
         self, records: PointRecords, values: np.ndarray, grid: GridGeometry, window: CellWindow, nodata: float
     ) -> np.ndarray:
-        """Read the surface at the cell centres. With no points there is no surface, and every cell is `nodata`."""
+        """Read the surface at the cell centres. With no points there is no surface, and every cell is `nodata`.
+
+        Args:
+            records: the points.
+            values: `(N,)` float64 array of what to grid.
+            grid: the grid to fill.
+            window: which points count towards each cell.
+            nodata: what to write in a cell that has no value.
+
+        Returns:
+            `(ncells,)` float64 array, row by row.
+
+        Examples:
+            - A cell no point lands in has a value too:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.windows import BinWindow
+                >>> records = PointRecords(np.array([0.5]), np.array([0.5]), np.array([4.0]))
+                >>> grid = GridGeometry.from_extent((0, 0, 3, 1), cell_size=1.0)
+                >>> Nearest().fill(records, records.z, grid, BinWindow(), np.nan).tolist()
+                [4.0, 4.0, 4.0]
+
+                ```
+        """
         if not len(records):
             return np.full(grid.ncells, float(nodata))
         points = np.column_stack([records.x, records.y])
@@ -410,25 +731,77 @@ class Interpolator(Aggregator):
 
         Returns:
             `(M,)` float64 array.
+
+        Examples:
+            - Between two points, on the triangles joining them to a third:
+                ```python
+                >>> import numpy as np
+                >>> points, values = np.array([[0.0, 0.0], [2.0, 0.0], [0.0, 2.0]]), np.array([0.0, 10.0, 0.0])
+                >>> Tin().sample(points, values, np.array([[1.0, 0.0]]), np.nan).tolist()
+                [5.0]
+
+                ```
         """
 
 
 @dataclass(frozen=True)
 class Nearest(Interpolator, name="nn"):
-    """The value of the nearest point."""
+    """The value of the nearest point.
+
+    Examples:
+        - Each target takes the value of the point it is closest to:
+            ```python
+            >>> import numpy as np
+            >>> points, values = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]), np.array([1.0, 2.0, 3.0])
+            >>> Nearest().sample(points, values, np.array([[0.1, 0.0], [0.1, 9.0]]), np.nan).tolist()
+            [1.0, 3.0]
+
+            ```
+    """
 
     def sample(self, points: np.ndarray, values: np.ndarray, targets: np.ndarray, nodata: float) -> np.ndarray:
-        """Look up the nearest point to each target; every target has one."""
+        """Look up the nearest point to each target; every target has one.
+
+        Args:
+            points: `(N, 2)` x/y of the points.
+            values: `(N,)` value at each point.
+            targets: `(M, 2)` x/y to read the surface at.
+            nodata: the result where the surface has no value.
+
+        Returns:
+            `(M,)` float64 array.
+        """
         _, nearest = SpatialIndex(points).nearest(targets)
         return values[nearest]
 
 
 @dataclass(frozen=True)
 class Tin(Interpolator, name="tin"):
-    """Linear interpolation on the triangles joining the points; no value outside their convex hull."""
+    """Linear interpolation on the triangles joining the points; no value outside their convex hull.
+
+    Examples:
+        - Half way along an edge, and outside the triangle:
+            ```python
+            >>> import numpy as np
+            >>> points, values = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]), np.array([1.0, 2.0, 3.0])
+            >>> Tin().sample(points, values, np.array([[0.5, 0.0], [9.0, 9.0]]), np.nan).tolist()
+            [1.5, nan]
+
+            ```
+    """
 
     def sample(self, points: np.ndarray, values: np.ndarray, targets: np.ndarray, nodata: float) -> np.ndarray:
-        """Interpolate within each triangle. Points that cannot be triangulated give no surface at all."""
+        """Interpolate within each triangle. Points that cannot be triangulated give no surface at all.
+
+        Args:
+            points: `(N, 2)` x/y of the points.
+            values: `(N,)` value at each point.
+            targets: `(M, 2)` x/y to read the surface at.
+            nodata: the result where the surface has no value.
+
+        Returns:
+            `(M,)` float64 array.
+        """
         from scipy.interpolate import LinearNDInterpolator
         from scipy.spatial import QhullError
 
@@ -446,13 +819,33 @@ class Rbf(Interpolator, name="rbf"):
         kernel: the :class:`scipy.interpolate.RBFInterpolator` kernel. Only those without a shape parameter can be
             used: `"thin_plate_spline"`, `"linear"`, `"cubic"` and `"quintic"`.
         smoothing: `0.0` passes through every point; larger values follow them more loosely.
+
+    Examples:
+        - The surface passes through the points and goes on beyond them:
+            ```python
+            >>> import numpy as np
+            >>> points, values = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]]), np.array([1.0, 2.0, 3.0])
+            >>> Rbf().sample(points, values, np.array([[1.0, 0.0], [2.0, 0.0]]), np.nan).round(6).tolist()
+            [2.0, 3.0]
+
+            ```
     """
 
     kernel: str = "thin_plate_spline"
     smoothing: float = 0.0
 
     def sample(self, points: np.ndarray, values: np.ndarray, targets: np.ndarray, nodata: float) -> np.ndarray:
-        """Solve for the surface and evaluate it."""
+        """Solve for the surface and evaluate it.
+
+        Args:
+            points: `(N, 2)` x/y of the points.
+            values: `(N,)` value at each point.
+            targets: `(M, 2)` x/y to read the surface at.
+            nodata: the result where the surface has no value.
+
+        Returns:
+            `(M,)` float64 array.
+        """
         from numpy.linalg import LinAlgError
         from scipy.interpolate import RBFInterpolator
 

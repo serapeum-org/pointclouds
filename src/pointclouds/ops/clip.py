@@ -91,7 +91,14 @@ class InBBox(Region, kind="crop.bbox"):
         object.__setattr__(self, "bbox", BBox.of(self.bbox))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points inside the box."""
+        """Return the mask of points inside the box.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         return BBox.of(self.bbox).contains(records.x, records.y)
 
 
@@ -131,7 +138,14 @@ class InPolygon(Region, kind="crop.polygon"):
         object.__setattr__(self, "ring", tuple(map(tuple, ring.tolist())))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points inside the ring."""
+        """Return the mask of points inside the ring.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         x, y = records.x, records.y
         px, py = np.asarray(self.ring).T
         inside = np.zeros(len(records), dtype=bool)
@@ -182,5 +196,12 @@ class InCircle(Region, kind="crop.circle"):
         object.__setattr__(self, "radius", require_positive("radius", self.radius))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points within the circle."""
+        """Return the mask of points within the circle.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         return np.hypot(records.x - self.centre[0], records.y - self.centre[1]) <= self.radius

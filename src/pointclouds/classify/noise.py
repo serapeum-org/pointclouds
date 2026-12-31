@@ -63,7 +63,14 @@ class NoiseClassifier(Classifier, kind="classify.noise"):
         return self.selector.halo
 
     def classify(self, records: PointRecords) -> np.ndarray:
-        """Return the classes the points have, or "unclassified" if they have none, with the noise marked."""
+        """Return the classes the points have, or "unclassified" if they have none, with the noise marked.
+
+        Args:
+            records: the points.
+
+        Returns:
+            `(N,)` uint8 array of ASPRS class codes.
+        """
         if "classification" in records:
             held = records.column("classification")
         else:

@@ -135,7 +135,14 @@ class ZhangGroundClassifier(GroundClassifier, kind="classify.ground.zhang"):
             raise ValueError(f"slope_threshold must be non-negative; got {self.slope_threshold!r}")
 
     def classify(self, records: PointRecords) -> np.ndarray:
-        """Return `2` for the points on the opened surface and `1` for those above it."""
+        """Return `2` for the points on the opened surface and `1` for those above it.
+
+        Args:
+            records: the points.
+
+        Returns:
+            `(N,)` uint8 array of ASPRS class codes.
+        """
         from scipy.ndimage import grey_opening
 
         if not len(records):
@@ -233,7 +240,14 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
         return (sum(side - 1 for side in self.windows) + 1) * self.cell_size
 
     def classify(self, records: PointRecords) -> np.ndarray:
-        """Return `2` for the points that stay close to the opened grid at every window, and `1` for the rest."""
+        """Return `2` for the points that stay close to the opened grid at every window, and `1` for the rest.
+
+        Args:
+            records: the points.
+
+        Returns:
+            `(N,)` uint8 array of ASPRS class codes.
+        """
         from scipy.ndimage import maximum_filter, minimum_filter
 
         if not len(records):
@@ -315,7 +329,14 @@ class AxelssonGroundClassifier(GroundClassifier, kind="classify.ground.axelsson"
             raise ValueError(f"max_angle must be between 0 and 90 degrees; got {self.max_angle!r}")
 
     def classify(self, records: PointRecords) -> np.ndarray:
-        """Return `2` for the points that joined the surface, and `1` for the rest."""
+        """Return `2` for the points that joined the surface, and `1` for the rest.
+
+        Args:
+            records: the points.
+
+        Returns:
+            `(N,)` uint8 array of ASPRS class codes.
+        """
         if not len(records):
             return np.empty(0, dtype=np.uint8)
         xyz = records.stack() - [records.x.min(), records.y.min(), 0.0]

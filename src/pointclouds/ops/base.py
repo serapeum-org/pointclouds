@@ -193,6 +193,18 @@ class Operation(ABC):
 
         Returns:
             A new table.
+
+        Examples:
+            - The input is left as it is:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.clip import InBBox
+                >>> records = PointRecords(np.arange(3.0), np.zeros(3), np.zeros(3))
+                >>> kept = InBBox((1, -1, 9, 1)).apply(records)
+                >>> len(kept), len(records)
+                (2, 3)
+
+                ```
         """
 
     def to_spec(self) -> dict[str, Any]:
@@ -333,6 +345,17 @@ class Selector(Operation):
 
         Returns:
             Either an `(N,)` boolean mask or an array of indices into the points, in the order to keep them.
+
+        Examples:
+            - A filter answers with a mask:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.filter import AttributeRange
+                >>> records = PointRecords(np.zeros(3), np.zeros(3), np.array([1.0, 5.0, 9.0]))
+                >>> AttributeRange("z", 2, 6).select(records).tolist()
+                [False, True, False]
+
+                ```
         """
 
     def mask(self, records: PointRecords) -> np.ndarray:
@@ -363,7 +386,25 @@ class Selector(Operation):
         return mask
 
     def apply(self, records: PointRecords) -> PointRecords:
-        """Return a table of the selected points, every column subset in step."""
+        """Return a table of the selected points, every column subset in step.
+
+        Args:
+            records: the points to work on; never modified.
+
+        Returns:
+            The new table.
+
+        Examples:
+            - Attributes are subset with the coordinates:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.filter import AttributeRange
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.array([1.0, 5.0]), {"intensity": [10, 50]})
+                >>> AttributeRange("z", 2, 6).apply(records).column("intensity").tolist()
+                [50]
+
+                ```
+        """
         return records.take(self.select(records))
 
     def __and__(self, other: Selector) -> AllOf:
@@ -390,10 +431,39 @@ class Annotator(Operation):
 
         Returns:
             Column name to array, each with one row per point.
+
+        Examples:
+            - The columns alone, without the table:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.classify.clusters import ConnectedComponents
+                >>> records = PointRecords(np.array([0.0, 1.0, 9.0]), np.zeros(3), np.zeros(3))
+                >>> {name: column.tolist() for name, column in ConnectedComponents(2.0).compute(records).items()}
+                {'cluster_id': [0, 0, 1]}
+
+                ```
         """
 
     def apply(self, records: PointRecords) -> PointRecords:
-        """Return the table with the computed columns attached."""
+        """Return the table with the computed columns attached.
+
+        Args:
+            records: the points to work on; never modified.
+
+        Returns:
+            The new table.
+
+        Examples:
+            - Every point is still there, with a column more:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.classify.clusters import ConnectedComponents
+                >>> records = PointRecords(np.array([0.0, 1.0, 9.0]), np.zeros(3), np.zeros(3))
+                >>> ConnectedComponents(2.0).apply(records).names
+                ('x', 'y', 'z', 'cluster_id')
+
+                ```
+        """
         return records.with_columns(**self.compute(records))
 
 
@@ -459,7 +529,14 @@ class AllOf(Selector, kind="all_of"):
         return max((part.halo for part in self.parts), default=0.0)
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points every part keeps."""
+        """Return the mask of points every part keeps.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         mask = np.ones(len(records), dtype=bool)
         for part in self.parts:
             mask &= part.mask(records)
@@ -507,7 +584,14 @@ class Not(Selector, kind="not"):
         return self.selector.halo
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the mask of points the selector leaves out."""
+        """Return the mask of points the selector leaves out.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            `(N,)` boolean mask of the points to keep.
+        """
         return ~self.selector.mask(records)
 
     def __invert__(self) -> Selector:

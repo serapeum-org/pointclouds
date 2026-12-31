@@ -131,7 +131,14 @@ class Normals(_LocalShape, kind="shape.normals"):
     """
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
-        """Return the three components, as `float32`."""
+        """Return the three components, as `float32`.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+        """
         _, vectors = self._spread(records)
         normal = vectors[:, :, 0]
         up = np.where(normal[:, 2] < 0, -normal.T, normal.T) + 0.0  # adding zero turns -0.0 into 0.0
@@ -163,7 +170,14 @@ class EigenFeatures(_LocalShape, kind="shape.features"):
     """
 
     def compute(self, records: PointRecords) -> dict[str, np.ndarray]:
-        """Return the three features, as `float32`."""
+        """Return the three features, as `float32`.
+
+        Args:
+            records: the points to describe.
+
+        Returns:
+            The new columns by name, one value per point.
+        """
         values, _ = self._spread(records)
         least, middle, most = values.T
         features = {

@@ -124,7 +124,14 @@ class RandomSample(Sampler, kind="sample.random"):
             raise ValueError(f"fraction must be in (0, 1]; got {self.fraction}")
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the sorted indices of the sample."""
+        """Return the sorted indices of the sample.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            The sorted indices of the points to keep.
+        """
         n = len(records)
         if self.fraction is None:
             keep = min(int(self.target or 0), n)
@@ -190,7 +197,14 @@ class VoxelSample(Sampler, kind="sample.voxel"):
         object.__setattr__(self, "size", _voxel_size(self.size))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the sorted indices of the first point in each occupied cube."""
+        """Return the sorted indices of the first point in each occupied cube.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            The sorted indices of the points to keep.
+        """
         if not len(records):
             return np.empty(0, dtype=np.intp)
         _, first = np.unique(_voxels(records, self.size), axis=0, return_index=True)
@@ -232,7 +246,14 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
         object.__setattr__(self, "size", _voxel_size(self.size))
 
     def apply(self, records: PointRecords) -> PointRecords:
-        """Return one point per occupied cube."""
+        """Return one point per occupied cube.
+
+        Args:
+            records: the points to work on; never modified.
+
+        Returns:
+            The new table.
+        """
         if not len(records):
             return records.copy()
         cubes = _voxels(records, self.size)
@@ -295,7 +316,14 @@ class PoissonSample(Sampler, kind="sample.poisson"):
         object.__setattr__(self, "radius", require_positive("radius", self.radius))
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the sorted indices of the points kept."""
+        """Return the sorted indices of the points kept.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            The sorted indices of the points to keep.
+        """
         xyz, index = records.stack(), records.index(3)
         kept = []
         free = np.ones(len(records), dtype=bool)
@@ -339,7 +367,14 @@ class FarthestPointSample(Sampler, kind="sample.farthest"):
             raise ValueError(f"target must be non-negative; got {self.target}")
 
     def select(self, records: PointRecords) -> np.ndarray:
-        """Return the sorted indices of the points kept."""
+        """Return the sorted indices of the points kept.
+
+        Args:
+            records: the points to choose from.
+
+        Returns:
+            The sorted indices of the points to keep.
+        """
         keep = min(int(self.target), len(records))
         if not keep:
             return np.empty(0, dtype=np.intp)
