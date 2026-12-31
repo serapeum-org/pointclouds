@@ -51,6 +51,7 @@ from laspy.errors import LaspyException, LazError
 from pyproj import CRS
 
 from pointclouds.errors import UnsupportedFormatError
+from pointclouds.geometry import BBox
 from pointclouds.io import _records
 from pointclouds.io.las import LasHeaderInfo
 
@@ -318,25 +319,6 @@ def read_header(source: Source) -> CopcHeaderInfo:
         )
 
 
-def _check_bbox(bbox: tuple[float, float, float, float]) -> None:
-    """Validate a bounding box's shape, finiteness and orientation. Needs no file, so it runs before any open.
-
-    Args:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS.
-
-    Raises:
-        ValueError: when ``bbox`` is not four numbers, holds a non-finite value, or either axis is inverted.
-    """
-    if len(bbox) != 4:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax); got {len(bbox)} value(s): {bbox!r}")
-    xmin, ymin, xmax, ymax = (float(value) for value in bbox)
-    # nan slips the inversion test below (nan > nan is False), so reject non-finite corners explicitly first.
-    if not all(math.isfinite(value) for value in (xmin, ymin, xmax, ymax)):
-        raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox is inverted: (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-
-
 def _as_bounds(bbox: tuple[float, float, float, float], header: laspy.LasHeader) -> Bounds:
     """Turn a validated 2-D bounding box into the laspy ``Bounds`` the octree query takes, clamped to the file.
 
@@ -348,8 +330,9 @@ def _as_bounds(bbox: tuple[float, float, float, float], header: laspy.LasHeader)
     centimetre scale and silently returns zero points. Clamping first means a generously large or sentinel box
     reads the whole cloud, which is what "give me everything in this area" has to mean.
 
-    ``bbox`` is assumed already validated by :func:`_check_bbox` (that check needs no header, so it runs before
-    the file is opened); this one needs the header's extent, so it runs after.
+    ``bbox`` is assumed already validated by :class:`~pointclouds.geometry.BBox` in :func:`_validate_window`
+    (that check needs no header, so it runs before the file is opened); this one needs the header's extent, so
+    it runs after.
 
     Args:
         bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS, already checked.
@@ -500,7 +483,7 @@ def _validate_window(
         raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
     _validate_level(level)
     if bbox is not None:
-        _check_bbox(bbox)
+        BBox.of(bbox)  # validates shape, finiteness and orientation; needs no file, so it runs before any open
     return _records.resolve(dimensions)
 
 

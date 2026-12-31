@@ -22,6 +22,7 @@ _CORE_MODULES = [
     "pointclouds._crs",
     "pointclouds.errors",
     "pointclouds.schema",
+    "pointclouds.geometry",
     "pointclouds.points",
     "pointclouds.io.las",
     "pointclouds.io.copc",

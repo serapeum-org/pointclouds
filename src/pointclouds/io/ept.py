@@ -40,6 +40,7 @@ import numpy as np
 from pyproj import CRS
 
 from pointclouds.errors import MissingExtraError
+from pointclouds.geometry import BBox
 from pointclouds.io import _records
 from pointclouds.schema import STANDARD
 
@@ -312,8 +313,8 @@ class _Cube:
         Returns:
             ``True`` if the footprints intersect (touching edges count).
         """
-        xmin, ymin, xmax, ymax = bbox
-        return not (self.maxs[0] < xmin or self.mins[0] > xmax or self.maxs[1] < ymin or self.mins[1] > ymax)
+        footprint = BBox(self.mins[0], self.mins[1], self.maxs[0], self.maxs[1])
+        return footprint.intersects(bbox)
 
 
 def _root_cube(manifest: dict[str, Any]) -> _Cube:
@@ -558,24 +559,6 @@ def _concatenate(parts: list[dict[str, np.ndarray]], requested: tuple[str, ...])
     return {name: np.concatenate([part[name] for part in parts]) for name in requested}
 
 
-def _check_bbox(bbox: tuple[float, float, float, float]) -> None:
-    """Validate a bounding box's shape, finiteness and orientation. Needs no dataset, so it runs before any read.
-
-    Args:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the dataset's CRS.
-
-    Raises:
-        ValueError: when ``bbox`` is not four numbers, holds a non-finite value, or either axis is inverted.
-    """
-    if len(bbox) != 4:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax); got {len(bbox)} value(s): {bbox!r}")
-    xmin, ymin, xmax, ymax = (float(value) for value in bbox)
-    if not all(math.isfinite(value) for value in (xmin, ymin, xmax, ymax)):
-        raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox is inverted: (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-
-
 def read_window(
     source: Source,
     *,
@@ -660,7 +643,7 @@ def _validate_window(
     if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
     if bbox is not None:
-        _check_bbox(bbox)
+        BBox.of(bbox)  # validates shape, finiteness and orientation; needs no dataset, so it runs before any read
     return _records.resolve(dimensions)
 
 
