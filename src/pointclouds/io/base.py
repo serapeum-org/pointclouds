@@ -970,11 +970,14 @@ class FormatRegistry:
                 `ValueError`.
         """
         for _ in range(2):
-            fitting = [fmt for fmt in self._able("writer", needs) if fmt.suffix_of(path)]
-            fitting.sort(key=lambda fmt: len(fmt.suffix_of(path)), reverse=True)
+            fitting = [fmt for fmt in self._able("writer", Writer) if fmt.suffix_of(path)]
+            longest = max((len(fmt.suffix_of(path)) for fmt in fitting), default=0)
             for fmt in fitting:
-                if fmt.writer is not None and (records is None or fmt.writer.writes(records)):
-                    return fmt.writer()
+                writer = fmt.writer
+                if writer is None or not issubclass(writer, needs) or len(fmt.suffix_of(path)) < longest:
+                    continue
+                if records is None or writer.writes(records):
+                    return writer()
             self.load_plugins()
         raise UnsupportedFormatError(
             f"cannot write {Path(path).name!r}; expected one of {self._suffixes('writer', needs)}"

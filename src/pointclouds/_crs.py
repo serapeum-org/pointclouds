@@ -80,3 +80,10 @@ def has_vertical_axis(crs: CRS) -> bool:
             ```
     """
     return crs.is_compound or crs.is_vertical or len(crs.axis_info) >= 3
+
+
+def same_crs(a: CRS | None, b: CRS | None) -> bool:
+    """Whether two CRSs are the same, counting `None` as equal only to `None`."""
+    if a is None or b is None:
+        return a is None and b is None
+    return a == b

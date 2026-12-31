@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from pyproj import CRS
 
-from pointclouds._crs import as_crs
+from pointclouds._crs import as_crs, same_crs
 from pointclouds.errors import MissingDimensionError, MissingExtraError, UnknownDimensionError
 from pointclouds.geometry import BBox
 from pointclouds.index import SpatialIndex
@@ -1163,16 +1163,9 @@ def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:
     """
     distinct: list[CRS | None] = []
     for crs in (part.crs for part in parts):
-        if not any(_same_crs(crs, seen) for seen in distinct):
+        if not any(same_crs(crs, seen) for seen in distinct):
             distinct.append(crs)
     if len(distinct) > 1:
         shown = ", ".join("None" if crs is None else crs.to_string() for crs in distinct)
         raise ValueError(f"cannot merge clouds with conflicting CRSs: {{{shown}}}")
     return distinct[0] if distinct else None
-
-
-def _same_crs(a: CRS | None, b: CRS | None) -> bool:
-    """Whether two CRSs are the same, counting `None` as equal only to `None`."""
-    if a is None or b is None:
-        return a is None and b is None
-    return a == b

@@ -6,6 +6,28 @@
 
 ::: pointclouds.points
 
+## Many files
+
+A survey in tiles, read and processed as one cloud without having it in memory:
+
+```python
+from pointclouds import Catalog, Pipeline
+from pointclouds.ops.filter import AttributeIn
+from pointclouds.ops.outliers import RadiusOutlier
+
+catalog = Catalog.from_directory("tiles")
+catalog.count, catalog.bounds, catalog.crs                       # from the headers
+
+ground = Pipeline((AttributeIn("classification", 2), ~RadiusOutlier(radius=2.0, min_neighbours=3)))
+dtm = catalog.to_grid(cell_size=1.0, aggregate="min", operation=ground)
+catalog.to_file("ground.laz", ground)
+```
+
+`apply`, `to_file` and `to_grid` take an `executor`, such as a `concurrent.futures.ProcessPoolExecutor`, to work on
+several files at a time. An operation that has to see the whole cloud is refused.
+
+::: pointclouds.catalog
+
 ## The point table
 
 The coordinates, attributes and CRS behind a `PointCloud`, held as one object. Every reader builds one, every writer
