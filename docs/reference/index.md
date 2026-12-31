@@ -194,6 +194,22 @@ the last with the `[zstd]` extra before Python 3.14.
 
 ::: pointclouds.io.ept
 
+## Gaussian splats
+
+::: pointclouds.io.splat
+
+## Exchange formats
+
+What other programs read and write: plain `.ply`, the `.pcd` of the Point Cloud Library, and text as `.xyz`, `.txt` or
+`.csv`. All of them are read whole. Every attribute is written, in full precision; `.ply` and `.pcd` keep the CRS in a
+comment, and for text `PointCloud.with_crs` says which one it is.
+
+::: pointclouds.io.ply
+
+::: pointclouds.io.pcd
+
+::: pointclouds.io.text
+
 ## The pyramids boundary
 
 ::: pointclouds.convert

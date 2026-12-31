@@ -106,10 +106,10 @@ class UnsupportedFormatError(PointCloudError, ValueError):
             ```python
             >>> from pointclouds import PointCloud
             >>> try:
-            ...     PointCloud.read_file("survey.xyz")
+            ...     PointCloud.read_file("survey.e57")
             ... except UnsupportedFormatError as error:
-            ...     print(error)
-            no format reads 'survey.xyz'; expected one of ['.copc.laz', '.las', '.laz', '.ply', '.splat']
+            ...     print(str(error).partition(";")[0])
+            no format reads 'survey.e57'
 
             ```
     """

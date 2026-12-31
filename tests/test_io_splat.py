@@ -202,7 +202,7 @@ class TestRead3dgsPly:
         with pytest.raises(ValueError, match="face|mesh|3DGS"):
             PointCloud.read_file(path)
 
-    def test_plain_vertex_ply_without_splat_fields_is_rejected(self, tmp_path):
+    def test_plain_vertex_ply_without_splat_fields_is_not_a_splat_set(self, tmp_path):
         """A `.ply` whose vertices lack scale_0/rot_0/f_dc_0 is not a 3DGS splat and is rejected."""
         path = tmp_path / "plain.ply"
         header = [
@@ -218,8 +218,9 @@ class TestRead3dgsPly:
         with open(path, "wb") as fh:
             fh.write("\n".join(header).encode("ascii"))
             fh.write(np.zeros(3, "<f4").tobytes())
-        with pytest.raises(ValueError, match="3DGS|scale_0|splat"):
-            PointCloud.read_file(path)
+        with pytest.raises(ValueError, match="missing .*scale_0"):
+            splat.read_3dgs_ply(path)
+        assert PointCloud.read_file(path).dimensions == ("X", "Y", "Z"), "it is a plain point file, and read as one"
 
 
 @pytest.fixture
@@ -390,14 +391,20 @@ class TestSplatErrorPaths:
         )
         with pytest.raises(ValueError, match="no 'vertex' element"):
             PointCloud.read_file(path)
+        with pytest.raises(ValueError, match="no 'vertex' element"):
+            splat.read_3dgs_ply(path)
 
-    def test_ascii_ply_is_rejected(self, tmp_path):
-        """An ASCII 3DGS PLY (fields present but text body) is refused - 3DGS files are binary."""
+    def test_an_ascii_ply_is_read(self, tmp_path):
+        """Training writes binary files, but the text form holds the same numbers."""
         props = [f"property float {name}" for name in _PLY_VERTEX_PROPS]
         path = tmp_path / "ascii.ply"
-        path.write_bytes(_ply_bytes(["ply", "format ascii 1.0", "element vertex 0", *props, "end_header"]))
-        with pytest.raises(ValueError, match="ASCII PLY"):
-            PointCloud.read_file(path)
+        row = " ".join(["0.0"] * len(props)).encode() + b"\n"
+        path.write_bytes(_ply_bytes(["ply", "format ascii 1.0", "element vertex 2", *props, "end_header"], row * 2))
+
+        cloud = PointCloud.read_file(path)
+
+        assert cloud.scale.tolist() == [[1.0] * 3] * 2, "a stored logarithm of 0"
+        assert cloud.opacity.tolist() == [0.5, 0.5]
 
     def test_ply_unsupported_property_type_is_rejected(self, tmp_path):
         """A vertex property whose type is not in the PLY type table is reported clearly."""
@@ -421,11 +428,15 @@ class TestSplatErrorPaths:
         with pytest.raises(ValueError, match="lazy has no meaning"):
             PointCloud.read_file(path, lazy=True)
 
-    def test_writing_a_non_splat_cloud_as_ply_is_rejected(self, tmp_path):
-        """The missing-attribute guard fires on the `.ply` writer too, not only `.splat`."""
+    def test_a_ply_is_written_as_what_the_cloud_holds(self, splat_cloud, tmp_path):
+        """Splats when it has an attribute of one, and then it needs all four; plain points otherwise."""
         plain = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
-        with pytest.raises(ValueError, match="scale|rotation|opacity|color|splat"):
-            plain.to_file(tmp_path / "bad.ply")
+        partly = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2), opacity=np.ones(2))
+
+        assert b"f_dc_0" in splat_cloud.to_file(tmp_path / "splat.ply").read_bytes()
+        assert b"f_dc_0" not in plain.to_file(tmp_path / "plain.ply").read_bytes()
+        with pytest.raises(ValueError, match=r"carries no \['scale', 'rotation', 'color'\]"):
+            partly.to_file(tmp_path / "partly.ply")
 
 
 class TestBigEndianPly:

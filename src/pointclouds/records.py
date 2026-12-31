@@ -25,7 +25,7 @@ the geometry types and the spatial index, and nothing above them.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -670,6 +670,25 @@ but not others; give every cloud the dimension, or none
             )
         return np.column_stack(columns) if columns else np.empty((width, 0), dtype=float)
 
+    def with_crs(self, crs: CRS | str | int | None) -> PointRecords:
+        """Return the same points, said to be in another CRS. Nothing is computed.
+
+        Args:
+            crs: the CRS the coordinates are in.
+
+        Returns:
+            A new table that shares its columns with this one.
+
+        Examples:
+            - For points from a source that names none:
+                ```python
+                >>> PointRecords([155000.0], [463000.0], [0.0]).with_crs(28992).crs.to_epsg()
+                28992
+
+                ```
+        """
+        return self.with_coordinates(self.x, self.y, self.z, crs=crs)
+
     def require_finite(self, axes: Sequence[str] = ("x", "y", "z")) -> None:
         """Refuse to go on when a point has no place.
 
@@ -942,11 +961,83 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
             raise ValueError(f"the array has no field for {missing}; it has {list(array.dtype.names)}")
         return cls.from_mapping(columns, crs=crs)
 
-    def to_pandas(self) -> pd.DataFrame:
-        """Return the table as a pandas data frame, a column per dimension.
+    def to_columns(self) -> dict[str, np.ndarray]:
+        """Return the table as plain columns of one number per point, for a format that knows nothing else.
 
         A dimension with several values per point has a column for each, labelled `rotation[0]`, `rotation[1]` and so
         on.
+
+        Returns:
+            Label to `(N,)` array, in table order. The arrays are views of the table's own.
+
+        Examples:
+            - A colour is three columns:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]})
+                >>> list(records.to_columns())
+                ['x', 'y', 'z', 'color[0]', 'color[1]', 'color[2]']
+
+                ```
+        """
+        columns = {}
+        for name in self.names:
+            values = self.column(name)
+            for place in np.ndindex(values.shape[1:]):
+                columns[f"{name}[{','.join(map(str, place))}]" if place else name] = values[:, *place]
+        return columns
+
+    @classmethod
+    def from_columns(
+        cls, columns: Iterable[tuple[str, np.ndarray]], *, crs: CRS | str | int | None = None
+    ) -> PointRecords:
+        """Build a table from plain columns, the inverse of :meth:`to_columns`.
+
+        Args:
+            columns: the label and the `(N,)` values of each. The labels are understood as :meth:`from_structured` does,
+                and those of the form `name[0]`, `name[1]` are one dimension.
+            crs: the CRS the coordinates are in.
+
+        Returns:
+            The table.
+
+        Raises:
+            ValueError: when a coordinate is missing, a dimension is named twice or only some of its values are there,
+                or a column holds something other than numbers.
+
+        Examples:
+            - The values of a dimension can be given in any order:
+                ```python
+                >>> zero = np.zeros(1)
+                >>> given = [("X", zero), ("Y", zero), ("Z", zero), ("speed[1]", zero + 5), ("speed[0]", zero + 4)]
+                >>> PointRecords.from_columns(given).column("speed").tolist()
+                [[4.0, 5.0]]
+
+                ```
+        """
+        parts: dict[str, dict[tuple[int, ...], np.ndarray]] = {}
+        for label, values in columns:
+            part = _PART.fullmatch(label)
+            if values.dtype.kind not in "biuf":
+                raise ValueError(f"column {label!r} holds {values.dtype}, and a point has numbers only")
+            name, place = (part[1], tuple(map(int, part[2].split(",")))) if part else (label, ())
+            if place in parts.setdefault(name, {}):
+                raise ValueError(f"two columns are labelled {label!r}")
+            parts[name][place] = values
+        fields, whole = [], []
+        for name, places in parts.items():
+            shape = tuple(max(axis) + 1 for axis in zip(*places, strict=False))
+            if set(places) != set(np.ndindex(shape)):
+                raise ValueError(f"{name!r} has columns for {sorted(places)} only, which is not all of its values")
+            values = np.stack([places[place] for place in np.ndindex(shape)], axis=1)
+            whole.append(values.reshape(len(values), *shape))
+            fields.append((name, values.dtype, shape))
+        array = np.empty(len(whole[0]) if whole else 0, dtype=fields)
+        for (name, *_), values in zip(fields, whole, strict=True):
+            array[name] = values
+        return cls.from_structured(array, crs=crs)
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Return the table as a pandas data frame, with the columns of :meth:`to_columns`.
 
         Returns:
             The frame. It is a copy, with rows numbered from zero, and has the CRS as WKT under `crs` in its `attrs`,
@@ -964,13 +1055,7 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
 
                 ```
         """
-        columns = {}
-        for name in self.names:
-            values = self.column(name)
-            for place in np.ndindex(values.shape[1:]):
-                label = f"{name}[{','.join(map(str, place))}]" if place else name
-                columns[label] = values[:, *place]
-        frame = _require_pandas().DataFrame(columns, copy=True)
+        frame = _require_pandas().DataFrame(self.to_columns(), copy=True)
         if self.crs is not None:
             frame.attrs["crs"] = self.crs.to_wkt()
         return frame
@@ -980,17 +1065,15 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         """Build a table from a pandas data frame, one dimension per column.
 
         Args:
-            frame: a frame of numbers with columns for `x`, `y` and `z`. The names are understood as
-                :meth:`from_structured` does, and columns labelled `name[0]`, `name[1]` and so on are one dimension. The
-                index is left out.
+            frame: a frame of numbers with columns for `x`, `y` and `z`. The labels are understood as
+                :meth:`from_columns` does. The index is left out.
             crs: the CRS the coordinates are in; `None` takes the one :meth:`to_pandas` left in `frame.attrs`, if any.
 
         Returns:
             The table.
 
         Raises:
-            ValueError: when the frame lacks a coordinate, names a dimension twice, holds something other than numbers,
-                or has only some of the columns of a dimension with several values per point.
+            ValueError: when the frame does not describe points; see :meth:`from_columns`.
 
         Examples:
             - There and back again:
@@ -1002,25 +1085,8 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
 
                 ```
         """
-        parts: dict[str, dict[tuple[int, ...], np.ndarray]] = {}
-        for label, series in frame.items():
-            values, part = series.to_numpy(), _PART.fullmatch(str(label))
-            if values.dtype.kind not in "biuf":
-                raise ValueError(f"column {label!r} holds {values.dtype}, and a point has numbers only")
-            name, place = (part[1], tuple(map(int, part[2].split(",")))) if part else (str(label), ())
-            if place in parts.setdefault(name, {}):
-                raise ValueError(f"two columns are labelled {label!r}")
-            parts[name][place] = values
-        shapes = {name: tuple(max(axis) + 1 for axis in zip(*places, strict=False)) for name, places in parts.items()}
-        for name, places in parts.items():
-            if set(places) != set(np.ndindex(shapes[name])):
-                raise ValueError(f"{name!r} has columns for {sorted(places)} only, which is not all of its values")
-        fields = [(name, np.result_type(*places.values()), shapes[name]) for name, places in parts.items()]
-        array = np.empty(len(frame), dtype=fields)
-        for name, places in parts.items():
-            in_order = [places[place] for place in np.ndindex(shapes[name])]
-            array[name] = np.stack(in_order, axis=1).reshape(len(frame), *shapes[name])
-        return cls.from_structured(array, crs=frame.attrs.get("crs") if crs is None else crs)
+        columns = ((str(label), series.to_numpy()) for label, series in frame.items())
+        return cls.from_columns(columns, crs=frame.attrs.get("crs") if crs is None else crs)
 
     def as_dict(self, names: Sequence[str] | None = None) -> dict[str, np.ndarray]:
         """Return the columns as a plain mapping with no missing key.

@@ -646,7 +646,10 @@ def is_ept(source: Source) -> bool:
 
 
 def _claims(source: Any) -> bool:
-    """Whether a source is an EPT dataset; an open file never is."""
+    """Whether a source is an EPT dataset; an open file never is, nor a file on a server with a suffix of its own."""
+    url = Url.of(source)
+    if url is not None and url.name.lower().endswith((".las", ".laz")):
+        return False  # without asking the server
     return isinstance(source, str | os.PathLike) and is_ept(source)
 
 

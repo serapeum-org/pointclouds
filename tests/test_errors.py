@@ -114,14 +114,14 @@ class TestUnsupportedFormat:
     """A source that is not a format the package handles."""
 
     def test_read_file_raises_it_for_an_unknown_suffix(self):
-        """No reader claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match=r"reads 'survey.xyz'; .*'.las', '.laz', '.ply', '.splat'"):
-            PointCloud.read_file("survey.xyz")
+        """No reader claims `.e57`."""
+        with pytest.raises(UnsupportedFormatError, match="reads 'survey.e57'; .*'.laz', '.pcd', '.ply', '.splat'"):
+            PointCloud.read_file("survey.e57")
 
     def test_to_file_raises_it_for_an_unknown_suffix(self, bare_cloud, tmp_path):
-        """No writer claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match=r"write 'survey.xyz'; .*'.las', '.laz', '.ply', '.splat'"):
-            bare_cloud.to_file(tmp_path / "survey.xyz")
+        """No writer claims `.e57`."""
+        with pytest.raises(UnsupportedFormatError, match="write 'survey.e57'; .*'.laz', '.pcd', '.ply', '.splat'"):
+            bare_cloud.to_file(tmp_path / "survey.e57")
 
     def test_a_plain_laz_is_not_a_copc(self, sample_laz):
         """A file with no octree cannot be windowed."""

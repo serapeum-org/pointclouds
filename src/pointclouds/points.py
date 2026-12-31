@@ -221,7 +221,9 @@ class PointCloud:
         cloud = cls._lazy(FORMATS.reader_for(path))
         if cloud._header is None:
             if lazy is not None:
-                raise ValueError(f"lazy has no meaning for {Path(path).name!r}: its format has no header to read first")
+                raise ValueError(
+                    f"lazy has no meaning for {Path(path).name!r}, of which nothing is known before it is read"
+                )
             return cloud.load()
         # lazy is None when unset, which means lazy; only an explicit lazy=False forces an eager load.
         return cloud.load() if lazy is False else cloud
@@ -331,8 +333,7 @@ class PointCloud:
         given = as_crs(crs)
         reader = FORMATS.reader_for(path, ChunkedReader)
         for records in reader.iter_chunks(points_per_iteration):
-            if given is not None:
-                records = records.with_coordinates(records.x, records.y, records.z, crs=given)
+            records = records if given is None else records.with_crs(given)
             yield cls.from_records(records, encoding=reader.encoding)
 
     def to_file(
@@ -375,7 +376,7 @@ class PointCloud:
             >>> PointCloud.read_file(out).classification.tolist()  # doctest: +SKIP
             [2, 2, 5]
         """
-        writer = FORMATS.writer_for(path)
+        writer = FORMATS.writer_for(path, records=self.records)
         options: dict[str, Any] = {"scales": scales, "offsets": offsets}
         known = {name: options[name] for name in writer.options & set(options)}
         return writer.write(self.records, path, self._encoding, **known)
@@ -1073,6 +1074,30 @@ class PointCloud:
             method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
         )
         return classifier.classify(self.records)
+
+    def with_crs(self, crs: CRS | str | int | None) -> PointCloud:
+        """Say which CRS the coordinates are in, for a source that does not. Nothing is computed.
+
+        To have the points in another CRS than they are in, use :meth:`to_crs`.
+
+        Args:
+            crs: the CRS, as anything :class:`pyproj.CRS` accepts.
+
+        Returns:
+            A new, loaded cloud of the same class as this one.
+
+        Examples:
+            - A text file has no place for one:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(np.array([155000.0]), np.array([463000.0]), np.zeros(1))
+                >>> cloud.with_crs(28992).crs.to_epsg()
+                28992
+
+                ```
+        """
+        records = self.records.with_crs(crs).detached_from(self.records)
+        return self.from_records(records, encoding=self._encoding)
 
     def with_attributes(self, **attributes: Any) -> PointCloud:
         """Return a cloud with attributes added or replaced.

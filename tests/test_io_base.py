@@ -390,8 +390,8 @@ class TestOpen:
         """A file that is not there, a format nobody reads, and what is no source at all."""
         with pytest.raises(FileNotFoundError, match="nope.laz"):
             FORMATS.open(tmp_path / "nope.laz")
-        with pytest.raises(UnsupportedFormatError, match="no format reads 'survey.xyz'"):
-            FORMATS.open("survey.xyz")
+        with pytest.raises(UnsupportedFormatError, match="no format reads 'survey.e57'"):
+            FORMATS.open("survey.e57")
         with pytest.raises(TypeError, match="must be a path or a file object"):
             FORMATS.open(5)
 
@@ -432,8 +432,8 @@ class TestOnAServer:
         reader = FORMATS.reader_for("https://host/a.COPC.LAZ?sv=1&sig=secret")
 
         assert type(reader) is CopcReader
-        with pytest.raises(UnsupportedFormatError, match=r"^no format reads 'a.xyz'; expected") as refused:
-            FORMATS.reader_for("https://host/a.xyz?sig=secret")
+        with pytest.raises(UnsupportedFormatError, match=r"^no format reads 'a.e57'; expected") as refused:
+            FORMATS.reader_for("https://host/a.e57?sig=secret")
         assert "secret" not in str(refused.value)
 
     def test_a_format_read_from_this_machine_only_says_so(self):

@@ -15,14 +15,13 @@ render-ready physical units - linear scale, 0-1 opacity, nominally 0-1 color, w-
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
 
 from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
-from pointclouds.io.base import Encoding, Format, Reader, Writer
+from pointclouds.io.base import Encoding, Format, WholeReader, Writer
 from pointclouds.io.ply import PlyFile
 from pointclouds.records import PointRecords
 from pointclouds.schema import SPLAT
@@ -42,26 +41,6 @@ __all__ = [
     "write_3dgs_ply",
     "write_splat",
 ]
-
-
-class _SplatSetReader(Reader):
-    """What the two readers share: neither format has a header or a CRS, and a part of the columns is taken after."""
-
-    def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
-        """Read every splat.
-
-        Args:
-            dimensions: the attributes to keep, out of `scale`, `rotation`, `opacity` and `color`; `None` for all.
-
-        Returns:
-            The splats: positions in float64, attributes in float32.
-        """
-        records = self._decode()
-        return records if dimensions is None else records.select(tuple(dimensions))
-
-    @abstractmethod
-    def _decode(self) -> PointRecords:
-        """Read the file with every attribute."""
 
 
 class _SplatSetWriter(Writer):
@@ -97,7 +76,7 @@ class _SplatSetWriter(Writer):
         """Write a table that has all four attributes."""
 
 
-class SplatReader(_SplatSetReader):
+class SplatReader(WholeReader):
     """Reads a `.splat` file: 32 bytes per splat, color and rotation in bytes.
 
     Examples:
@@ -164,7 +143,7 @@ class SplatWriter(_SplatSetWriter):
         return np.clip(np.rint(values), 0, 255).astype(np.uint8)
 
 
-class GaussianPlyReader(_SplatSetReader):
+class GaussianPlyReader(WholeReader):
     """Reads a 3-D Gaussian Splatting `.ply` file, the form the training writes.
 
     The stored forms are brought to plain units: the scale is a logarithm, the opacity comes before the sigmoid, and the
@@ -182,6 +161,12 @@ class GaussianPlyReader(_SplatSetReader):
 
     #: The first spherical harmonic, `1 / (2 * sqrt(pi))`, which maps an `f_dc` term to a color centred on 0.5.
     HARMONIC: ClassVar[float] = 0.28209479177387814
+
+    @classmethod
+    def reads(cls, source: Any) -> bool:
+        """Whether the vertices of a file have what a splat has; plain points are another format."""
+        ply = PlyFile(source)
+        return "vertex" in ply.elements and set(cls.FIELDS) <= set(ply.elements["vertex"].names)
 
     def _decode(self) -> PointRecords:
         """Read the vertices and bring them to plain units."""
@@ -224,6 +209,11 @@ class GaussianPlyReader(_SplatSetReader):
 
 class GaussianPlyWriter(_SplatSetWriter):
     """Writes a 3-D Gaussian Splatting `.ply` file, binary and little-endian."""
+
+    @classmethod
+    def writes(cls, records: PointRecords) -> bool:
+        """Whether a table is of splats: it has an attribute of one. Whether it has all four is checked on writing."""
+        return any(name in records for name in SPLAT)
 
     def _encode(self, records: PointRecords, path: Path) -> Path:
         """Bring the plain units back to the stored forms."""

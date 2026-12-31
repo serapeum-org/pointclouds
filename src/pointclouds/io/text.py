@@ -1,0 +1,144 @@
+"""Points as text, one to a line: `.xyz`, `.txt` and `.csv`."""
+
+from __future__ import annotations
+
+import csv
+import warnings
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from pointclouds.errors import UnsupportedFormatError
+from pointclouds.io.base import Encoding, Format, Unfinished, WholeReader, Writer
+from pointclouds.records import PointRecords
+
+__all__ = ["FORMAT", "TextReader", "TextWriter"]
+
+
+class TextReader(WholeReader):
+    """Reads a table of numbers whose first three columns, or those named so, are x, y and z.
+
+    The columns are separated by semicolons, commas, tabs or spaces, whichever the first line has. A heading names them;
+    it may be a comment, which starts with `#` or `//`. Without one the first three are the coordinates and the others
+    are called `column_4`, `column_5` and so on, since there is no telling what they are.
+
+    Text says nothing about types or a CRS. A dimension this package knows gets the type it always has and any other
+    64-bit fractions; :meth:`~pointclouds.points.PointCloud.with_crs` says which CRS the points are in.
+    """
+
+    #: What a comment starts with.
+    _COMMENTS = ("#", "//")
+
+    def _decode(self) -> PointRecords:
+        """Look at the first lines, and then read the numbers."""
+        path = Path(self.source)
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            heading, first, skipped, separator = self._start(handle)
+        names = heading if heading and len(heading) == (first or len(heading)) else None
+        if names is None:
+            names = ["x", "y", "z", *(f"column_{number}" for number in range(4, first + 1))][: first or 3]
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*input contained no data")
+            try:
+                table = np.loadtxt(
+                    path, delimiter=separator, comments=self._COMMENTS, skiprows=skipped, ndmin=2, encoding="utf-8-sig"
+                )
+            except ValueError as exc:
+                raise UnsupportedFormatError(f"{path.name!r} is not a table of numbers: {exc}") from exc
+        table = table.reshape(-1, len(names))
+        return PointRecords.from_columns(zip(names, table.T, strict=True))
+
+    def _start(self, lines: Iterable[str]) -> tuple[list[str], int, int, str | None]:
+        """Read up to the first line of numbers.
+
+        Returns:
+            The words of the last line before it, the number of columns it has (`0` when there is none), how many lines
+            to skip to get past a heading that is no comment, and the separator (`None` for spaces).
+        """
+        heading: list[str] = []
+        skipped = 0
+        separator = None
+        for number, line in enumerate(lines, start=1):
+            text = line.strip()
+            comment = text.startswith(self._COMMENTS)
+            text = text.lstrip("#/").strip()
+            if not text:
+                continue
+            separator = next((mark for mark in ";,\t" if mark in line), None)
+            words = next(csv.reader([text], delimiter=separator)) if separator else text.split()
+            if not comment and self._is_number(words[0]):
+                return heading, len(words), skipped, separator
+            heading = [word.strip() for word in words]
+            skipped = skipped if comment else number
+        return heading, 0, skipped, separator
+
+    @staticmethod
+    def _is_number(word: str) -> bool:
+        """Whether a word is one, so that its line is no heading."""
+        try:
+            float(word)
+        except ValueError:
+            return False
+        return True
+
+
+class TextWriter(Writer):
+    """Writes points as text: `.csv` with commas and a heading, anything else with spaces.
+
+    A number has as many digits as it takes to read the same one again. A file with nothing but coordinates has no
+    heading, unless it is `.csv`; otherwise the heading is a comment. A CRS has no place in it.
+
+    Examples:
+        - A file for a spreadsheet, and one for a program that wants bare coordinates:
+            ```python
+            >>> import tempfile
+            >>> folder, records = Path(tempfile.mkdtemp()), PointRecords([155000.01], [0.1], [3.0], {"label": [7]})
+            >>> TextWriter().write(records, folder / "one.csv").read_text().splitlines()
+            ['x,y,z,label', '155000.01,0.1,3.0,7']
+            >>> TextWriter().write(records.select(()), folder / "one.xyz").read_text().splitlines()
+            ['155000.01 0.1 3.0']
+
+            ```
+    """
+
+    #: How many points are turned into text at a time.
+    _BLOCK = 100_000
+
+    def write(self, records: PointRecords, path: str | Path, encoding: Encoding | None = None, **options: Any) -> Path:
+        """Write points to a file, replacing it by a whole one or not at all.
+
+        Args:
+            records: the points.
+            path: the file to write.
+            encoding: not used.
+            **options: none are known.
+
+        Returns:
+            The path written.
+
+        Raises:
+            TypeError: when an option is given.
+        """
+        self._refuse(options)
+        separator = "," if Path(path).suffix.lower() == ".csv" else " "
+        with Unfinished(path) as part, open(part, "w", encoding="utf-8", newline="\n") as handle:
+            labels = list(records.to_columns())
+            if separator == ",":
+                csv.writer(handle, lineterminator="\n").writerow(labels)
+            elif len(labels) > 3:
+                handle.write(f"# {' '.join(labels)}\n")
+            for block in records.chunks(self._BLOCK):
+                columns = [self._to_text(values) for values in block.to_columns().values()]
+                handle.writelines(f"{separator.join(row)}\n" for row in zip(*columns, strict=True))
+        return Path(path)
+
+    @staticmethod
+    def _to_text(values: np.ndarray) -> list[str]:
+        """Return each number as the shortest text that gives the same one again."""
+        return (values.astype(np.uint8) if values.dtype.kind == "b" else values).astype(str).tolist()
+
+
+#: Points as text, as the registry knows them.
+FORMAT = Format("text", frozenset({".xyz", ".txt", ".csv"}), TextReader, TextWriter)

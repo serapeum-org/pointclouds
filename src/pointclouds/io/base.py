@@ -25,9 +25,11 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, ClassVar, Protocol, Self, TypeVar, overload, runtime_checkable
 
+import numpy as np
 from pyproj import CRS
+from pyproj.exceptions import CRSError
 
-from pointclouds.errors import UnsupportedFormatError
+from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
 from pointclouds.geometry import BBox
 from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
@@ -46,6 +48,7 @@ __all__ = [
     "Sink",
     "Unfinished",
     "Window",
+    "WholeReader",
     "WindowedReader",
     "Writer",
 ]
@@ -331,6 +334,35 @@ class Reader(ABC):
         """
 
 
+class WholeReader(Reader):
+    """A reader of a format that can only be read whole, and says nothing about its points before that."""
+
+    def read(self, dimensions: Iterable[str] | None = None) -> PointRecords:
+        """Read every point.
+
+        Args:
+            dimensions: the attributes to keep, in any case; `None` for all there are.
+
+        Returns:
+            The points.
+
+        Raises:
+            MissingDimensionError: when the file has no such attribute. It is also a `ValueError`. A standard one that
+                the file lacks is left out, as for any other format.
+        """
+        records = self._decode()
+        if dimensions is None:
+            return records
+        names = tuple(name.lower() for name in dimensions)
+        if unknown := [name for name in names if name not in records and name not in STANDARD]:
+            raise MissingDimensionError(f"{self.source!s} has no {unknown}; it has {list(records.names)}")
+        return records.select(names)
+
+    @abstractmethod
+    def _decode(self) -> PointRecords:
+        """Read the file with every attribute."""
+
+
 class ChunkedReader(Reader):
     """A reader that can go through a source without holding all of it in memory."""
 
@@ -400,6 +432,95 @@ class WindowedReader(Reader):
         Returns:
             The points, with only the attributes asked for. Points outside the box are allowed; they are clipped after.
         """
+
+
+#: The types a column of whole numbers can be written in, in the order they are tried, and what each holds exactly. The
+#: narrow ones are left out but for `bool`, so that the type does not depend on the values more than it has to.
+_WHOLE = {"i4": (-(2**31), 2**31 - 1), "u4": (0, 2**32 - 1), "f8": (-(2**53), 2**53)}
+
+
+def storable(label: str, values: np.ndarray, kinds: Iterable[str]) -> np.ndarray:
+    """Return a column in a number type a format has.
+
+    Args:
+        label: the name of the column, for the message.
+        values: the column.
+        kinds: the type codes the format has, such as `"u1"` or `"f8"`.
+
+    Returns:
+        The column as it is when the format has its type, and otherwise in one that holds every value exactly.
+
+    Raises:
+        ValueError: when there is none.
+
+    Examples:
+        - PLY has no 64-bit whole numbers. These fit in 32 bits:
+            ```python
+            >>> storable("id", np.array([1, 70_000]), ("i4", "f8")).dtype
+            dtype('int32')
+
+            ```
+    """
+    known = set(kinds)
+    if values.dtype.str[1:] in known:
+        return values
+    if values.dtype.kind == "b":
+        return values.astype(np.uint8)
+    if values.dtype.kind == "f":
+        for code in known & {"f4", "f8"}:
+            with np.errstate(over="ignore"):
+                converted = values.astype(code)
+            if np.array_equal(converted, values, equal_nan=True):
+                return converted
+    else:
+        # Compared as Python numbers: NumPy would turn both sides into fractions first, and find them equal.
+        low, high = (int(values.min()), int(values.max())) if len(values) else (0, 0)
+        for code, (least, most) in _WHOLE.items():
+            if code in known and least <= low and high <= most:
+                return values.astype(code)
+    raise ValueError(f"the format has no number type that holds every value of {label!r} ({values.dtype})")
+
+
+def crs_to_text(crs: CRS) -> str:
+    """Return a CRS on one line: by its code when it has one, else in full.
+
+    Args:
+        crs: the CRS.
+
+    Returns:
+        Text that :func:`crs_from_text` understands.
+    """
+    authority = crs.to_authority(min_confidence=100)
+    return ":".join(authority) if authority else crs.to_wkt()
+
+
+def crs_from_text(comments: Iterable[str]) -> CRS | None:
+    """Return the CRS a file names in a comment `crs ...`, as the writers of this package leave it.
+
+    Args:
+        comments: the comments of the file.
+
+    Returns:
+        The CRS; `None` when no comment names one.
+
+    Examples:
+        - Any other comment is left alone, also one that happens to start with the word:
+            ```python
+            >>> crs_from_text(["made by a scanner", "crs EPSG:28992"]).to_epsg()
+            28992
+            >>> crs_from_text(["crs of the site is unknown"]) is None
+            True
+
+            ```
+    """
+    for comment in comments:
+        word, _, text = comment.strip().partition(" ")
+        if word == "crs":
+            try:
+                return CRS.from_user_input(text)
+            except CRSError:
+                continue
+    return None
 
 
 class Unfinished:
@@ -519,6 +640,18 @@ class Writer(ABC):
     """
 
     options: ClassVar[frozenset[str]] = frozenset()
+
+    @classmethod
+    def writes(cls, records: PointRecords) -> bool:
+        """Whether this format is meant for a table, when another one with the same suffix may be.
+
+        Args:
+            records: what is to be written.
+
+        Returns:
+            `True`, unless the format is for one kind of table: a `.ply` file holds splats or plain points.
+        """
+        return True
 
     def _refuse(self, options: Mapping[str, Any]) -> None:
         """Refuse options the format does not have, since a typo would otherwise change nothing without a word.
@@ -731,7 +864,8 @@ class FormatRegistry:
                 :class:`WindowedReader`.
 
         Returns:
-            A reader of the first format that recognises the source and can do it. The source is not opened.
+            A reader of the format that recognises the source and can do it. The source is looked into only when there
+            is more than one.
 
         Raises:
             UnsupportedFormatError: when no format recognises the source, or none of those that do can do what is
@@ -741,8 +875,12 @@ class FormatRegistry:
         if not isinstance(source, str | os.PathLike | FileObject):
             raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
         for _ in range(2):
-            for reader in self._readers(source, needs):
-                return reader(source)
+            known = list(self._readers(source, needs))
+            if len(known) == 1:
+                return known[0](source)
+            if known:
+                # The name fits several formats, so the content decides. The first one explains it when none will do.
+                return next((reader for reader in known if reader.reads(source)), known[0])(source)
             self.load_plugins()
         raise UnsupportedFormatError(self._why_not(source, needs))
 
@@ -810,17 +948,18 @@ class FormatRegistry:
         return f"no format reads {name!r}; expected one of {self._suffixes('reader', needs)}"
 
     @overload
-    def writer_for(self, path: Any) -> Writer: ...
+    def writer_for(self, path: Any, *, records: PointRecords | None = None) -> Writer: ...
 
     @overload
-    def writer_for(self, path: Any, needs: Callable[..., W]) -> W: ...
+    def writer_for(self, path: Any, needs: Callable[..., W], *, records: PointRecords | None = None) -> W: ...
 
-    def writer_for(self, path: Any, needs: Any = Writer) -> Any:
+    def writer_for(self, path: Any, needs: Any = Writer, *, records: PointRecords | None = None) -> Any:
         """Return a writer for a path.
 
         Args:
             path: the file to write; its suffix decides.
             needs: what the writer has to be able to do: :class:`Writer` or :class:`ChunkedWriter`.
+            records: what is to be written, for a suffix that several formats share, such as `.ply`.
 
         Returns:
             A writer of the format with the longest suffix the name ends in, and of the first one of those: `.copc.laz`
@@ -832,10 +971,10 @@ class FormatRegistry:
         """
         for _ in range(2):
             fitting = [fmt for fmt in self._able("writer", needs) if fmt.suffix_of(path)]
-            if fitting:
-                writer = max(fitting, key=lambda fmt: len(fmt.suffix_of(path))).writer
-                assert writer is not None  # noqa: S101 - `_able` returns formats that have one
-                return writer()
+            fitting.sort(key=lambda fmt: len(fmt.suffix_of(path)), reverse=True)
+            for fmt in fitting:
+                if fmt.writer is not None and (records is None or fmt.writer.writes(records)):
+                    return fmt.writer()
             self.load_plugins()
         raise UnsupportedFormatError(
             f"cannot write {Path(path).name!r}; expected one of {self._suffixes('writer', needs)}"
