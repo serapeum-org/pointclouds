@@ -392,6 +392,13 @@ class TestOpen:
             assert FORMATS.open(handle).header.count == 1600
             assert not handle.closed
 
+    def test_an_open_file_without_an_octree(self, sample_laz):
+        """Reading it by its path helps. `read_file`, which is what was called, would not."""
+        with open(sample_laz, "rb") as handle, pytest.raises(UnsupportedFormatError, match="give its path to read it"):
+            PointCloud.read_file(handle)
+        with pytest.raises(UnsupportedFormatError, match="read it whole with PointCloud.read_file"):
+            PointCloud.read_window(sample_laz)
+
     def test_what_cannot_be_opened_is_refused(self, tmp_path):
         """A file that is not there, a format nobody reads, and what is no source at all."""
         with pytest.raises(FileNotFoundError, match="nope.laz"):

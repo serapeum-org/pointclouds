@@ -267,7 +267,12 @@ class CopcReader(WindowedReader):
         """
         url = Url.of(self.source)
         if url is None:
-            with self._open_file(_resolve(self.source), "read it whole with PointCloud.read_file() instead") as reader:
+            resolved = _resolve(self.source)
+            by_path = isinstance(resolved, Path)
+            advice = (
+                "read it whole with PointCloud.read_file() instead" if by_path else "give its path to read it whole"
+            )
+            with self._open_file(resolved, advice) as reader:
                 yield reader
         else:
             with url.open() as handle, self._open_file(handle, "download it to read it whole") as reader:
