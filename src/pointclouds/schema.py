@@ -290,7 +290,7 @@ float32 (width 1)
         dimension = self._dimensions.get(name.lower())
         return np.asarray(values) if dimension is None else np.asarray(values, dtype=dimension.dtype)
 
-    def fit(self, name: str, values: np.ndarray) -> np.ndarray:
+    def fit(self, name: str, values: object) -> np.ndarray:
         """Return `values` in the dimension's dtype when that holds every one of them, and as they are otherwise.
 
         For data from outside, whose type nobody here chose: :meth:`cast` would cut fractions off and wrap what is out
@@ -298,7 +298,7 @@ float32 (width 1)
 
         Args:
             name: the dimension name, in any case.
-            values: the values.
+            values: anything :func:`numpy.asarray` accepts.
 
         Returns:
             The array, in one dtype or the other. A name the schema does not hold keeps its own.
@@ -315,6 +315,7 @@ float32 (width 1)
                 ```
         """
         dimension = self._dimensions.get(name.lower())
+        values = np.asarray(values)
         if dimension is None or dimension.dtype.kind == "f" or values.dtype.kind not in "biuf" or not values.size:
             return self.cast(name, values)
         if values.dtype.kind == "f" and not np.array_equal(values, np.trunc(values)):

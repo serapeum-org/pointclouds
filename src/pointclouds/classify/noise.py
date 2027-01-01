@@ -69,10 +69,11 @@ class NoiseClassifier(Classifier, kind="classify.noise"):
             records: the points.
 
         Returns:
-            `(N,)` uint8 array of ASPRS class codes.
+            `(N,)` array of ASPRS class codes, in the type the points have them in, which is uint8 for most.
         """
         if "classification" in records:
-            held = records.column("classification")
+            classes = records.column("classification").copy()
         else:
-            held = np.full(len(records), self.UNCLASSIFIED, dtype=np.uint8)
-        return np.where(self.selector.mask(records), self.NOISE, held).astype(np.uint8)
+            classes = np.full(len(records), self.UNCLASSIFIED, dtype=np.uint8)
+        classes[self.selector.mask(records)] = self.NOISE
+        return classes

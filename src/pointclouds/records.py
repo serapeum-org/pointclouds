@@ -25,7 +25,7 @@ the geometry types and the spatial index, and nothing above them.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
@@ -413,13 +413,45 @@ class PointRecords:
 
                 ```
         """
+        return self._with(columns, STANDARD.cast)
+
+    def with_results(self, columns: Mapping[str, np.ndarray]) -> PointRecords:
+        """Return a table with the columns an operation worked out, added or replaced.
+
+        :meth:`with_columns` casts a standard dimension, which cuts off what the type does not hold. Here it keeps the
+        type of the values then, as it does when it is read from a file.
+
+        Args:
+            columns: attribute name to array, each with one row per point.
+
+        Returns:
+            A new table sharing this one's other arrays.
+
+        Raises:
+            ValueError: when a name is `x`, `y` or `z`, or an array does not have one row per point.
+
+        Examples:
+            - The mean of two intensities, in a cloud that has them as a share:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.zeros(1), np.zeros(1), np.zeros(1))
+                >>> mean = {"intensity": np.array([0.25])}
+                >>> records.with_results(mean).column("intensity"), records.with_columns(**mean).column("intensity")
+                (array([0.25]), array([0], dtype=uint16))
+
+                ```
+        """
+        return self._with(columns, STANDARD.fit)
+
+    def _with(self, columns: Mapping[str, Any], convert: Callable[[str, Any], np.ndarray]) -> PointRecords:
+        """Return a table with columns added or replaced, each converted from what was given."""
         n = len(self)
         attributes = dict(self._attributes)
         for name, given in columns.items():
             key = name.lower()
             if key in _COORDINATES:
                 raise ValueError(f"{name!r} is a coordinate, not an attribute; use with_coordinates to replace it")
-            values = np.atleast_1d(STANDARD.cast(key, given))
+            values = np.atleast_1d(convert(key, given))
             if len(values) != n:
                 raise ValueError(f"{name} has length {len(values)}, expected {n}")
             attributes[key] = values

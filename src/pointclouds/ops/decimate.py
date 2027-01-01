@@ -22,7 +22,7 @@ from pointclouds.ops.aggregate import Count, Mean
 from pointclouds.ops.base import Resampler, Selector, require_positive
 from pointclouds.ops.windows import Contributions
 from pointclouds.records import PointRecords
-from pointclouds.schema import SPLAT
+from pointclouds.schema import SPLAT, STANDARD
 
 __all__ = ["FarthestPointSample", "PoissonSample", "RandomSample", "Sampler", "VoxelCentroid", "VoxelSample"]
 
@@ -294,11 +294,23 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
 
         averaged = {}
         for name, values in records.attributes.items():
-            if values.dtype.kind == "f" and (SPLAT[name].averages if name in SPLAT else values.ndim == 1):
+            if self._averages(name, values):
                 flat = values.reshape(len(values), -1)
                 means = np.column_stack([mean(component) for component in flat.T])
                 averaged[name] = means.reshape(len(first), *values.shape[1:]).astype(values.dtype)
-        return nearest.with_columns(**averaged).with_coordinates(*centre.T)
+        return nearest.with_results(averaged).with_coordinates(*centre.T)
+
+    @staticmethod
+    def _averages(name: str, values: np.ndarray) -> bool:
+        """Whether the mean of a column makes sense."""
+        if values.dtype.kind != "f":
+            return False
+        if name in SPLAT:
+            return SPLAT[name].averages
+        if name in STANDARD and STANDARD[name].dtype.kind != "f":
+            # Whole by nature. In this type they are too large for their own, or not whole: a share, such as 0.18.
+            return not np.array_equal(values, np.trunc(values))
+        return values.ndim == 1
 
 
 @dataclass(frozen=True)

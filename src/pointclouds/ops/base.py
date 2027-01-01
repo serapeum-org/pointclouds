@@ -477,7 +477,7 @@ class Annotator(Operation):
 
                 ```
         """
-        return records.with_columns(**self.compute(records))
+        return records.with_results(self.compute(records))
 
 
 class Transform(Operation):

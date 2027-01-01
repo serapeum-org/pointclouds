@@ -193,6 +193,18 @@ class TestEveryOperation:
             np.shares_memory(out.records.column(n), table.column(n)) for n in set(out.records.names) & set(table.names)
         )
 
+    def test_it_keeps_values_their_own_type_does_not_hold(self, operation, table):
+        """An intensity between 0 and 1, and a class above 255, as PCD, PLY and text files have them."""
+        codes = np.where(table.column("classification") == 2, 2.0, 300.0)
+        columns = {"intensity": table.column("amplitude") * 0.5 + 0.25, "classification": codes}
+        given = PointRecords(table.x, table.y, table.z, columns, crs=table.crs, cast=False)
+
+        out = operation.apply(given)
+
+        assert len(out)
+        assert out.column("intensity").min() >= 0.25
+        assert set(out.column("classification").tolist()) <= {1, 2, 7, 300}
+
     def test_its_scope_is_true(self, operation, table):
         """Run in pieces as its scope allows, it gives what it gives on the whole cloud."""
         whole = operation.apply(table)
