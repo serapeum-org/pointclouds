@@ -211,6 +211,8 @@ class TestNumberTypes:
     def test_a_type_only_one_of_two_can_take_over(self):
         """More digits than double has are refused, not dropped."""
         assert storable("half", np.array([0.5], np.float16), ("f8",)).dtype == np.float64
+        assert storable("gap", np.array([0.5, np.nan], np.float16), ("f4",)).dtype == np.float32
+        assert storable("constant", np.array([7, 7]), ("i4",)).dtype == np.int32
         with pytest.raises(ValueError, match="'fine'"):
             storable("fine", np.array([0.1]), ("f4",))
 
@@ -462,9 +464,11 @@ class TestTextFromElsewhere:
         """Nor has one with a heading only, whose columns it keeps."""
         (tmp_path / "a.csv").write_text("")
         (tmp_path / "b.csv").write_text("x,y,z,intensity\n")
+        (tmp_path / "c.xyz").write_text("# x y z intensity\n")
 
         assert PointCloud.read_file(tmp_path / "a.csv").dimensions == ("X", "Y", "Z")
         assert PointCloud.read_file(tmp_path / "b.csv").dimensions == ("X", "Y", "Z", "intensity")
+        assert PointCloud.read_file(tmp_path / "c.xyz").dimensions == ("X", "Y", "Z", "intensity")
 
     def test_the_crs_is_said_afterwards(self, tmp_path):
         """And the points stay where they are."""
