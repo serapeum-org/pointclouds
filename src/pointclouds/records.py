@@ -560,8 +560,8 @@ class PointRecords:
         Returns:
             A new table holding every point of every part. Its attributes are those the point-carrying parts
             hold - standard dimensions first, in table order, then extras by name - and its CRS is the one they
-            share. When no part carries points the result has no points, the columns of the first part, and no
-            CRS.
+            share. When no part carries points the result has none either, the columns of the first part, and the CRS
+            of all parts, or none when they disagree.
 
         Raises:
             ValueError: when `parts` is empty, or the point-carrying parts disagree on CRS. A missing CRS counts
@@ -598,10 +598,11 @@ but not others; give every cloud the dimension, or none
             raise ValueError("merge needs at least one cloud")
 
         carrying = [part for part in parts if len(part)]
-        crs = _shared_crs(carrying)
         if not carrying:
             first = parts[0]
-            return cls._trusted(first._x, first._y, first._z, dict(first._attributes), crs)
+            agreed = first._crs if all(same_crs(part._crs, first._crs) for part in parts) else None
+            return cls._trusted(first._x, first._y, first._z, dict(first._attributes), agreed)
+        crs = _shared_crs(carrying)
 
         carried = {name for part in carrying for name in part._attributes}
         attributes: dict[str, np.ndarray] = {}
@@ -1163,10 +1164,10 @@ def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:
     """Return the one CRS the tables share, or raise when they disagree.
 
     `None` (no known SRS) is treated as a distinct value, so joining a table that has a CRS with one that does not
-    is a conflict rather than a silent guess. An empty sequence resolves to `None`.
+    is a conflict rather than a silent guess.
 
     Args:
-        parts: the tables whose CRSs must agree.
+        parts: the tables whose CRSs must agree, at least one.
 
     Returns:
         The shared CRS, or `None`.
@@ -1181,4 +1182,4 @@ def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:
     if len(distinct) > 1:
         shown = ", ".join("None" if crs is None else crs.to_string() for crs in distinct)
         raise ValueError(f"cannot merge clouds with conflicting CRSs: {{{shown}}}")
-    return distinct[0] if distinct else None
+    return distinct[0]

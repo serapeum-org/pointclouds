@@ -388,7 +388,14 @@ class TestConcatenate:
 
         assert len(joined) == 0
         assert joined.names == records.names
-        assert joined.crs is None
+        assert joined.crs == records.crs
+
+    def test_empty_parts_in_two_systems_are_no_conflict(self, records):
+        """There is nothing in either, so the result is in neither."""
+        empty = records.take(slice(0))
+
+        assert PointRecords.concatenate([empty, empty.with_crs(4326)]).crs is None
+        assert PointRecords.concatenate([empty.with_crs(None), empty]).crs is None
 
     def test_one_part_gives_an_equal_table(self, records):
         """Joining a single table reproduces it."""

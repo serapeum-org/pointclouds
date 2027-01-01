@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from pyproj import CRS
 
 from pointclouds import Catalog, PointCloud
 from pointclouds.classify.ground import PmfGroundClassifier
@@ -145,6 +146,7 @@ class TestReading:
         window = catalog.window((0, 0, 1, 1))
 
         assert (window.count, window.dimensions) == (0, catalog.read().dimensions)
+        assert window.crs == catalog.crs == CRS.from_epsg(28992)
 
     def test_only_some_attributes(self, folder, merged):
         """Which also joins files that do not have the same ones."""
@@ -277,6 +279,20 @@ class TestApply:
         for operation in (GROUND, SPARSE):
             together = PointRecords.concatenate(list(catalog.apply(operation)))
             np.testing.assert_array_equal(together.to_structured(), operation.apply(merged).to_structured())
+
+    @pytest.mark.parametrize("place", [0, 3], ids=["first", "last"])
+    @pytest.mark.parametrize("options", [{}, {"tile_size": 60}], ids=["files", "squares"])
+    def test_a_file_without_points_still_has_a_crs(self, folder, tmp_path, place, options):
+        """The parts go into one grid only when all of them are in one system."""
+        files = sorted(folder.glob("*.la[sz]"))
+        files.insert(place, PointCloud.read_file(files[0]).filter(classification=99).to_file(tmp_path / "0.laz"))
+        catalog = Catalog(files)
+
+        surface = catalog.to_grid(cell_size=10, operation=SPARSE, **options)
+
+        assert surface.crs == catalog.crs
+        expected = Catalog.from_directory(folder).read().apply(SPARSE).to_grid(cell_size=10, bounds=catalog.bounds)
+        np.testing.assert_allclose(surface.array, expected.array)
 
 
 class TestElsewhere:
@@ -416,6 +432,14 @@ class TestToFile:
         catalog = Catalog([folder / "b.laz", fine])
 
         assert catalog.read()._encoding == LasEncoding((0.001,) * 3)
+
+    @pytest.mark.parametrize("name", ["none.laz", "none.copc.laz", "none.ply"])
+    def test_nothing_left_is_still_somewhere(self, catalog, tmp_path, name):
+        """A file without points says which system it is in, whatever the format."""
+        path = catalog.to_file(tmp_path / name, AttributeIn("classification", 99))
+
+        back = PointCloud.read_file(path)
+        assert (back.count, back.crs) == (0, catalog.crs)
 
 
 class TestToGrid:
