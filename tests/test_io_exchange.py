@@ -389,6 +389,13 @@ class TestTextFromElsewhere:
             ("# x y z intensity\n# units m m m\n1 2 3 9\n4 5 6 9\n", ("X", "Y", "Z", "intensity")),
             ("# date, time\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
             ("# Y X Z\n2 1 3\n5 4 6\n", ("X", "Y", "Z")),
+            ("# x y z intensity\n1,2,3,40\n4,5,6,70\n", ("X", "Y", "Z", "intensity")),
+            ("#X, Y, Z, Intensity\n1 2 3 40\n4 5 6 70\n", ("X", "Y", "Z", "intensity")),
+            ("X, Y, Z, Intensity\n1 2 3 40\n4 5 6 70\n", ("X", "Y", "Z", "intensity")),
+            ("y x z\n2\t1\t3\n5\t4\t6\n", ("X", "Y", "Z")),
+            ("id;x;y;z\n9 1 2 3\n9 4 5 6\n", ("X", "Y", "Z", "id")),
+            ("x\ty\tz\ta, b\n1\t2\t3\t4\n4\t5\t6\t7\n", ("X", "Y", "Z", "a, b")),
+            ("Delft, 2020\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
             ("1 2 3 # one more\n4 5 6\n", ("X", "Y", "Z")),
             ("x,y,z,label\n1,2,3,4//one\n4,5,6,7\n", ("X", "Y", "Z", "label")),
         ],
@@ -405,6 +412,13 @@ class TestTextFromElsewhere:
             "a comment after the heading",
             "a comment with a comma",
             "another order",
+            "words above commas",
+            "commas in a comment above words",
+            "commas above words",
+            "words above tabs",
+            "semicolons above words",
+            "a comma in a name",
+            "a title",
             "a comment behind the first point",
             "and right behind it",
         ],  # fmt: skip
@@ -426,6 +440,14 @@ class TestTextFromElsewhere:
         path.write_text(text)
 
         with pytest.raises(UnsupportedFormatError, match="'notes.txt' is not a table of numbers"):
+            PointCloud.read_file(path)
+
+    def test_a_heading_with_more_names_than_columns_is_refused(self, tmp_path):
+        """It says something about the columns, and there is no telling which of them it leaves out."""
+        path = tmp_path / "table.csv"
+        path.write_text("id,x,y,z\n1,2,3\n")
+
+        with pytest.raises(UnsupportedFormatError, match="'table.csv' has a heading of 4 names above 3 columns"):
             PointCloud.read_file(path)
 
     def test_a_heading_that_names_no_coordinates_is_refused(self, tmp_path):

@@ -22,9 +22,9 @@ class TextReader(WholeReader):
     """Reads a table of numbers whose first three columns, or those named so, are x, y and z.
 
     The columns are separated by semicolons, commas, tabs or spaces, whichever the first line of numbers has. A heading
-    names them, and has to name `x`, `y` and `z`; it may be a comment, which starts with `#` or `//`. Without one the
-    first three are the coordinates and the others are called `column_4`, `column_5` and so on, since there is no
-    telling what they are.
+    names them, and has to name `x`, `y` and `z`; it may be a comment, which starts with `#` or `//`, and be separated
+    otherwise than the numbers. Without one the first three are the coordinates and the others are called `column_4`,
+    `column_5` and so on, since there is no telling what they are.
 
     Text says nothing about types or a CRS. A dimension this package knows gets the type it always has and any other
     64-bit fractions; :meth:`~pointclouds.points.PointCloud.with_crs` says which CRS the points are in.
@@ -54,16 +54,21 @@ class TextReader(WholeReader):
                 )
             except ValueError as exc:
                 raise UnsupportedFormatError(f"{path.name!r} is not a table of numbers: {exc}") from exc
+        table = table if table.size else table.reshape(0, len(names))
+        if len(names) != table.shape[1]:
+            raise UnsupportedFormatError(
+                f"{path.name!r} has a heading of {len(names)} names above {table.shape[1]} columns"
+            )
         try:
-            return PointRecords.from_columns(zip(names, table.reshape(-1, len(names)).T, strict=True))
+            return PointRecords.from_columns(zip(names, table.T, strict=True))
         except ValueError as exc:
             raise UnsupportedFormatError(f"{path.name!r} has a heading that does not name its points: {exc}") from exc
 
     def _start(self, lines: Iterable[str]) -> tuple[list[str], int, int, str | None]:
         """Read up to the first line of numbers.
 
-        That line says what separates the columns and how many there are. The last line before it that has as many words
-        is the heading. A comment can be about anything, so it is one only when it names x, y and z.
+        That line says what separates the columns and how many there are. The heading is the last line before it that
+        can be one.
 
         Args:
             lines: the lines of the file.
@@ -73,15 +78,26 @@ class TextReader(WholeReader):
             how many lines to skip to get past a heading that is no comment, and the separator (`None` for spaces).
         """
         before, first, skipped = self._opening(lines)
-        sample = first or (before[-1][0] if before else "")
-        separator = next((mark for mark in ";,\t" if mark in sample), None)
+        separator = self._separator(first or (before[-1][0] if before else ""))
         columns = len(self._words(first, separator))
         heading: list[str] = []
         for text, comment in before:
-            words = self._words(text, separator)
-            if len(words) == (columns or len(words)) and (not comment or {"x", "y", "z"} <= {*map(str.lower, words)}):
-                heading = words
+            heading = self._heading(text, comment, separator, columns) or heading
         return heading, columns, skipped, separator
+
+    def _heading(self, text: str, comment: bool, separator: str | None, columns: int) -> list[str]:
+        """Return the names a line before the numbers gives to the columns, or none when it is no heading.
+
+        The line can be separated otherwise than the numbers are. What makes as many words as there are columns counts,
+        first of all when x, y and z are among them. A comment has to have both. Another line that names x, y and z is a
+        heading even when the number of words is wrong, so that the file is refused and not read in the wrong order.
+        """
+        readings = [self._words(text, mark) for mark in (separator, self._separator(text))]
+        naming = [words for words in readings if {"x", "y", "z"} <= {*map(str.lower, words)}]
+        fitting = [words for words in naming + readings if columns in (0, len(words))]
+        if comment:
+            return next((words for words in fitting if words in naming), [])
+        return next(iter(fitting + naming), [])
 
     def _opening(self, lines: Iterable[str]) -> tuple[list[tuple[str, bool]], str, int]:
         """Return the lines before the first one of numbers, that line, and how many to skip to get past the others.
@@ -102,6 +118,11 @@ class TextReader(WholeReader):
             before.append((text, comment))
             skipped = skipped if comment else number
         return before, "", skipped
+
+    @staticmethod
+    def _separator(text: str) -> str | None:
+        """Return what separates the words of a line, `None` for spaces."""
+        return next((mark for mark in ";,\t" if mark in text), None)
 
     @staticmethod
     def _words(text: str, separator: str | None) -> list[str]:
