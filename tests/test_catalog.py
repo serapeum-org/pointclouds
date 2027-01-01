@@ -340,6 +340,14 @@ class TestElsewhere:
             with pytest.raises(ValueError, match="process pool that forks can wait forever.*get_context\\('spawn'\\)"):
                 catalog.apply(GROUND, executor=pool)
 
+    @pytest.mark.skipif("fork" not in multiprocessing.get_all_start_methods(), reason="this system cannot fork")
+    def test_a_real_pool_that_forks_is_refused(self, catalog):
+        """Before it has started a process, so nothing waits here either."""
+        pool = ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("fork"))
+
+        with pool, pytest.raises(ValueError, match="process pool that forks can wait forever"):
+            catalog.apply(GROUND, executor=pool)
+
     def test_no_more_is_handed_out_than_is_taken(self, catalog, monkeypatch):
         """Results would pile up otherwise. What was not taken is called off."""
         monkeypatch.setattr("pointclouds.catalog.os.cpu_count", lambda: 1)
