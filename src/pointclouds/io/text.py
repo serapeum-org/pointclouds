@@ -86,7 +86,8 @@ class TextReader(WholeReader):
     def _opening(self, lines: Iterable[str]) -> tuple[list[tuple[str, bool]], str, int]:
         """Return the lines before the first one of numbers, that line, and how many to skip to get past the others.
 
-        Blank lines are left out, and so is the mark of a comment. Whether it had one comes with each line.
+        Blank lines are left out, and so are the mark of a comment, and a comment behind the numbers. Whether it had a
+        mark comes with each line.
         """
         before: list[tuple[str, bool]] = []
         skipped = 0
@@ -95,8 +96,9 @@ class TextReader(WholeReader):
             text = line.strip().lstrip("#/").strip()
             if not text:
                 continue
-            if not comment and self._is_number(re.split(r"[;,\s]", text)[0]):
-                return before, text, skipped
+            numbers = re.split("#|//", text)[0].strip()
+            if not comment and self._is_number(re.split(r"[;,\s]", numbers)[0]):
+                return before, numbers, skipped
             before.append((text, comment))
             skipped = skipped if comment else number
         return before, "", skipped

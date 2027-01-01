@@ -389,6 +389,8 @@ class TestTextFromElsewhere:
             ("# x y z intensity\n# units m m m\n1 2 3 9\n4 5 6 9\n", ("X", "Y", "Z", "intensity")),
             ("# date, time\n1 2 3\n4 5 6\n", ("X", "Y", "Z")),
             ("# Y X Z\n2 1 3\n5 4 6\n", ("X", "Y", "Z")),
+            ("1 2 3 # one more\n4 5 6\n", ("X", "Y", "Z")),
+            ("x,y,z,label\n1,2,3,4//one\n4,5,6,7\n", ("X", "Y", "Z", "label")),
         ],
         ids=[
             "bare",
@@ -403,6 +405,8 @@ class TestTextFromElsewhere:
             "a comment after the heading",
             "a comment with a comma",
             "another order",
+            "a comment behind the first point",
+            "and right behind it",
         ],  # fmt: skip
     )
     def test_the_first_lines_tell_how_to_read_it(self, tmp_path, text, names):
