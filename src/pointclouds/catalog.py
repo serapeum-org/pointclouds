@@ -107,8 +107,11 @@ class CatalogFile:
         """
         return self.reader.read(self.dimensions)
 
-    def chunks(self) -> Iterator[PointRecords]:
+    def chunks(self, size: int = _CHUNK) -> Iterator[PointRecords]:
         """Read the points in parts, or whole when the format has no parts. There is always at least one table.
+
+        Args:
+            size: how many points a part has.
 
         Returns:
             An iterator over the tables, in the order of the file.
@@ -125,7 +128,7 @@ class CatalogFile:
                 ```
         """
         if self.count and isinstance(self.reader, ChunkedReader):
-            yield from self.reader.iter_chunks(_CHUNK, self.dimensions)
+            yield from self.reader.iter_chunks(size, self.dimensions)
         else:
             yield self.read()
 
@@ -157,6 +160,8 @@ class CatalogFile:
             return self.reader.window(Window(box, resolution, dimensions=self.dimensions))
         if resolution is not None:
             raise ValueError(f"{self.reader.source!s} has no index, so it cannot be read at a resolution")
+        if not self.near(box):
+            return next(self.chunks(1)).take(slice(0))
         return PointRecords.concatenate([chunk.take(box.contains(chunk.x, chunk.y)) for chunk in self.chunks()])
 
     def near(self, box: BBox) -> bool:
@@ -457,7 +462,7 @@ class Catalog:
         """
         box = BBox.of(tuple(bbox), finite=True)
         parts = [file.within(box, resolution) for file in self.files if file.near(box)]
-        return self._cloud(parts or [file.read().take(slice(0)) for file in self.files[:1]])
+        return self._cloud(parts or [file.within(box) for file in self.files[:1]])
 
     def _cloud(self, parts: list[PointRecords]) -> PointCloud:
         """Return parts as one cloud, which knows how the files stored them."""

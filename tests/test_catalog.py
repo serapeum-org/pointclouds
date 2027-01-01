@@ -148,6 +148,17 @@ class TestReading:
         assert (window.count, window.dimensions) == (0, catalog.read().dimensions)
         assert window.crs == catalog.crs == CRS.from_epsg(28992)
 
+    def test_a_window_beside_everything_reads_one_point(self, catalog, monkeypatch):
+        """That is enough to know the columns. The file may be too large to be in memory."""
+        asked, chunks = [], LasReader.iter_chunks
+        monkeypatch.setattr(LasReader, "read", lambda *_: pytest.fail("read the whole file"))
+        monkeypatch.setattr(
+            LasReader, "iter_chunks", lambda self, size, *rest: asked.append(size) or chunks(self, size, *rest)
+        )
+
+        assert catalog.window((0, 0, 1, 1)).count == 0
+        assert asked == [1]
+
     def test_only_some_attributes(self, folder, merged):
         """Which also joins files that do not have the same ones."""
         catalog = Catalog.from_directory(folder, dimensions=("Classification",))
