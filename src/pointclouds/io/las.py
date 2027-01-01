@@ -836,12 +836,12 @@ def write(
             to write; `None` or an empty array for an absent one.
         crs: the CRS to record, as a :class:`pyproj.CRS`, or `None` to write no SRS.
         scales: the per-axis quantisation step stored in the header (default centimetre precision).
-        offsets: the per-axis offset stored in the header; `None` uses each axis's minimum, which keeps the
-            scaled integer coordinates in range for a large extent.
+        offsets: the per-axis offset stored in the header; `None` uses the whole number at or below each axis's
+            minimum, which keeps the scaled integer coordinates in range for a large extent.
 
     Raises:
-        ValueError: when the suffix is neither `.las` nor `.laz`, or an attribute's length is neither 0 nor
-            `len(x)`.
+        ValueError: when the suffix is neither `.las` nor `.laz`, an attribute's length is neither 0 nor `len(x)`, or a
+            field of whole numbers would get a fraction, such as an intensity of 0.5.
         OverflowError: propagated from laspy when a value does not fit the stored representation - a coordinate
             outside the scaled `int32` range for the given `scales` / `offsets`, or a field beyond its LAS
             bit width (e.g. `return_number` above 15 on a point format with a 4-bit return field). The write

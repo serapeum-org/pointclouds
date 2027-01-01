@@ -233,8 +233,10 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
 
     An attribute stored as fractions is averaged too. Not every mean makes sense: that of whole numbers would be a class
     or a return number no point has, that of the `rotation` of a splat is no rotation, and that of a vector this package
-    does not know may be anything. Those are taken from the member nearest the centre. The grid is that of
-    :class:`VoxelSample`, and the new points are listed in the order of the first member of each cube.
+    does not know may be anything. Those are taken from the member nearest the centre. A standard dimension that is
+    whole by nature counts as whole numbers when a file stored it as fractions, unless it holds some: an intensity
+    between 0 and 1 is averaged. The grid is that of :class:`VoxelSample`, and the new points are listed in the order of
+    the first member of each cube.
 
     Attributes:
         size: the cube's edge length, in CRS units.

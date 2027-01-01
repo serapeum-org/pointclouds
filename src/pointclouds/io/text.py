@@ -91,6 +91,15 @@ class TextReader(WholeReader):
         The line can be separated otherwise than the numbers are. What makes as many words as there are columns counts,
         first of all when x, y and z are among them. A comment has to have both. Another line that names x, y and z is a
         heading even when the number of words is wrong, so that the file is refused and not read in the wrong order.
+
+        Args:
+            text: the line, without the mark of a comment.
+            comment: whether it had one.
+            separator: what separates the numbers, `None` for spaces.
+            columns: how many numbers a line has, `0` when there are none.
+
+        Returns:
+            The names.
         """
         readings = [self._words(text, mark) for mark in (separator, self._separator(text))]
         naming = [words for words in readings if {"x", "y", "z"} <= {*map(str.lower, words)}]

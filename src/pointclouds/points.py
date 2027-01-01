@@ -174,15 +174,18 @@ class PointCloud:
         resolution: float | None = None,
         level: int | range | None = None,
     ) -> PointCloud:
-        """Open a file of any format the package reads: LAS/LAZ, COPC, EPT, `.splat` or 3DGS `.ply`.
+        """Open a file of any format the package reads.
+
+        Those are LAS, LAZ, COPC, EPT, `.ply` and `.splat` with Gaussian splats, and `.ply`, `.pcd`, `.xyz`, `.txt` and
+        `.csv` with plain points.
 
         Args:
             path: the file to read, or for an EPT dataset its directory, its `ept.json` or a URL to either. An open
                 file object is taken for COPC.
             lazy: when left unset or `True` only the header is read and the record arrays decompress on first
-                access; `False` reads the records immediately. A splat file has no header and is always read at
-                once, and a windowed read *is* the read, so passing `lazy` with either is refused rather than
-                silently ignored.
+                access; `False` reads the records immediately. Only LAS, LAZ, COPC and EPT have a header that can be
+                read first. Any other format is always read at once, and a windowed read *is* the read, so passing
+                `lazy` with either is refused rather than silently ignored.
             bbox: `(xmin, ymin, xmax, ymax)` in the file's CRS. Passing it makes this a windowed read, which
                 requires a COPC file or an EPT dataset - see :meth:`read_window`.
             resolution: target point spacing; makes this a windowed read. Mutually exclusive with `level`.
@@ -341,18 +344,21 @@ class PointCloud:
         scales: tuple[float, float, float] | None = None,
         offsets: tuple[float, float, float] | None = None,
     ) -> Path:
-        """Write this cloud to `path`, the suffix picking the container: `.las`/`.laz`, `.splat` or 3DGS `.ply`.
+        """Write this cloud to `path`, the suffix picking the format.
 
-        For `.las`/`.laz` the point format is chosen from the attributes present (RGB or NIR preserved) and extra
-        (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation. Left
-        out, a cloud that came from a LAS, COPC or EPT source is written on the grid it was stored on, so a file that is
-        read, filtered and written keeps every coordinate to the last digit.
+        Those are `.las`, `.laz`, `.copc.laz`, `.ply`, `.pcd`, `.xyz`, `.txt`, `.csv` and `.splat`. A lazy cloud is
+        loaded first.
 
-        For `.splat` and `.ply` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`)
-        and `scales`/`offsets` do not apply. A lazy cloud is loaded first.
+        For `.las`, `.laz` and `.copc.laz` the point format is chosen from the attributes present (RGB or NIR preserved)
+        and extra (`ExtraBytes`) dimensions are written back as their own; `scales`/`offsets` tune the LAS quantisation.
+        Left out, a cloud that came from a LAS, COPC or EPT source is written on the grid it was stored on, so a file
+        that is read, filtered and written keeps every coordinate to the last digit.
+
+        For `.splat` the cloud must carry the splat attributes (`scale`, `rotation`, `opacity`, `color`). A `.ply` holds
+        splats when it does, and plain points otherwise.
 
         Args:
-            path: destination file; its suffix decides the container.
+            path: destination file; its suffix decides the format.
             scales: LAS only - the per-axis quantisation step stored in the header. `None` uses that of the source, and
                 a centimetre for a cloud without one or reprojected from it (1e-7 degrees for longitude and latitude).
             offsets: LAS only - the per-axis header offset; `None` uses that of the source while the points fit around
@@ -362,9 +368,12 @@ class PointCloud:
             The path written, as a :class:`~pathlib.Path`.
 
         Raises:
-            ValueError: when no format is written with that suffix (the message lists those that are); or, for a splat
-                container, when the cloud does not carry the splat attributes; or, for LAS, when a point has no place,
-                such as one :meth:`to_crs` masked.
+            ValueError: when no format is written with that suffix (the message lists those that are); for `.splat`,
+                when the cloud does not carry the splat attributes; for LAS, when a point has no place, such as one
+                :meth:`to_crs` masked, or when a field of whole numbers would get a fraction, such as an intensity of
+                0.5.
+            OverflowError: for LAS, when a value is beyond the type of its field, such as an intensity of 70,000, or a
+                coordinate is out of reach of the given `scales` and `offsets`.
 
         Examples:
             >>> import numpy as np

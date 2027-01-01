@@ -444,7 +444,18 @@ class PointRecords:
         return self._with(columns, STANDARD.fit)
 
     def _with(self, columns: Mapping[str, Any], convert: Callable[[str, Any], np.ndarray]) -> PointRecords:
-        """Return a table with columns added or replaced, each converted from what was given."""
+        """Return a table with columns added or replaced, each converted from what was given.
+
+        Args:
+            columns: attribute name to what was given for it.
+            convert: makes an array of it, told the name.
+
+        Returns:
+            A new table sharing this one's other arrays.
+
+        Raises:
+            ValueError: when a name is `x`, `y` or `z`, or an array does not have one row per point.
+        """
         n = len(self)
         attributes = dict(self._attributes)
         for name, given in columns.items():

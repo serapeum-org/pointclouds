@@ -135,6 +135,8 @@ class CatalogFile:
     def within(self, box: BBox, resolution: float | None = None) -> PointRecords:
         """Read the points in a box, by the index when there is one and else by looking at all of them.
 
+        When the box is beside the file, one point is enough to know the columns of the empty result.
+
         Args:
             box: the box, edges included.
             resolution: the point spacing to aim for, which takes an index.
