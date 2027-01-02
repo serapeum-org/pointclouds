@@ -106,7 +106,7 @@ flowchart TB
     PointCloud -- "holds one" --> PointRecords
     PointRecords -- "goes to" --> Writer
     Encoding -- "travels with the cloud to" --> Writer
-    PointRecords -- "is checked against" --> Schema["Schema<br/>names and types"]
+    PointRecords -- "has its types from" --> Schema["Schema<br/>names and types"]
 ```
 
 Working on them:

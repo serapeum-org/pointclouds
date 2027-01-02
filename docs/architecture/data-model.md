@@ -83,8 +83,9 @@ classDiagram
     PointRecords ..> BBox : gives its extent as
 ```
 
-`PointRecords` casts a column to the type that `STANDARD` has for its name. The spatial index is built the first time it
-is asked for, and again when the coordinates were changed in place.
+`STANDARD` has a type for each of its names. A column you give to `PointCloud` is cast to it. One that comes from a file
+or an operation keeps its own type when that one cannot hold its values, such as an intensity of 0.5. The spatial index
+is built the first time it is asked for, and again when the coordinates were changed in place.
 
 ## How the data hangs together
 
