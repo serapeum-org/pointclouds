@@ -236,3 +236,18 @@ def test_every_secret_is_documented():
     used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
     section = (_PLUGIN / "README.md").read_text(encoding="utf-8").split("\n## Secrets\n")[-1].split("\n## ")[0]
     assert set(used) == set(re.findall(r"(?m)^\| `(\w+)` \|", section)) != set()
+
+
+def test_the_evals_can_read_the_environment():
+    """The sandbox of a request hides the folder that the evals start in, so the environment is next to it."""
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    job = yaml.safe_load(workflow)["jobs"]["evals"]
+    start = re.findall(r'(?m)^\s*cd "\$FOLDER/(\w+)"$', workflow)
+    assert start == ["repo"]
+    hidden = f"{job['env']['FOLDER']}/{start[0]}"
+    assert not job["env"]["ENVIRONMENT"].startswith(f"{hidden}/")
+    # The setup, which runs on a pull request, hides that folder as well.
+    assert f'--tmpfs "$FOLDER/{start[0]}"' in workflow
+    readme = (_EVALS / "README.md").read_text(encoding="utf-8")
+    assert f"{hidden}/.pixi" not in readme
+    assert "$PWD/.pixi" not in readme

@@ -53,18 +53,21 @@ copy of the repository, its environment and a temporary folder somewhere else, f
 
 ```bash
 sudo install -d -o "$USER" /srv/pointclouds-eval
-mkdir /srv/pointclouds-eval/tmp /srv/pointclouds-eval/repo
-git archive HEAD | tar -x -C /srv/pointclouds-eval/repo
-pixi install --frozen -e full --manifest-path /srv/pointclouds-eval/repo/pyproject.toml
+mkdir /srv/pointclouds-eval/tmp /srv/pointclouds-eval/repo /srv/pointclouds-eval/package
+git archive HEAD claude-plugin | tar -x -C /srv/pointclouds-eval/repo
+git archive HEAD -- . ':!claude-plugin' | tar -x -C /srv/pointclouds-eval/package
+pixi install --frozen -e full --manifest-path /srv/pointclouds-eval/package/pyproject.toml
 
 cd /srv/pointclouds-eval/repo
 export TMPDIR=/srv/pointclouds-eval/tmp
-export PATH="$PWD/.pixi/envs/full/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="/srv/pointclouds-eval/package/.pixi/envs/full/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-usd 6 \
     --model claude-sonnet-5-6 --allow-tools Bash Write
 ```
 
 - `git archive` copies the commit, so commit a change before you test it.
+- **The environment is in `package`, next to `repo`.** Inside `repo`, where the requests start, Claude could only read
+  its `bin` folder, and Python stopped with `No module named 'encodings'`.
 - `pixi install` puts the environment in `.pixi/envs/full` of the copy. If your pixi keeps its environments in another
   folder (`detached-environments`), use that path in `PATH`, and make sure that it is not in your home folder.
 - `TMPDIR` must not be `/tmp`. Claude Code 2.1.358 cannot write files in a request then, which is known as
@@ -78,18 +81,18 @@ claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-u
 
 **Requests without pointclouds** (tag `not-installed`). Here Claude installs the latest release from PyPI, and not the
 pointclouds of the branch. So a skill that uses a call from after that release fails here until the next one. Close the
-environment first, or Claude finds it. Open it again afterwards:
+folder with pointclouds first, or Claude finds it. Open it again afterwards:
 
 ```bash
 cd /srv/pointclouds-eval/repo
-chmod 000 .pixi/envs/full
+chmod 000 /srv/pointclouds-eval/package
 export TMPDIR=/srv/pointclouds-eval/tmp
 export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 claude plugin eval claude-plugin --tag not-installed --scaffold --no-publish --max-cost-usd 4 \
     --model claude-sonnet-5-6 --allow-tools Bash Write \
     "WebFetch(domain:pypi.org)" \
     "WebFetch(domain:files.pythonhosted.org)"
-chmod 755 .pixi/envs/full
+chmod 755 /srv/pointclouds-eval/package
 ```
 
 Results go to `claude-plugin/evals/results/`, which git ignores.

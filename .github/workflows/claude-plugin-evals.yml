@@ -45,9 +45,10 @@ jobs:
     timeout-minutes: 60
     env:
       # The sandbox of a case hides the home folder, which holds the checkout, and `/tmp`. So everything
-      # that a case needs is installed in a folder in `/srv`.
+      # that a case needs is installed in a folder in `/srv`: the plugin in `repo`, where the cases start, and
+      # pointclouds with its environment next to it in `package`. Inside `repo`, a case cannot read it.
       FOLDER: /srv/pointclouds-eval
-      ENVIRONMENT: /srv/pointclouds-eval/repo/.pixi/envs/full
+      ENVIRONMENT: /srv/pointclouds-eval/package/.pixi/envs/full
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,9 +77,11 @@ jobs:
         # A conda environment cannot be moved, so it is installed a second time, from the cache of the first.
         run: |
           sudo install -d -o "$(id -un)" "$FOLDER"
-          mkdir "$FOLDER/tmp" "$FOLDER/repo"
-          git -C "$GITHUB_WORKSPACE" archive HEAD | tar -x -C "$FOLDER/repo"
-          pixi install --frozen -e full --manifest-path "$FOLDER/repo/pyproject.toml"
+          mkdir "$FOLDER/tmp" "$FOLDER/repo" "$FOLDER/package"
+          git -C "$GITHUB_WORKSPACE" archive HEAD claude-plugin | tar -x -C "$FOLDER/repo"
+          # Without the plugin, so that a case cannot read the checks that it has to pass.
+          git -C "$GITHUB_WORKSPACE" archive HEAD -- . ':!claude-plugin' | tar -x -C "$FOLDER/package"
+          pixi install --frozen -e full --manifest-path "$FOLDER/package/pyproject.toml"
 
       - name: Set up the sandbox
         # Ubuntu does not let bubblewrap start without this profile. It is the one from Claude Code's docs.
@@ -95,14 +98,15 @@ jobs:
           }
           PROFILE
           sudo systemctl reload apparmor
-          # pointclouds has to work in a sandbox without a home folder, a network and the variables of this job.
-          FILES="$FOLDER/repo/claude-plugin/evals/files"
+          # pointclouds has to work in a sandbox without a home folder, the folder of the cases, a network and the
+          # variables of this job.
+          SAMPLE="$FOLDER/package/examples/data/sample.las"
           SANDBOX=(
             env -i PATH=/usr/bin:/bin bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs "$HOME" --tmpfs /tmp
-            --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg
+            --tmpfs "$FOLDER/repo" --unshare-all --chdir /tmp --setenv HOME "$HOME" --setenv MPLBACKEND Agg
           )
           "${SANDBOX[@]}" "$ENVIRONMENT/bin/python" \
-            -c 'import pointclouds, sys; print(pointclouds.PointCloud.read_file(sys.argv[1]).count)' "$FILES/sample.las"
+            -c 'import pointclouds, sys; print(pointclouds.PointCloud.read_file(sys.argv[1]).count)' "$SAMPLE"
           # The cases without pointclouds install it with the Python of the system, which needs `venv` and `pip`.
           "${SANDBOX[@]}" sh -c '/usr/bin/python3 -m venv probe && probe/bin/python -m pip --version'
 
@@ -134,9 +138,9 @@ jobs:
             if [ "$TAG" = live ]; then
               LIMITS=(--max-cost-usd 6 --allow-tools Bash Write)
             elif [ "$TAG" = not-installed ]; then
-              # This group is the last one, so the environment can be closed.
+              # This group is the last one, so pointclouds and its environment can be closed.
               export PATH="$SYSTEM"
-              chmod 000 "$ENVIRONMENT"
+              chmod 000 "$FOLDER/package"
               LIMITS=(
                 --max-cost-usd 4 --allow-tools Bash Write
                 "WebFetch(domain:pypi.org)"
