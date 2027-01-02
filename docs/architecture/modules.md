@@ -158,8 +158,8 @@ flowchart LR
 
 ## Where the libraries come in
 
-Each library is known to a few modules only. A dashed arrow is an import made when it is needed, so that the package
-loads without it.
+Each of these libraries is known to a few modules only. A dashed arrow is an import made when it is needed, so that the
+package loads without it.
 
 ```mermaid
 flowchart LR
@@ -171,12 +171,11 @@ flowchart LR
     triangulate["ops.triangulate"] --> scipy
     aggregate["ops.aggregate"] -.-> scipy
     classifiers["classify.ground<br/>classify.clusters<br/>classify.trees"] -.-> scipy
-    crs["_crs"] --> pyproj
     remote["io.remote"] -. "cloud" .-> fsspec
     ept -. "zstd" .-> zstandard
     records -. "pandas" .-> pandas
     convert -. "gis" .-> pyramids
 ```
 
-`numpy` is used nearly everywhere and not drawn. A CRS is always a `pyproj.CRS`; `_crs` has the helper that makes one of
-a code, a name or a WKT.
+`numpy` and `pyproj` are not drawn, because many modules use them: an array is one of NumPy, and a CRS a `pyproj.CRS`.
+`_crs` has the helper that makes a CRS of a code, a name or a WKT.
