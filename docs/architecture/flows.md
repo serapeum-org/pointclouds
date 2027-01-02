@@ -57,10 +57,11 @@ sequenceDiagram
     PC->>F: reader_for(source,<br/>WindowedReader)
     F-->>PC: CopcReader<br/>or EptReader
     PC->>R: window(window)
-    alt COPC
+    opt COPC
         R->>I: laspy queries<br/>the octree in the file
         I-->>R: points of the chunks<br/>that touch the box
-    else EPT
+    end
+    opt EPT
         R->>I: _Hierarchy lists the<br/>nodes that touch the box
         loop each node
             R->>R: Store reads it,<br/>NodeCodec decodes it
@@ -86,11 +87,13 @@ sequenceDiagram
     You->>PC: filter(classification=2)
     PC->>PC: builds an AttributeIn
     PC->>O: apply(records)
-    alt Selector
+    opt Selector
         O->>T: take(what select chose)
-    else Annotator
+    end
+    opt Annotator
         O->>T: with_results(what compute gave)
-    else Transform or Resampler
+    end
+    opt Transform or Resampler
         O->>T: a table with other coordinates
     end
     T-->>PC: a new table
