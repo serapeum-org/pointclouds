@@ -183,8 +183,8 @@ mindmap
 
 ## The rules, and the tests that hold them
 
-The test suite holds these four, so the code cannot move away from them unnoticed. The imports between the lower layers,
-such as `records` and `schema`, are not checked by a test.
+The test suite checks these four. The imports between the lower layers, such as `records` and `schema`, are not checked
+by a test.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
