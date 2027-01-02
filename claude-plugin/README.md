@@ -72,6 +72,13 @@ when a pull request changes the plugin, `src/`, `pyproject.toml` or `pixi.lock`,
 make an example of a skill wrong. `tests.yml` does not collect `claude-plugin/tests/`, so a problem in the plugin
 turns only that workflow red.
 
+## Test requests
+
+The tests cannot say whether Claude picks the right skill, or tells the user about a problem. The requests in `evals/`
+do: each one is sent to Claude with the plugin, and checks look at what Claude did. They cost tokens, so no pull
+request runs them. [`evals/README.md`](evals/README.md) says how to run them, what they cost, and how to add one. Write
+a request before you change a skill because of a problem.
+
 ## Release
 
 The plugin is released together with pointclouds and has the same version number. Claude Code offers an update when
