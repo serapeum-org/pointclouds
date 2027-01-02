@@ -1,7 +1,7 @@
 [project]
 name = "pointclouds"
 version = "0.4.0"
-description = "Point cloud (LAS/LAZ/COPC) I/O, filtering, decimation and gridding"
+description = "Point cloud (LAS/LAZ/COPC/EPT) I/O, filtering, classification and gridding"
 readme = {file = "README.md", content-type = "text/markdown"}
 authors = [
     { name = "Mostafa Farrag", email = "moah.farag@gmail.com" }
@@ -54,7 +54,13 @@ gis = ["pyramids-core >=0.91.0"]
 # Remote LAZ / COPC over HTTP and object storage.
 cloud = ["fsspec >=2024.1", "s3fs"]
 
-all = ["pointclouds[gis,cloud]"]
+# EPT datasets with `zstandard` nodes. Python has the decompressor itself from 3.14 on.
+zstd = ["zstandard >=0.22 ; python_version < '3.14'"]
+
+# `PointCloud.to_pandas` and `PointCloud.from_pandas`.
+pandas = ["pandas >=2.0"]
+
+all = ["pointclouds[gis,cloud,zstd,pandas]"]
 
 [dependency-groups]
 dev = [
@@ -288,7 +294,7 @@ notebook = { features = ["py314", "dev", "notebook"], solve-group = "default" }
 # installed. Today the two resolve identically (numpy 2.5.4, scipy 1.18.1,
 # pyproj 3.8.0 in both), so splitting them changes nothing now and keeps a
 # future upstream pin from moving the core matrix behind the scenes.
-full = { features = ["py312", "dev", "gis", "cloud"], solve-group = "full" }
+full = { features = ["py312", "dev", "gis", "cloud", "zstd", "pandas"], solve-group = "full" }
 py311 = { features = ["py311", "dev"], solve-group = "py311" }
 py312 = { features = ["py312", "dev"], solve-group = "py312" }
 py313 = { features = ["py313", "dev"], solve-group = "py313" }

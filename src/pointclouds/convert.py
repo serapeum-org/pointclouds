@@ -1,12 +1,12 @@
 """The pyramids boundary: importing pyramids happens here and nowhere else.
 
-This is the ONLY module in the package permitted to import ``pyramids``, and it does so lazily inside
+This is the ONLY module in the package permitted to import `pyramids`, and it does so lazily inside
 :func:`require_pyramids` behind a guarded import. Importing this module with the core dependency set alone must
-succeed; only *calling into* the GIS stack requires the ``[gis]`` extra.
+succeed; only *calling into* the GIS stack requires the `[gis]` extra.
 
-The converters build on the core ``ops.grid.to_grid``: :func:`to_dataset` grids a cloud to a pyramids
-``Dataset``, and :func:`to_feature_collection` turns a (typically decimated) cloud into a point
-``FeatureCollection``. Each calls into the GIS stack only when invoked, so importing this module - and the
+The converters build on the core `ops.grid.to_grid`: :func:`to_dataset` grids a cloud to a pyramids
+`Dataset`, and :func:`to_feature_collection` turns a (typically decimated) cloud into a point
+`FeatureCollection`. Each calls into the GIS stack only when invoked, so importing this module - and the
 package - with the core dependency set alone still succeeds.
 """
 
@@ -194,8 +194,11 @@ def surface_to_dataset(surface: Surface | tuple[np.ndarray, Any, Any], *, nodata
     """
     dataset_cls, geo_reference_cls = require_pyramids()
     array, transform, crs = surface
-    geo_ref = geo_reference_cls(geo=transform, epsg=None if crs is None else crs.to_epsg())
-    return dataset_cls.from_array(array, geo_ref=geo_ref, no_data_value=nodata)
+    epsg = None if crs is None else crs.to_epsg()
+    dataset = dataset_cls.from_array(array, geo_ref=geo_reference_cls(geo=transform, epsg=epsg), no_data_value=nodata)
+    if crs is not None and epsg is None:
+        dataset.crs = crs.to_wkt()  # `GeoReference` takes a code only, and not every CRS has one
+    return dataset
 
 
 def mesh_to_dataset(mesh: Mesh) -> Any:

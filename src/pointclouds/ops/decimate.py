@@ -22,6 +22,7 @@ from pointclouds.ops.aggregate import Count, Mean
 from pointclouds.ops.base import Resampler, Selector, require_positive
 from pointclouds.ops.windows import Contributions
 from pointclouds.records import PointRecords
+from pointclouds.schema import SPLAT, STANDARD
 
 __all__ = ["FarthestPointSample", "PoissonSample", "RandomSample", "Sampler", "VoxelCentroid", "VoxelSample"]
 
@@ -230,11 +231,12 @@ class VoxelSample(Sampler, kind="sample.voxel"):
 class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
     """Replaces the points in each occupied cube by one at their mean position.
 
-    An attribute stored as fractions is averaged too, each component of a vector on its own. That suits a colour or a
-    scale but not the `rotation` of a splat cloud, as the mean of quaternions is no rotation; thin such a cloud with
-    :class:`VoxelSample`. The mean of whole numbers would be a class or a return number no point has, so those are taken
-    from the member nearest the centre. The grid is that of :class:`VoxelSample`, and the new points are listed in the
-    order of the first member of each cube.
+    An attribute stored as fractions is averaged too. Not every mean makes sense: that of whole numbers would be a class
+    or a return number no point has, that of the `rotation` of a splat is no rotation, and that of a vector this package
+    does not know may be anything. Those are taken from the member nearest the centre. A standard dimension that is
+    whole by nature counts as whole numbers when a file stored it as fractions, unless it holds some: an intensity
+    between 0 and 1 is averaged. The grid is that of :class:`VoxelSample`, and the new points are listed in the order of
+    the first member of each cube.
 
     Attributes:
         size: the cube's edge length, in CRS units.
@@ -294,11 +296,23 @@ class VoxelCentroid(Resampler, kind="sample.voxel_centroid"):
 
         averaged = {}
         for name, values in records.attributes.items():
-            if values.dtype.kind == "f":
+            if self._averages(name, values):
                 flat = values.reshape(len(values), -1)
                 means = np.column_stack([mean(component) for component in flat.T])
                 averaged[name] = means.reshape(len(first), *values.shape[1:]).astype(values.dtype)
-        return nearest.with_columns(**averaged).with_coordinates(*centre.T)
+        return nearest.with_results(averaged).with_coordinates(*centre.T)
+
+    @staticmethod
+    def _averages(name: str, values: np.ndarray) -> bool:
+        """Whether the mean of a column makes sense."""
+        if values.dtype.kind != "f":
+            return False
+        if name in SPLAT:
+            return SPLAT[name].averages
+        if name in STANDARD and STANDARD[name].dtype.kind != "f":
+            # Whole by nature. In this type they are too large for their own, or not whole: a share, such as 0.18.
+            return not np.array_equal(values, np.trunc(values))
+        return values.ndim == 1
 
 
 @dataclass(frozen=True)

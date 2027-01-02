@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from pointclouds.ops.base import Operation, Scope, Transform
+from pointclouds.ops.base import Operation, Scope
 from pointclouds.records import PointRecords
 
 __all__ = ["Pipeline"]
@@ -72,8 +72,13 @@ class Pipeline(Operation, kind="pipeline"):
         for stage in self.stages:
             if moved and stage.scope is Scope.LOCAL:
                 return Scope.GLOBAL
-            moved = moved or isinstance(stage, Transform)
+            moved = moved or stage.moves
         return Scope.widest(stage.scope for stage in self.stages)
+
+    @property
+    def moves(self) -> bool:
+        """Whether any of the stages moves the points."""
+        return any(stage.moves for stage in self.stages)
 
     @property
     def halo(self) -> float:

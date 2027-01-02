@@ -19,7 +19,8 @@ from pointclouds.errors import (
     UnknownDimensionError,
     UnsupportedFormatError,
 )
-from pointclouds.io import _records, copc, ept, las, splat
+from pointclouds.io import copc, ept, las, splat
+from pointclouds.schema import STANDARD
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ class TestUnknownDimension:
     def test_resolve_raises_it(self):
         """The record contract refuses a non-standard name the same way."""
         with pytest.raises(UnknownDimensionError, match="unknown standard dimension"):
-            _records.resolve(("x", "elevation"))
+            STANDARD.resolve(("x", "elevation"))
 
     def test_a_reader_surfaces_it(self, sample_laz):
         """The error reaches the caller of a reader unchanged."""
@@ -114,14 +115,14 @@ class TestUnsupportedFormat:
     """A source that is not a format the package handles."""
 
     def test_read_file_raises_it_for_an_unknown_suffix(self):
-        """No reader claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
-            PointCloud.read_file("survey.xyz")
+        """No reader claims `.e57`."""
+        with pytest.raises(UnsupportedFormatError, match="reads 'survey.e57'; .*'.laz', '.pcd', '.ply', '.splat'"):
+            PointCloud.read_file("survey.e57")
 
     def test_to_file_raises_it_for_an_unknown_suffix(self, bare_cloud, tmp_path):
-        """No writer claims `.xyz`."""
-        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
-            bare_cloud.to_file(tmp_path / "survey.xyz")
+        """No writer claims `.e57`."""
+        with pytest.raises(UnsupportedFormatError, match="write 'survey.e57'; .*'.laz', '.pcd', '.ply', '.splat'"):
+            bare_cloud.to_file(tmp_path / "survey.e57")
 
     def test_a_plain_laz_is_not_a_copc(self, sample_laz):
         """A file with no octree cannot be windowed."""

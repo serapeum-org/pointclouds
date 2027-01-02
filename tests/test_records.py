@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import laspy
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import BBox
 from pointclouds.index import SpatialIndex
 from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 
 @pytest.fixture
@@ -385,7 +388,14 @@ class TestConcatenate:
 
         assert len(joined) == 0
         assert joined.names == records.names
-        assert joined.crs is None
+        assert joined.crs == records.crs
+
+    def test_empty_parts_in_two_systems_are_no_conflict(self, records):
+        """There is nothing in either, so the result is in neither."""
+        empty = records.take(slice(0))
+
+        assert PointRecords.concatenate([empty, empty.with_crs(4326)]).crs is None
+        assert PointRecords.concatenate([empty.with_crs(None), empty]).crs is None
 
     def test_one_part_gives_an_equal_table(self, records):
         """Joining a single table reproduces it."""
@@ -496,6 +506,41 @@ class TestIndex:
             records.index(4)
 
 
+class TestOutsideDataKeepsItsValues:
+    """A standard dimension gets its own type when that holds every value, and stays as it came otherwise."""
+
+    @pytest.mark.parametrize(
+        ("given", "expected"),
+        [
+            (np.array([0.0, 65_535.0]), "u2"),
+            (np.array([1, 2], np.int64), "u2"),
+            (np.array([True, False]), "u2"),
+            (np.array([0.0, 65_536.0]), "f8"),
+            (np.array([-1, 5], np.int16), "i2"),
+            (np.array([0.5, 1.0], np.float32), "f4"),
+            (np.array([np.inf, 1.0]), "f8"),
+        ],
+        ids=["whole", "wide type", "bool", "too large", "negative", "fraction", "infinite"],
+    )
+    def test_from_an_array(self, given, expected):
+        """Where a caller has the array and not the choice of its type."""
+        array = np.zeros(2, dtype=[("X", "f8"), ("Y", "f8"), ("Z", "f8"), ("Intensity", given.dtype)])
+        array["Intensity"] = given
+
+        column = PointRecords.from_structured(array).column("intensity")
+
+        assert column.dtype == np.dtype(expected)
+        np.testing.assert_array_equal(column, given)
+
+    def test_the_constructor_still_casts(self):
+        """There the caller made the array, and asks for the dimension by name."""
+        given = {"x": [0.0], "y": [0.0], "z": [0.0], "intensity": [3.7]}
+
+        assert PointRecords([0.0], [0.0], [0.0], {"intensity": [3.7]}).column("intensity").tolist() == [3]
+        assert PointRecords.from_mapping(given).column("intensity").tolist() == [3]
+        assert PointRecords.from_mapping(given, cast=False).column("intensity").tolist() == [3.7]
+
+
 class TestFromLaspy:
     """Reading a laspy record source."""
 
@@ -530,6 +575,31 @@ class TestFromLaspy:
         assert "amplitude" not in without
         assert with_extras.column("amplitude").tolist() == [1.5, 2.5]
         assert with_extras.column("amplitude").dtype == np.float32
+
+    def test_coordinates_need_not_be_declared(self):
+        """laspy gives scaled ones whatever the format lists; taken for absent, a file would read as empty."""
+        bare = SimpleNamespace(point_format=SimpleNamespace(dimension_names=()), x=[1.0], y=[2.0], z=[3.0])
+
+        assert PointRecords.from_laspy(bare, extras=True).stack().tolist() == [[1.0, 2.0, 3.0]]
+
+    def test_an_extra_cannot_take_the_place_of_a_standard_dimension(self):
+        """A file with an extra dimension called like one would otherwise overwrite it."""
+        names = ("X", "Y", "Z", "gps_time", "Amplitude")
+        fmt = SimpleNamespace(dimension_names=names, extra_dimension_names=("gps_time", "Amplitude"))
+        source = SimpleNamespace(point_format=fmt, x=[0], y=[0], z=[0], gps_time=[7.5], Amplitude=np.array([2], "u1"))
+
+        table = PointRecords.from_laspy(source, extras=True)
+
+        assert table.names == ("x", "y", "z", "gps_time", "amplitude")
+        assert table.column("gps_time").dtype == np.float64
+
+    def test_as_a_mapping_every_name_asked_for_is_there(self):
+        """What the functions of the readers return: a dimension the file lacks is empty and of its type."""
+        arrays = PointRecords.from_laspy(_las(intensity=[7, 8])).as_dict()
+
+        assert set(arrays) == set(STANDARD)
+        assert {name: arrays[name].dtype for name in STANDARD} == {name: STANDARD[name].dtype for name in STANDARD}
+        assert (arrays["intensity"].tolist(), arrays["red"].size) == ([7, 8], 0)
 
     def test_every_array_is_an_owning_copy(self):
         """Editing the table never reaches back into the laspy source."""

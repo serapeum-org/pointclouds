@@ -190,6 +190,28 @@ def test_the_smallest_settings_are_allowed():
 class TestPmf:
     """What the windows and the empty cells do."""
 
+    def test_what_lies_beyond_a_gap_changes_nothing(self):
+        """A point far away makes the grid larger, and used to change the class of points at the edge."""
+        x, y = (axis.ravel() for axis in np.meshgrid(np.arange(40.0), np.arange(40.0)))
+        slope = PointRecords(x, y, 0.4 * x)
+        larger = PointRecords.concatenate([slope, PointRecords([200.0], [200.0], [0.0])])
+        classifier = PmfGroundClassifier(max_window=17.0, slope=0.1)
+
+        alone = classifier.classify(slope)
+
+        assert 0 < np.count_nonzero(alone == 1) < 1600, "the uphill edge is lost, which is what could change"
+        assert classifier.classify(larger)[:-1].tolist() == alone.tolist()
+
+    @pytest.mark.parametrize("corner", [(0, 0), (39, 39)])
+    def test_a_building_on_the_corner_of_the_survey(self, corner):
+        """No window that has only the roof in it may count, wherever its middle lies."""
+        x, y = (axis.ravel() for axis in np.meshgrid(np.arange(40.0), np.arange(40.0)))
+        roof = (abs(x - corner[0]) < 8) & (abs(y - corner[1]) < 8)
+
+        codes = PmfGroundClassifier(max_window=25.0).classify(PointRecords(x, y, 7.0 * roof))
+
+        assert ((codes == 1) == roof).all()
+
     def test_the_halo_covers_every_window_in_turn(self):
         """Windows 3, 5 and 9 reach 2, 4 and 8 cells, plus the cell the point is in."""
         assert PmfGroundClassifier(cell_size=2.0, max_window=20.0).windows == (3, 5, 9)

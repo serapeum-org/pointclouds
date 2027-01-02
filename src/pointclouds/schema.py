@@ -41,6 +41,7 @@ class Dimension:
         dtype: the :class:`numpy.dtype` the dimension's array is cast to.
         width: how many values each point carries. `1` for an ordinary `(N,)` dimension; `k` for a vector
             dimension stored as an `(N, k)` array, such as a 4-element rotation quaternion.
+        averages: whether the mean of several values is a value of the same kind. That of quaternions is not a rotation.
 
     Examples:
         - Anything :class:`numpy.dtype` accepts is normalised to a dtype:
@@ -71,14 +72,16 @@ class Dimension:
     name: str
     dtype: np.dtype
     width: int
+    averages: bool
 
-    def __init__(self, name: str, dtype: DTypeLike, width: int = 1) -> None:
+    def __init__(self, name: str, dtype: DTypeLike, width: int = 1, *, averages: bool = True) -> None:
         """Describe a dimension, normalising the dtype.
 
         Args:
             name: the canonical name; must be lower-case.
             dtype: anything :class:`numpy.dtype` accepts - a NumPy type, a string code or a dtype.
             width: how many values each point carries; `1` unless the dimension is a vector.
+            averages: whether the mean of several values is a value of the same kind.
 
         Raises:
             ValueError: when `name` is empty or not lower-case, or `width` is below `1`.
@@ -91,6 +94,7 @@ class Dimension:
         object.__setattr__(self, "name", name)
         object.__setattr__(self, "dtype", np.dtype(dtype))
         object.__setattr__(self, "width", width)
+        object.__setattr__(self, "averages", averages)
 
 
 class Schema:
@@ -286,6 +290,40 @@ float32 (width 1)
         dimension = self._dimensions.get(name.lower())
         return np.asarray(values) if dimension is None else np.asarray(values, dtype=dimension.dtype)
 
+    def fit(self, name: str, values: object) -> np.ndarray:
+        """Return `values` in the dimension's dtype when that holds every one of them, and as they are otherwise.
+
+        For data from outside, whose type nobody here chose: :meth:`cast` would cut fractions off and wrap what is out
+        of range.
+
+        Args:
+            name: the dimension name, in any case.
+            values: anything :func:`numpy.asarray` accepts.
+
+        Returns:
+            The array, in one dtype or the other. A name the schema does not hold keeps its own.
+
+        Examples:
+            - An intensity LAS could hold, and one that some other program stores as a share:
+                ```python
+                >>> import numpy as np
+                >>> STANDARD.fit("intensity", np.array([0.0, 180.0])).dtype
+                dtype('uint16')
+                >>> STANDARD.fit("intensity", np.array([0.0, 0.18])).tolist()
+                [0.0, 0.18]
+
+                ```
+        """
+        dimension = self._dimensions.get(name.lower())
+        values = np.asarray(values)
+        if dimension is None or dimension.dtype.kind == "f" or values.dtype.kind not in "biuf" or not values.size:
+            return self.cast(name, values)
+        if values.dtype.kind == "f" and not np.array_equal(values, np.trunc(values)):
+            return values
+        limits = np.iinfo(dimension.dtype)
+        fits = limits.min <= values.min() and values.max() <= limits.max
+        return self.cast(name, values) if fits else values
+
     def empty(self, name: str) -> np.ndarray:
         """Return a zero-length array standing for a dimension that is not there.
 
@@ -394,7 +432,7 @@ STANDARD = Schema(
 SPLAT = Schema(
     [
         Dimension("scale", np.float32, width=3),
-        Dimension("rotation", np.float32, width=4),
+        Dimension("rotation", np.float32, width=4, averages=False),
         Dimension("opacity", np.float32),
         Dimension("color", np.float32, width=3),
     ]

@@ -1,7 +1,7 @@
 # pointclouds
 
-Read, filter, decimate and grid point clouds (LAS / LAZ / COPC) in Python, with an optional bridge to the
-`pyramids` GIS engine.
+Read, filter, classify, grid and write point clouds in Python: LAS / LAZ, COPC and EPT, Gaussian splats, PLY, PCD and
+text. A bridge to the `pyramids` GIS engine is optional.
 
 See [Installation](installation.md) to get started.
 
@@ -32,6 +32,33 @@ Two things worth knowing:
 
 Everything above runs on the bare install — numpy, laspy, pyproj and scipy, with no GDAL anywhere. The
 `pyramids` converters are a separate, optional step behind the `[gis]` extra.
+
+## What to do with a cloud
+
+Every step gives a new cloud and leaves the old one as it is:
+
+```python
+ground = cloud.filter(classification=2).clip(bbox=(155000, 463000, 155020, 463020))
+dtm = ground.to_grid(cell_size=2.0, aggregate="min")
+ground.to_file("ground.laz")
+```
+
+The same steps are objects, which can be combined, saved and run on files that do not fit in memory:
+
+```python
+from pointclouds import Catalog, Pipeline
+from pointclouds.ops.clip import InBBox
+from pointclouds.ops.filter import AttributeIn
+
+steps = Pipeline((AttributeIn("classification", 2), InBBox((155000, 463000, 155020, 463020))))
+cloud.apply(steps)
+steps.to_json()
+
+Catalog.from_directory("tiles").to_file("ground.laz", steps)
+```
+
+The [reference](reference/index.md) lists the operations and the formats;
+[ADR-0002](adr/0002-one-way-layers.md) says how the package is put together.
 
 ## Sample data
 

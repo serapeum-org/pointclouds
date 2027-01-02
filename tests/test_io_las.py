@@ -6,7 +6,8 @@ import numpy as np
 import pytest
 from pyproj import CRS
 
-from pointclouds.io import _records, las
+from pointclouds.io import las
+from pointclouds.schema import STANDARD
 
 #: The fixtures are generated on a 20 x 20 grid at 2 m spacing - see examples/data/make_sample.py.
 EXPECTED_COUNT = 400
@@ -54,7 +55,7 @@ def test_read_points_returns_every_canonical_dimension(sample_file):
     """
     arrays = las.read_points(sample_file)
 
-    assert set(_records.CANONICAL) <= set(arrays), "every canonical dimension must be keyed"
+    assert set(STANDARD) <= set(arrays), "every canonical dimension must be keyed"
     for name in ("x", "y", "z", "intensity", "classification", "return_number", "gps_time", "red", "green", "blue"):
         assert arrays[name].shape == (EXPECTED_COUNT,), f"{name} should be full length on point format 3"
     assert arrays["nir"].size == 0, "point format 3 carries no NIR, so it is empty"

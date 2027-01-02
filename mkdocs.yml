@@ -130,6 +130,7 @@ nav:
     - ADRs:
         - Index: adr/index.md
         - ADR-0001 Separate distribution: adr/0001-separate-distribution.md
+        - ADR-0002 One-way layers: adr/0002-one-way-layers.md
 
 extra:
   social:

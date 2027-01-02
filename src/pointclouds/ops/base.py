@@ -184,6 +184,14 @@ class Operation(ABC):
         """How far, in CRS units, a point's result may depend on other points when the scope is `LOCAL`."""
         return 0.0
 
+    @property
+    def moves(self) -> bool:
+        """Whether the points come out somewhere else, or in other units, than they went in.
+
+        A distance or a grid that was measured before such an operation does not fit the points after it.
+        """
+        return False
+
     @abstractmethod
     def apply(self, records: PointRecords) -> PointRecords:
         """Run the operation.
@@ -249,7 +257,8 @@ class Operation(ABC):
 
         Raises:
             ValueError: when the spec has no `type`, names an operation that is not known or is not of the family
-                this is called on, or gives parameters the operation does not take or leaves out one it needs.
+                this is called on, gives parameters the operation does not take or leaves out one it needs, or gives one
+                of the wrong kind.
 
         Examples:
             - A family builds only its own members:
@@ -267,7 +276,7 @@ class Operation(ABC):
         kind = parameters.pop("type", None)
         if kind is None:
             raise ValueError(f'an operation spec needs a "type"; got {dict(spec)!r}')
-        target = Operation._registry.find(kind)
+        target = Operation._registry.find(kind) if isinstance(kind, str) else None
         if target is None:
             raise ValueError(f"unknown operation {kind!r}; known are {sorted(Operation._registry)}")
         if not issubclass(target, cls):
@@ -278,7 +287,11 @@ class Operation(ABC):
         needed = [n for n, f in known.items() if f.default is MISSING and f.default_factory is MISSING]
         if missing := [name for name in needed if name not in parameters]:
             raise ValueError(f"{kind} needs parameter(s) {missing}")
-        return target(**{name: Operation._decode(value) for name, value in parameters.items()})
+        decoded = {name: Operation._decode(value) for name, value in parameters.items()}
+        try:
+            return target(**decoded)
+        except TypeError as error:  # from code that was given, say, text for a number
+            raise ValueError(f"{kind} cannot be built from {parameters}: {error}") from error
 
     def _encode(self, name: str, value: Any) -> Any:
         """Return a parameter as a value JSON can hold.
@@ -464,7 +477,7 @@ class Annotator(Operation):
 
                 ```
         """
-        return records.with_columns(**self.compute(records))
+        return records.with_results(self.compute(records))
 
 
 class Transform(Operation):
@@ -472,6 +485,11 @@ class Transform(Operation):
 
     It may drop a point it cannot place, but never adds one.
     """
+
+    @property
+    def moves(self) -> bool:
+        """Always `True`."""
+        return True
 
 
 class Resampler(Operation):

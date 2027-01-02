@@ -9,7 +9,11 @@ chunk, which is the only thing a windowed read is for.
 from __future__ import annotations
 
 import io
+import struct
 import sys
+from contextlib import nullcontext
+from pathlib import Path
+from types import SimpleNamespace
 
 import laspy
 import numpy as np
@@ -17,7 +21,14 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
-from pointclouds.io import _records, copc, las
+from pointclouds.errors import UnsupportedFormatError
+from pointclouds.geometry import BBox
+from pointclouds.io import copc, las
+from pointclouds.io.base import Window
+from pointclouds.io.copc import CopcReader, CopcWriter
+from pointclouds.io.las import LasReader, LasWriter
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 #: The fixture is a 40 x 40 grid at 2 m spacing - see examples/data/make_copc_sample.py.
 EXPECTED_COUNT = 1600
@@ -166,7 +177,7 @@ class TestBoundingBoxWindow:
         """A window returns the same dimension set, dtypes and alignment as a whole-file read."""
         arrays = copc.read_window(sample_copc, bbox=CORNER_BBOX)
 
-        assert set(arrays) == set(_records.CANONICAL), "a window is keyed by every canonical dimension"
+        assert set(arrays) == set(STANDARD), "a window is keyed by every canonical dimension"
         for name in ("x", "y", "z", "intensity", "classification", "return_number", "gps_time"):
             assert arrays[name].shape == (CORNER_COUNT,), f"{name} should be full length on point format 6"
         assert arrays["red"].size == 0, "point format 6 carries no RGB, so it is empty"
@@ -739,22 +750,224 @@ class TestExtraDimensions:
             las["Amplitude"] = np.array([0.5, 1.5, 2.5, 3.5], dtype=np.float32)
             las.header.update(las.points)
             self.points, self.header = las.points, las.header
+            self.copc_info = SimpleNamespace(spacing=1.0)
 
         def query(self, **kwargs):
             """Return every point, whatever is asked."""
             return self.points
 
-    def test_a_window_without_a_dimension_list_carries_the_extras(self):
+    def _read(self, monkeypatch, window: Window):
+        """Read a window from the stand-in reader, as if it had been opened from a file."""
+        monkeypatch.setattr(CopcReader, "_open", lambda reader: nullcontext(self._Reader()))
+        return CopcReader("extras.copc.laz").window(window)
+
+    def test_a_window_without_a_dimension_list_carries_the_extras(self, monkeypatch):
         """The extra comes along, clipped in step with the coordinates."""
-        records = copc._query_window(
-            self._Reader(), bbox=(1.0, -1.0, 2.0, 1.0), resolution=None, level=None, dimensions=None
-        )
+        records = self._read(monkeypatch, Window((1.0, -1.0, 2.0, 1.0)))
 
         assert records.x.tolist() == [1.0, 2.0]
         assert records.column("amplitude").tolist() == [1.5, 2.5]
 
-    def test_a_dimension_list_leaves_the_extras_out(self):
+    def test_a_dimension_list_leaves_the_extras_out(self, monkeypatch):
         """Naming dimensions reads exactly those."""
-        records = copc._query_window(self._Reader(), bbox=None, resolution=None, level=None, dimensions=("intensity",))
+        records = self._read(monkeypatch, Window(dimensions=("intensity",)))
 
         assert records.names == ("x", "y", "z", "intensity")
+
+
+class TestOneOpen:
+    """What a windowed read costs, which on a remote source is what it is about."""
+
+    @pytest.fixture
+    def opened(self, monkeypatch) -> list:
+        """The sources opened, one entry each time."""
+        sources, real = [], CopcReader._open
+
+        def spy(reader):
+            sources.append(reader.source)
+            return real(reader)
+
+        monkeypatch.setattr(CopcReader, "_open", spy)
+        return sources
+
+    def test_a_window_with_its_crs_and_encoding_is_one_open(self, sample_copc, opened):
+        """The header is parsed on the way, and kept."""
+        reader = CopcReader(sample_copc)
+
+        window = reader.window(Window((155000, 463000, 155020, 463020)))
+
+        assert window.crs.to_epsg() == 28992
+        assert reader.header.count == EXPECTED_COUNT
+        assert reader.encoding.scales == (0.01, 0.01, 0.01)
+        assert opened == [sample_copc]
+
+    def test_a_malformed_window_opens_nothing(self, sample_copc, opened):
+        """It is refused before there is a reader to give it to."""
+        with pytest.raises(ValueError, match="bbox is inverted"):
+            copc.read_window(sample_copc, bbox=(1, 0, 0, 1))
+        with pytest.raises(ValueError, match="non-negative octree level"):
+            copc.read_window(sample_copc, level=-1)
+        assert opened == []
+
+    def test_a_file_object_is_rewound_and_left_open(self, sample_copc):
+        """Two windows out of one handle, which the caller closes."""
+        with open(sample_copc, "rb") as handle:
+            reader = CopcReader(handle)
+            first = reader.window(Window(level=0))
+            handle.seek(17)
+            again = reader.window(Window(level=0))
+
+            assert not handle.closed
+        assert first.x.tolist() == again.x.tolist()
+        assert len(first) > 0
+
+
+class TestWholeRead:
+    """A COPC file is a LAZ file, so what reads a LAZ file reads all of it."""
+
+    def test_the_whole_file_holds_the_points_of_a_window_without_limits(self, sample_copc):
+        """In another order: the octree is walked by level, the file by position."""
+        whole = las.LasReader(sample_copc).read()
+        window = CopcReader(sample_copc).read()
+
+        assert len(whole) == EXPECTED_COUNT
+        np.testing.assert_array_equal(np.sort(whole.to_structured()), np.sort(window.to_structured()))
+
+    def test_it_streams(self, sample_copc):
+        """And in chunks as well."""
+        assert [len(chunk) for chunk in PointCloud.iter_chunks(sample_copc, 700)] == [700, 700, 200]
+
+
+@pytest.fixture(scope="module")
+def slope() -> PointRecords:
+    """A slope of 20,000 points with a clump in a corner, and an attribute of every kind."""
+    rng = np.random.default_rng(8)
+    x, y = rng.uniform(0, 400, (2, 20_000))
+    x[:5000], y[:5000] = x[:5000] / 50, y[:5000] / 50
+    given = {
+        "intensity": np.arange(20_000),
+        "gps_time": rng.uniform(100, 200, 20_000),
+        "red": rng.integers(0, 65_536, 20_000),
+        "amplitude": rng.uniform(0, 1, 20_000),
+        "normal": rng.uniform(-1, 1, (20_000, 3)).astype(np.float32),
+    }
+    return PointRecords(x + 155_000, y + 463_000, 0.1 * x - 40, given, crs="EPSG:28992")
+
+
+@pytest.fixture(scope="module")
+def slope_path(slope, tmp_path_factory) -> Path:
+    """It, written."""
+    return CopcWriter().write(slope, tmp_path_factory.mktemp("written") / "slope.copc.laz")
+
+
+class TestWriter:
+    """`CopcWriter` writes a file that is read by window, by level and whole."""
+
+    @staticmethod
+    def _sorted(records: PointRecords) -> np.ndarray:
+        """The rows in the order the points had before they were written."""
+        rows = records.to_structured()
+        return rows[np.argsort(rows["intensity"])]
+
+    def test_any_laz_reader_reads_all_of_it(self, slope, slope_path):
+        """Every point with every attribute, as a plain LAZ file would have held them."""
+        plain = LasReader(LasWriter().write(slope, slope_path.with_name("plain.laz"))).read()
+
+        assert copc.is_copc(slope_path)
+        np.testing.assert_array_equal(self._sorted(LasReader(slope_path).read()), plain.to_structured())
+        np.testing.assert_array_equal(self._sorted(CopcReader(slope_path).read()), plain.to_structured())
+
+    def test_a_window_holds_what_a_filter_would_leave(self, slope, slope_path):
+        """For boxes with corners on points, between them, and on the planes between the nodes."""
+        reader, whole = CopcReader(slope_path), LasReader(slope_path).read()
+        with reader._open() as opened:
+            low, side = opened.copc_info.center - opened.copc_info.halfsize, 2 * opened.copc_info.halfsize
+        rng = np.random.default_rng(1)
+        for number in range(60):
+            if number % 3 == 0:
+                corners = whole.stack(("x", "y"))[rng.integers(0, len(whole), 2)]
+            elif number % 3 == 1:
+                corners = low[:2] + side * rng.integers(0, 33, (2, 2)) / 32
+            else:
+                corners = (155_000, 463_000) + rng.uniform(-10, 410, (2, 2))
+            box = BBox(*corners.min(axis=0), *corners.max(axis=0))
+
+            window = reader.window(Window(box))
+
+            np.testing.assert_array_equal(
+                self._sorted(window), self._sorted(whole.take(box.contains(whole.x, whole.y)))
+            )
+
+    def test_the_levels_add_up_to_the_whole(self, slope_path):
+        """Each of them is a further part of it, the first an even view of the extent."""
+        reader = CopcReader(slope_path)
+        levels = [reader.window(Window(level=level)) for level in range(8)]
+
+        assert sum(map(len, levels)) == 20_000
+        assert np.ptp(levels[0].x) > 395
+        assert len(reader.window(Window(resolution=reader.header.spacing))) == len(levels[0])
+
+    def test_the_header_says_what_is_in_it(self, slope, slope_path):
+        """Count, extent and CRS, and the times in the block of the format."""
+        header = CopcReader(slope_path).header
+
+        assert (header.count, header.crs.to_epsg(), header.point_format) == (20_000, 28992, 7)
+        extent = slope.stack(("x", "y"))
+        assert header.bounds == pytest.approx((*extent.min(axis=0), *extent.max(axis=0)), abs=0.01)
+        with CopcReader(slope_path)._open() as opened:
+            times = slope.column("gps_time")
+            assert (opened.copc_info.gps_min, opened.copc_info.gps_max) == (times.min(), times.max())
+
+    def test_the_index_describes_the_chunks(self, slope_path):
+        """They lie one behind the other, and the last ends where the table of chunks begins."""
+        with CopcReader(slope_path)._open() as opened:
+            opened.query(level=range(20))
+            entries = sorted(opened.root_page.entries.values(), key=lambda entry: entry.offset)
+            start = opened.header.offset_to_point_data
+
+        (table,) = struct.unpack_from("<q", slope_path.read_bytes(), start)
+        ends = [entry.offset + entry.byte_size for entry in entries]
+        assert [start + 8, *ends] == [*(entry.offset for entry in entries), table]
+        assert sum(entry.point_count for entry in entries) == 20_000
+
+    def test_only_the_nodes_of_a_window_are_read(self, slope_path, monkeypatch):
+        """Which is what the file is for."""
+        reader, nodes_visited = CopcReader(slope_path), _count_queried_nodes(monkeypatch)
+        reader.window(Window())
+        reader.window(Window((155_390, 463_390, 155_400, 463_400)))
+
+        assert nodes_visited[1] < nodes_visited[0] / 4
+
+    @pytest.mark.parametrize("count", [0, 1, 2])
+    def test_hardly_any_points(self, tmp_path, count):
+        """A file with none is valid, and has nothing in any window."""
+        few = PointRecords(np.arange(count) + 5e5, np.zeros(count), np.zeros(count), {"intensity": np.arange(count)})
+        reader = CopcReader(CopcWriter().write(few, tmp_path / "few.copc.laz"))
+
+        assert reader.header.count == len(reader.read()) == count
+        assert reader.window(Window((5e5, 0, 5e5, 0))).x.tolist() == [5e5][:count]
+        assert len(LasReader(reader.source).read()) == count
+
+    def test_a_cloud_is_written_as_copc_by_its_name(self, sample_las, tmp_path):
+        """It used to become a LAZ file without an octree, under the name of one with. `.laz` still is one."""
+        cloud = PointCloud.read_file(sample_las)
+
+        assert copc.is_copc(cloud.to_file(tmp_path / "tile.COPC.laz"))
+        assert not copc.is_copc(cloud.to_file(tmp_path / "tile.laz"))
+        window = PointCloud.read_window(tmp_path / "tile.COPC.laz", bbox=cloud.bounds)
+        assert np.sort(window.x).tolist() == np.sort(cloud.x).tolist(), "and keeps the precision of its source"
+
+    def test_what_cannot_be_written_leaves_the_file_that_was_there(self, slope, tmp_path):
+        """A point without a place, and a name that cannot be that of a COPC file."""
+        path = CopcWriter().write(slope.take(slice(5)), tmp_path / "keep.copc.laz")
+        nowhere = slope.with_coordinates(np.full(len(slope), np.nan), slope.y, slope.z)
+        writer = CopcWriter()
+
+        with pytest.raises(ValueError, match="no finite place"):
+            writer.write(nowhere, path)
+        with pytest.raises(UnsupportedFormatError, match="'keep.las' is not a COPC file"):
+            writer.write(slope, tmp_path / "keep.las")
+        with pytest.raises(TypeError, match=r"no option\(s\) \['level'\]; it takes \['offsets', 'scales'\]"):
+            writer.write(slope, path, level=3)
+        assert [file.name for file in tmp_path.iterdir()] == ["keep.copc.laz"]
+        assert CopcReader(path).header.count == 5

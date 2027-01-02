@@ -6,7 +6,7 @@ overlap it are fetched and decompressed, and given a target resolution, only the
 satisfy it are visited. The alternative - :func:`pointclouds.io.las.read_points` followed by a mask - reads and
 decompresses every record first, which is the cost COPC exists to avoid.
 
-Two entry points, mirroring :mod:`pointclouds.io.las`:
+:class:`CopcReader` reads one, and two functions do the same with plain arrays, mirroring :mod:`pointclouds.io.las`:
 
 - :func:`read_header` answers `count` / `bounds` / `crs` plus the octree's root `spacing`, touching no
   point record - the same header-first contract the LAS engine keeps.
@@ -18,10 +18,10 @@ Two entry points, mirroring :mod:`pointclouds.io.las`:
 both are already core dependencies, so nothing here needs an extra. Everything imports with the core set
 (numpy, laspy, pyproj) and never touches GDAL.
 
-A COPC source may be a local path or a file object exposing `read` / `seek` / `tell` (the
-:class:`FileObject` protocol), which is how a remote cloud is read without this package taking on an HTTP
-client: open the object with `fsspec` (the `[cloud]` extra) and pass it in. The handle must be seekable -
-COPC is a random-access format - and it stays the caller's to close.
+A COPC source may be a local path, a URL, or a file object exposing `read` / `seek` / `tell` (the
+:class:`~pointclouds.io.base.FileObject` protocol). A URL is opened with `fsspec` (the `[cloud]` extra) for each read,
+and only the parts needed are fetched. A caller who reads many windows opens the file and passes the handle, which keeps
+what was fetched. The handle must be seekable - COPC is a random-access format - and it stays the caller's to close.
 
 **EPT lives in its sibling** :mod:`pointclouds.io.ept`. An Entwine tileset is a directory of files behind an
 `ept.json` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
@@ -36,87 +36,70 @@ transfer out of band.
 
 from __future__ import annotations
 
-import math
 import os
+import struct
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Any, BinaryIO, ClassVar
 
 import laspy
+import lazrs
 import numpy as np
 from laspy.copc import Bounds
 from laspy.errors import LaspyException, LazError
-from pyproj import CRS
+from laspy.vlrs.known import LasZipVlr
+from laspy.vlrs.vlrlist import VLRList
 
 from pointclouds.errors import UnsupportedFormatError
 from pointclouds.geometry import BBox
-from pointclouds.io.las import LasHeaderInfo
+from pointclouds.io.base import Encoding, FileObject, Format, Unfinished, Window, WindowedReader, Writer
+from pointclouds.io.las import LasEncoding, LasHeaderInfo, LasPacker, LasWriter
+from pointclouds.io.octree import Octree
+from pointclouds.io.remote import Url
 from pointclouds.records import PointRecords
-from pointclouds.schema import STANDARD
 
-__all__ = ["CopcHeaderInfo", "FileObject", "Source", "is_copc", "read_header", "read_window"]
+__all__ = [
+    "FORMAT",
+    "CopcHeaderInfo",
+    "CopcReader",
+    "CopcWriter",
+    "FileObject",
+    "Source",
+    "is_copc",
+    "read_header",
+    "read_window",
+]
 
 #: A COPC file is LAZ-compressed by definition (the octree is a chunk layout, and chunks only exist in LAZ), so
-#: an uncompressed ``.las`` can never be one.
+#: an uncompressed `.las` can never be one.
 _SUFFIXES = {".laz"}
 
 
-@runtime_checkable
-class FileObject(Protocol):
-    """The file-object contract a COPC source may satisfy: ``read`` / ``seek`` / ``tell``.
-
-    Deliberately structural rather than ``io.IOBase``: laspy's own remote reader (``HttpRangeStream``) and an
-    ``fsspec`` handle are not ``io.IOBase`` subclasses, so an ``isinstance(io.IOBase)`` test would reject
-    exactly the remote sources this package exists to support. These three methods are what ``laspy.CopcReader``
-    documents as sufficient.
-    """
-
-    def read(self, size: int = ..., /) -> bytes:
-        """Read up to ``size`` bytes (all remaining when ``size`` is negative or omitted)."""
-        ...
-
-    def seek(self, offset: int, whence: int = ..., /) -> int:
-        """Move to byte ``offset`` relative to ``whence`` and return the new absolute position."""
-        ...
-
-    def tell(self) -> int:
-        """Return the current absolute byte position."""
-        ...
-
-
-#: What a source may be: a path, or an already-open file object (an ``fsspec`` handle, a ``BytesIO``, ...).
+#: What a source may be: a path, or an already-open file object (an `fsspec` handle, a `BytesIO`, ...).
 Source = str | os.PathLike[str] | FileObject
 
 
 def _is_file_object(source: Source) -> bool:
-    """Whether ``source`` is a file object (has ``read``/``seek``/``tell``) rather than a path.
-
-    Args:
-        source: the value to classify.
-
-    Returns:
-        ``True`` for a read/seek/tell object, ``False`` for a path-like. A ``str`` / ``Path`` has none of the
-        three, so it never matches.
-    """
-    return all(callable(getattr(source, name, None)) for name in ("read", "seek", "tell"))
+    """Whether `source` is an open file rather than a path."""
+    return isinstance(source, FileObject)
 
 
 @dataclass(frozen=True)
 class CopcHeaderInfo(LasHeaderInfo):
-    """A COPC file's header, plus the one octree property a caller needs to choose a ``resolution``.
+    """A COPC file's header, plus the one octree property a caller needs to choose a `resolution`.
 
     Everything :class:`~pointclouds.io.las.LasHeaderInfo` carries is answered the same way here, from the
     header alone. This subclass adds:
 
     Attributes:
         spacing: the root node's point spacing, in the data's own units (metres for a projected CRS). The octree
-            halves it at every level, so a level ``n`` node has spacing ``spacing / 2**n``. This is the number
-            ``resolution=`` is measured against - ask for ``resolution=spacing`` and only the root is read.
+            halves it at every level, so a level `n` node has spacing `spacing / 2**n`. This is the number
+            `resolution=` is measured against - ask for `resolution=spacing` and only the root is read.
 
     Examples:
-        ``spacing`` is what turns a target resolution into an octree depth, so a caller can work out how deep a
+        `spacing` is what turns a target resolution into an octree depth, so a caller can work out how deep a
         view will have to go before paying for the read:
 
         >>> info = CopcHeaderInfo(
@@ -159,84 +142,353 @@ def _resolve(source: Source) -> Path | FileObject:
         return source
     if not isinstance(source, (str, os.PathLike)):
         raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
-    resolved = Path(source)
-    if resolved.suffix.lower() not in _SUFFIXES:
-        raise UnsupportedFormatError(
-            f"{resolved.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
-            f"'.laz' (conventionally '.copc.laz')"
-        )
+    resolved = _named(source)
     if not resolved.is_file():
         raise FileNotFoundError(f"no such point cloud file: {resolved}")
     return resolved
 
 
-@contextmanager
-def _reader(source: Source) -> Iterator[laspy.CopcReader]:
-    """Open `source` as a COPC reader, translating laspy's "not a COPC" error into a `ValueError`.
+def _named(path: str | os.PathLike[str]) -> Path:
+    """Return a path whose name can be that of a COPC file, and refuse any other.
 
     Args:
-        source: the COPC file to open, as a path or an open file object.
+        path: the path.
 
-    Yields:
-        An open :class:`laspy.CopcReader`.
+    Returns:
+        It, as a :class:`~pathlib.Path`.
 
     Raises:
-        FileNotFoundError: when a path does not exist.
-        UnsupportedFormatError: when the file carries no COPC octree - a plain LAS/LAZ, which :func:`read_window` cannot
-            window and which :func:`pointclouds.io.las.read_points` should read instead.
-        laspy.errors.LazError: when the `lazrs` backend is missing. Re-raised unchanged rather than relabelled
-            "no octree", because the file is COPC - the environment cannot decompress it, and the whole-file
-            read the "no octree" message points at would fail for the same reason.
-        laspy.errors.LaspyException: for any other structural read failure (a truncated or corrupt file). Also
-            re-raised unchanged, for the same reason.
-        ValueError: when the source is a non-seekable file object - COPC needs random access.
+        UnsupportedFormatError: when it does not end in `.laz`.
     """
-    resolved = _resolve(source)
-    try:
-        if isinstance(resolved, Path):
-            reader = laspy.CopcReader.open(resolved)
-        else:
-            # COPC is random-access: laspy seeks all over the file. A non-seekable handle (an uncached remote
-            # stream) cannot serve a window - say so rather than let seek() raise an opaque
-            # UnsupportedOperation. seekable() is optional on the FileObject protocol (laspy's own
-            # HttpRangeStream lacks it), so a missing one is taken as "seekable".
-            seekable = getattr(resolved, "seekable", None)
-            if seekable is not None and not seekable():
-                raise ValueError(
-                    "a COPC window needs a seekable file object (laspy seeks across the octree); open the "
-                    "handle with caching enabled, or pass a path"
-                )
-            # Rewind: laspy reads the header from wherever the handle happens to sit, so a second read of the
-            # same handle - a header read followed by a window read - would otherwise start mid-file.
-            resolved.seek(0)
-            # close_fd=False: the caller opened this handle, so the caller closes it. laspy's own default would
-            # close it on exit, which would break a caller reading several windows out of one fsspec handle.
-            reader = laspy.CopcReader(resolved, close_fd=False)
-    except LazError:
-        # A missing lazrs backend is not "no octree" - the file is COPC, the environment just cannot read LAZ.
-        raise
-    except LaspyException as exc:
-        # Only laspy's "not a valid COPC" means the file genuinely has no octree. Any other LaspyException is a
-        # structural read failure (e.g. a truncated file) and must not be relabelled into a misdirecting
-        # "read it whole instead" - that path would fail too.
-        #
-        # This matches an unversioned laspy-internal string (observed on laspy 2.7.0:
-        # "This file is not a valid COPC, it does not have a COPC VLR"). The coupling is deliberate and
-        # test-guarded: test_a_plain_laz_is_not / test_a_genuine_non_copc_still_says_so run against a real
-        # plain LAZ, so a laspy rewording fails the suite loudly rather than silently leaking a raw exception.
-        if "not a valid COPC" not in str(exc):
-            raise
-        label = resolved.name if isinstance(resolved, Path) else "the given file object"
+    named = Path(path)
+    if named.suffix.lower() not in _SUFFIXES:
         raise UnsupportedFormatError(
-            f"{label} carries no COPC octree, so it cannot be read through a window; read it whole with "
-            f"PointCloud.read_file() instead ({exc})"
-        ) from exc
-    with reader:
-        yield reader
+            f"{named.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
+            f"'.laz' (conventionally '.copc.laz')"
+        )
+    return named
+
+
+class CopcReader(WindowedReader):
+    """Reads a COPC file, or a part of it, through its octree.
+
+    A window opens the source once. A file object given as the source is rewound before every read and left open:
+    whoever opened it closes it.
+
+    Examples:
+        - A coarse view of a file costs its root node:
+            ```python
+            >>> reader = CopcReader("examples/data/sample.copc.laz")  # doctest: +SKIP
+            >>> reader.header.count, reader.header.spacing  # doctest: +SKIP
+            (1600, 7.8)
+            >>> len(reader.window(Window(resolution=reader.header.spacing)))  # doctest: +SKIP
+            100
+
+            ```
+    """
+
+    remote: ClassVar[bool] = True
+
+    @classmethod
+    def reads(cls, source: Source) -> bool:
+        """Whether a file has an octree. One on a server is taken to: nothing else can read it there.
+
+        Args:
+            source: a path, a URL or a file object.
+
+        Returns:
+            `True` when it has.
+
+        Raises:
+            FileNotFoundError: when there is no such file.
+
+        Examples:
+            - Two `.laz` files:
+                ```python
+                >>> CopcReader.reads("examples/data/sample.copc.laz")  # doctest: +SKIP
+                True
+                >>> CopcReader.reads("examples/data/sample.laz")  # doctest: +SKIP
+                False
+
+                ```
+        """
+        return Url.of(source) is not None or is_copc(source)
+
+    def _read_header(self) -> CopcHeaderInfo:
+        """Read the header and the octree's root properties, touching no point record."""
+        with self._open() as reader:
+            return self._describe(reader)
+
+    @staticmethod
+    def _describe(reader: laspy.CopcReader) -> CopcHeaderInfo:
+        """Take the metadata out of an open reader."""
+        return CopcHeaderInfo.from_laspy(reader.header, spacing=float(reader.copc_info.spacing))
+
+    @property
+    def encoding(self) -> LasEncoding:
+        """The scales and offsets of the file, which written back give the same coordinates to the last digit."""
+        header = self.header
+        assert isinstance(header, CopcHeaderInfo)  # noqa: S101 - a COPC file always has one
+        return LasEncoding(header.scales, header.offsets)
+
+    def _fetch(self, window: Window) -> PointRecords:
+        """Run one octree query.
+
+        laspy rounds the edges of the box to the file's coordinate scale, so its answer can hold a point a fraction of a
+        step outside.
+        """
+        with self._open() as reader:
+            # The source is open and its header parsed, so keep it: asking for it later costs nothing more.
+            self.__dict__.setdefault("header", self._describe(reader))
+            # An empty file has no extent to clamp a box to, and nothing to look for in it.
+            box = window.bbox if reader.header.point_count else None
+            bounds = None if box is None else self._bounds(box, reader.header)
+            points = reader.query(bounds=bounds, resolution=window.resolution, level=window.level)
+            crs = self.header.crs if self.header is not None else None
+            return PointRecords.from_laspy(points, window.standard, extras=window.dimensions is None, crs=crs)
+
+    @contextmanager
+    def _open(self) -> Iterator[laspy.CopcReader]:
+        """Open the source as a COPC reader, translating laspy's "not a COPC" error into a `ValueError`.
+
+        Yields:
+            An open :class:`laspy.CopcReader`.
+
+        Raises:
+            FileNotFoundError: when a path does not exist.
+            UnsupportedFormatError: when the file carries no COPC octree - a plain LAS/LAZ, which has no windows and
+                which :class:`~pointclouds.io.las.LasReader` should read instead.
+            laspy.errors.LazError: when the `lazrs` backend is missing. Re-raised unchanged rather than relabelled
+                "no octree", because the file is COPC - the environment cannot decompress it, and the whole-file
+                read the "no octree" message points at would fail for the same reason.
+            laspy.errors.LaspyException: for any other structural read failure (a truncated or corrupt file). Also
+                re-raised unchanged, for the same reason.
+            ValueError: when the source is a non-seekable file object - COPC needs random access.
+        """
+        url = Url.of(self.source)
+        if url is None:
+            resolved = _resolve(self.source)
+            by_path = isinstance(resolved, Path)
+            advice = (
+                "read it whole with PointCloud.read_file() instead" if by_path else "give its path to read it whole"
+            )
+            with self._open_file(resolved, advice) as reader:
+                yield reader
+        else:
+            with url.open() as handle, self._open_file(handle, "download it to read it whole") as reader:
+                yield reader
+
+    @staticmethod
+    @contextmanager
+    def _open_file(resolved: Path | FileObject, advice: str) -> Iterator[laspy.CopcReader]:
+        """Open a file that is known to be there; `advice` is what to do when it has no octree.
+
+        Args:
+            resolved: the file, which exists.
+            advice: what to do instead, for the message.
+
+        Yields:
+            An open :class:`laspy.CopcReader`.
+
+        Raises:
+            UnsupportedFormatError: when the file has no octree.
+            ValueError: when a file object cannot seek.
+        """
+        try:
+            if isinstance(resolved, Path):
+                reader = laspy.CopcReader.open(resolved)
+            else:
+                # COPC is random-access: laspy seeks all over the file. A non-seekable handle (an uncached remote
+                # stream) cannot serve a window - say so rather than let seek() raise an opaque
+                # UnsupportedOperation. seekable() is optional on the FileObject protocol (laspy's own
+                # HttpRangeStream lacks it), so a missing one is taken as "seekable".
+                seekable = getattr(resolved, "seekable", None)
+                if seekable is not None and not seekable():
+                    raise ValueError(
+                        "a COPC window needs a seekable file object (laspy seeks across the octree); open the "
+                        "handle with caching enabled, or pass a path"
+                    )
+                # Rewind: laspy reads the header from wherever the handle happens to sit, so a second read of the
+                # same handle - a header read followed by a window read - would otherwise start mid-file.
+                resolved.seek(0)
+                # close_fd=False: the caller opened this handle, so the caller closes it. laspy's own default would
+                # close it on exit, which would break a caller reading several windows out of one fsspec handle.
+                reader = laspy.CopcReader(resolved, close_fd=False)
+        except LazError:
+            # A missing lazrs backend is not "no octree" - the file is COPC, the environment just cannot read LAZ.
+            raise
+        except LaspyException as exc:
+            # Only laspy's "not a valid COPC" means the file genuinely has no octree. Any other LaspyException is a
+            # structural read failure (e.g. a truncated file) and must not be relabelled into a misdirecting
+            # "read it whole instead" - that path would fail too.
+            #
+            # This matches an unversioned laspy-internal string (observed on laspy 2.7.0:
+            # "This file is not a valid COPC, it does not have a COPC VLR"). The coupling is deliberate and
+            # test-guarded: test_a_plain_laz_is_not / test_a_genuine_non_copc_still_says_so run against a real
+            # plain LAZ, so a laspy rewording fails the suite loudly rather than silently leaking a raw exception.
+            if "not a valid COPC" not in str(exc):
+                raise
+            label = resolved.name if isinstance(resolved, Path) else "the given file object"
+            raise UnsupportedFormatError(
+                f"{label} carries no COPC octree, so it cannot be read through a window; {advice} ({exc})"
+            ) from exc
+        with reader:
+            yield reader
+
+    @staticmethod
+    def _bounds(bbox: BBox, header: laspy.LasHeader) -> Bounds:
+        """Turn a validated 2-D bounding box into the laspy `Bounds` the octree query takes, clamped to the file.
+
+        The box stays 2-D on purpose: laspy extends it over the file's full z range before querying, so no point is
+        ever dropped for its elevation. Filtering in z is a cloud operation, not a read window.
+
+        The box is clamped to the file's own x/y extent. laspy clips in scaled `int32` space
+        (`np.round((mins - offset) / scale)`), which overflows for coordinates past roughly `±2.1e7` at a
+        centimetre scale and silently returns zero points. Clamping first means a generously large or sentinel box
+        reads the whole cloud, which is what "give me everything in this area" has to mean.
+
+        Args:
+            bbox: the box, in the file's CRS.
+            header: the open file's header, read for its `x_min` / `y_min` / `x_max` / `y_max` extent.
+
+        Returns:
+            The equivalent :class:`laspy.copc.Bounds`, clamped to the file's extent.
+        """
+        xmin, ymin, xmax, ymax = bbox
+        return Bounds(
+            mins=np.array([max(xmin, header.x_min), max(ymin, header.y_min)]),
+            maxs=np.array([min(xmax, header.x_max), min(ymax, header.y_max)]),
+        )
+
+
+class CopcWriter(Writer):
+    """Writes a `.copc.laz` file: a LAZ file whose points are ordered by the nodes of an octree, with an index.
+
+    Any LAZ reader reads it whole. One that knows the index reads a box or a coarse view of it alone, which
+    :class:`CopcReader` does. The points are written in another order than they had; which of them the first levels hold
+    is up to :class:`~pointclouds.io.octree.Octree`.
+
+    The points have to be in memory together. The index is one page, which a reader fetches whole: 32 bytes a node.
+
+    Examples:
+        - A coarse view of what was written, and all of it:
+            ```python
+            >>> import tempfile
+            >>> import numpy as np
+            >>> x, y = (axis.ravel() for axis in np.mgrid[0:200, 0:200] * 0.5)
+            >>> path = Path(tempfile.mkdtemp()) / "plane.copc.laz"
+            >>> reader = CopcReader(CopcWriter().write(PointRecords(x, y, x + y), path))
+            >>> reader.header.count, reader.header.spacing
+            (40000, 2.56)
+            >>> len(reader.window(Window(level=0))), len(reader.window(Window((10, 10, 12, 12))))
+            (3042, 25)
+
+            ```
+    """
+
+    options: ClassVar[frozenset[str]] = LasWriter.options
+
+    #: The start of the file's first VLR is fixed by the format, and so is its content: the info below, padded.
+    _INFO_SIZE: ClassVar[int] = 160
+
+    def write(
+        self,
+        records: PointRecords,
+        path: str | Path,
+        encoding: Encoding | None = None,
+        *,
+        scales: tuple[float, float, float] | None = None,
+        offsets: tuple[float, float, float] | None = None,
+        **options: Any,
+    ) -> Path:
+        """Write points to a file, replacing it by a whole one or not at all.
+
+        Args:
+            records: the points, with their CRS.
+            path: the file to write, by custom ending in `.copc.laz`.
+            encoding: how the file the points came from stored them; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            scales: the step coordinates are rounded to, per axis; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            offsets: what is subtracted from each axis; see :meth:`~pointclouds.io.las.LasWriter.open`.
+            **options: none are known.
+
+        Returns:
+            The path written.
+
+        Raises:
+            UnsupportedFormatError: when the suffix is not `.laz`.
+            ValueError: when a point has no place, or an extra dimension has more than two axes.
+            OverflowError: when a value does not fit the stored representation.
+            TypeError: when an option is not known.
+        """
+        self._refuse(options)
+        packer = LasPacker(records, encoding, scales=scales, offsets=offsets)
+        points = packer.pack(records)
+        # The octree is built on the coordinates as they are stored: rounding can take a point across a plane.
+        places = np.column_stack([np.asarray(axis) for axis in (points.x, points.y, points.z)])
+        octree = Octree.around(places, step=float(min(packer.header.scales[:2])))
+        header = packer.header
+        header.update(points)
+        header.are_points_compressed = True
+        header.number_of_evlrs = 1
+        with Unfinished(_named(path)) as part, open(part, "wb") as handle:
+            self._write(handle, header, points.array, octree, places, records.get("gps_time"))
+        return Path(path)
+
+    def _write(
+        self,
+        handle: BinaryIO,
+        header: laspy.LasHeader,
+        points: np.ndarray,
+        octree: Octree,
+        places: np.ndarray,
+        times: np.ndarray,
+    ) -> None:
+        """Write the header, a compressed chunk per node, and the index; then the header again, now it is known.
+
+        Args:
+            handle: the file, empty.
+            header: the header, with the count and the extent of the points.
+            points: the packed records.
+            octree: the octree to spread them over.
+            places: the coordinates as they are stored.
+            times: the GPS time of each point, or an empty array.
+        """
+        info = laspy.VLR("copc", 1, "COPC info", bytes(self._INFO_SIZE))
+        header.vlrs.insert(0, info)
+        # Both the header and the compressor describe the chunks, so they are given the same object.
+        chunks = lazrs.LazVlr.new_for_compression(header.point_format.id, header.point_format.num_extra_bytes, True)
+        header.vlrs.append(LasZipVlr(chunks.record_data()))
+        header.write_to(handle)
+
+        compressor = lazrs.LasZipCompressor(handle, chunks)
+        compressor.reserve_offset_to_chunk_table()
+        entries = bytearray()
+        for node in octree.nodes(places):
+            start = handle.tell()
+            compressor.compress_many(points[node.points].tobytes())
+            compressor.finish_current_chunk()
+            entries += struct.pack("<4iQ2i", *node.key, start, handle.tell() - start, len(node.points))
+        compressor.done()
+
+        header.start_of_first_evlr = handle.tell()
+        index = laspy.VLR("copc", 1000, "COPC hierarchy", bytes(entries))
+        VLRList([index]).write_to(handle, as_extended=True)
+        first, last = (float(times.min()), float(times.max())) if len(times) else (0.0, 0.0)
+        info.record_data = struct.pack(
+            "<5d2Q2d", *octree.middle, octree.halfsize, octree.spacing, handle.tell() - len(entries), len(entries),
+            first, last,
+        ).ljust(self._INFO_SIZE, b"\0")  # fmt: skip
+        handle.seek(0)
+        header.write_to(handle, ensure_same_size=True)
+
+
+#: COPC, as the registry knows it. It shares `.laz` with plain LAZ: a file is taken for COPC when a window is asked
+#: for, and written as COPC when its name says so.
+FORMAT = Format("copc", frozenset({*_SUFFIXES, ".copc.laz"}), CopcReader, CopcWriter, claims=_is_file_object)
 
 
 def is_copc(source: Source) -> bool:
-    """Report whether ``source`` carries a COPC octree.
+    """Report whether `source` carries a COPC octree.
 
     This is the cheap question: it reads the header, the VLRs and the octree's root hierarchy page, never a
     point record. On a remote source that is two range requests, not one - the root page sits past the point
@@ -246,15 +498,15 @@ def is_copc(source: Source) -> bool:
         source: the file to inspect, as a path or an open file object.
 
     Returns:
-        ``True`` when the file is a valid COPC, ``False`` when it is a plain LAS/LAZ with no octree.
+        `True` when the file is a valid COPC, `False` when it is a plain LAS/LAZ with no octree.
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when a path's suffix is not ``.laz`` - an uncompressed ``.las`` is never COPC.
-        laspy.errors.LazError: when the ``lazrs`` backend is missing. A predicate must not answer ``False`` to a
+        ValueError: when a path's suffix is not `.laz` - an uncompressed `.las` is never COPC.
+        laspy.errors.LazError: when the `lazrs` backend is missing. A predicate must not answer `False` to a
             question it could not evaluate, so a backend failure surfaces rather than being swallowed.
         laspy.errors.LaspyException: when the file is structurally broken (truncated or corrupt) - distinct from
-            "a valid file with no octree", which is the only case that returns ``False``.
+            "a valid file with no octree", which is the only case that returns `False`.
 
     Examples:
         An indexed cloud answers yes, and a plain LAZ answers no rather than raising - that is the question:
@@ -272,10 +524,10 @@ def is_copc(source: Source) -> bool:
     """
     # Resolve FIRST, outside the try: a bad suffix or a missing file is an error, not a "no" answer, and both
     # raise ValueError - which the `except ValueError` below would otherwise swallow into a wrong False. This
-    # call is load-bearing, not redundant with the one inside _reader; do not remove it.
-    resolved = _resolve(source)
+    # call is load-bearing, not redundant with the one inside `_open`; do not remove it.
+    resolved = source if Url.of(source) is not None else _resolve(source)
     try:
-        with _reader(resolved):
+        with CopcReader(resolved)._open():
             return True
     except ValueError:
         return False
@@ -288,11 +540,11 @@ def read_header(source: Source) -> CopcHeaderInfo:
         source: the COPC file to open, as a path or an open file object.
 
     Returns:
-        A :class:`CopcHeaderInfo` with count, bounds, CRS, dimensions, format metadata and the root ``spacing``.
+        A :class:`CopcHeaderInfo` with count, bounds, CRS, dimensions, format metadata and the root `spacing`.
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when a path's suffix is not ``.laz``, or the file carries no COPC octree.
+        ValueError: when a path's suffix is not `.laz`, or the file carries no COPC octree.
 
     Examples:
         The size and extent of a cloud are answerable before deciding whether to read any of it:
@@ -301,52 +553,15 @@ def read_header(source: Source) -> CopcHeaderInfo:
         >>> info.count, info.spacing  # header only - no records touched  # doctest: +SKIP
         (1600, 7.8)
 
-        ``spacing`` says what a coarse read will cost: asking for it reads the root node alone:
+        `spacing` says what a coarse read will cost: asking for it reads the root node alone:
 
         >>> info = read_header("examples/data/sample.copc.laz")  # doctest: +SKIP
         >>> read_window("examples/data/sample.copc.laz", resolution=info.spacing)["x"].size  # doctest: +SKIP
         100
     """
-    with _reader(source) as reader:
-        header = reader.header
-        return CopcHeaderInfo(
-            count=int(header.point_count),
-            bounds=(float(header.x_min), float(header.y_min), float(header.x_max), float(header.y_max)),
-            crs=header.parse_crs(prefer_wkt=True),
-            dimensions=tuple(str(name) for name in header.point_format.dimension_names),
-            version=str(header.version),
-            point_format=int(header.point_format.id),
-            spacing=float(reader.copc_info.spacing),
-        )
-
-
-def _as_bounds(bbox: tuple[float, float, float, float], header: laspy.LasHeader) -> Bounds:
-    """Turn a validated 2-D bounding box into the laspy `Bounds` the octree query takes, clamped to the file.
-
-    The box stays 2-D on purpose: laspy extends it over the file's full z range before querying, so no point is
-    ever dropped for its elevation. Filtering in z is a cloud operation, not a read window.
-
-    The box is clamped to the file's own x/y extent. laspy clips in scaled `int32` space
-    (`np.round((mins - offset) / scale)`), which overflows for coordinates past roughly `±2.1e7` at a
-    centimetre scale and silently returns zero points. Clamping first means a generously large or sentinel box
-    reads the whole cloud, which is what "give me everything in this area" has to mean.
-
-    `bbox` is assumed already validated by :class:`~pointclouds.geometry.BBox` in :func:`_validate_window`
-    (that check needs no header, so it runs before the file is opened); this one needs the header's extent, so
-    it runs after.
-
-    Args:
-        bbox: `(xmin, ymin, xmax, ymax)` in the file's CRS, already checked.
-        header: the open file's header, read for its `x_min` / `y_min` / `x_max` / `y_max` extent.
-
-    Returns:
-        The equivalent :class:`laspy.copc.Bounds`, clamped to the file's extent.
-    """
-    xmin, ymin, xmax, ymax = (float(value) for value in bbox)
-    return Bounds(
-        mins=np.array([max(xmin, header.x_min), max(ymin, header.y_min)]),
-        maxs=np.array([min(xmax, header.x_max), min(ymax, header.y_max)]),
-    )
+    header = CopcReader(source).header
+    assert isinstance(header, CopcHeaderInfo)  # noqa: S101 - a COPC file always has one
+    return header
 
 
 def read_window(
@@ -420,134 +635,5 @@ def read_window(
         >>> sorted(corner)  # doctest: +SKIP
         ['x', 'y']
     """
-    requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
-    with _reader(source) as reader:
-        records = _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
-    return records.as_dict(None if dimensions is None else requested)
-
-
-def _validate_level(level: int | range | None) -> None:
-    """Reject a ``level`` laspy would mishandle or silently misread, before it reaches the query.
-
-    laspy does ``level.stop`` for a non-``int`` and turns a bare ``True`` into ``range(1, 2)``, so a float leaks
-    an ``AttributeError`` and a bool passes unnoticed. An inverted/empty ``range`` selects nothing, the same
-    mistake the inverted-``bbox`` guard rejects.
-
-    Args:
-        level: the ``level`` argument to :func:`read_window`, before use.
-
-    Raises:
-        ValueError: when ``level`` is a ``bool``, a non-``int``/``range`` type, a negative ``int``, a ``range``
-            with a negative start, or an empty ``range``.
-    """
-    if level is None:
-        return
-    # bool is an int subclass; True would silently mean range(1, 2), so exclude it explicitly.
-    if isinstance(level, bool) or not isinstance(level, (int, range)):
-        raise ValueError(f"level must be a non-negative int or a range of octree levels; got {level!r}")
-    if isinstance(level, int):
-        if level < 0:
-            raise ValueError(f"level must be a non-negative octree level; got {level!r}")
-        return
-    if level.start < 0:
-        raise ValueError(f"level range must start at a non-negative octree level; got {level!r}")
-    if len(level) == 0:
-        raise ValueError(f"level range is empty, so it selects nothing; got {level!r}")
-
-
-def _validate_window(
-    bbox: tuple[float, float, float, float] | None,
-    resolution: float | None,
-    level: int | range | None,
-    dimensions: tuple[str, ...] | None,
-) -> tuple[str, ...]:
-    """Run every header-independent window check and resolve the dimension list, before any file is opened.
-
-    None of these needs the file, so running them here lets a malformed window be rejected before paying the
-    open - on a remote source, the open is a header parse plus a hierarchy fetch worth avoiding.
-
-    Args:
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        level: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-
-    Returns:
-        The resolved, lower-cased, de-duplicated dimension names (see :meth:`pointclouds.schema.Schema.resolve`).
-
-    Raises:
-        ValueError: on a bad bbox, resolution, level, or both resolution and level.
-        KeyError: when a requested dimension is not one this package reads.
-    """
-    if resolution is not None and level is not None:
-        raise ValueError("pass either resolution= or level=, not both; they are two ways to say the same thing")
-    if resolution is not None and not (math.isfinite(resolution) and resolution > 0):
-        # nan and inf both slip a bare `resolution <= 0` and then leak a laspy/lazrs conversion error.
-        raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
-    _validate_level(level)
-    if bbox is not None:
-        # Validates shape, finiteness and orientation; needs no file, so it runs before any open
-        BBox.of(bbox, finite=True)
-    return STANDARD.resolve(dimensions)
-
-
-def _query_window(
-    reader: laspy.CopcReader,
-    *,
-    bbox: tuple[float, float, float, float] | None,
-    resolution: float | None,
-    level: int | range | None,
-    dimensions: tuple[str, ...] | None,
-    crs: CRS | None = None,
-) -> PointRecords:
-    """Run one octree query on an already-open reader and return the points it selects.
-
-    Split out of :func:`read_window` so the one open can be shared: :func:`_read_records` reads the CRS and the
-    window from the same reader rather than opening the source twice. The arguments are assumed already
-    validated by :func:`_validate_window`, which runs before the open.
-
-    Args:
-        reader: an open :class:`laspy.CopcReader`.
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        level: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-        crs: the CRS to attach to the table.
-
-    Returns:
-        The selected points, clipped exactly to `bbox`. laspy rounds the box edges to the file's coordinate scale
-        when it queries, so its result can over-include by a fraction of a step.
-    """
-    bounds = None if bbox is None else _as_bounds(bbox, reader.header)
-    points = reader.query(bounds=bounds, resolution=resolution, level=level)
-    records = PointRecords.from_laspy(points, STANDARD.resolve(dimensions), extras=dimensions is None, crs=crs)
-    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
-
-
-def _read_records(
-    source: Source,
-    *,
-    bbox: tuple[float, float, float, float] | None = None,
-    resolution: float | None = None,
-    level: int | range | None = None,
-    dimensions: tuple[str, ...] | None = None,
-) -> PointRecords:
-    """Read a window as a table carrying the file's CRS, from a single open of `source`.
-
-    Doing it in one open avoids a second header parse and hierarchy fetch - a doubled round-trip on the remote
-    source this feature targets, and a TOCTOU window on a path that is rewritten between the two reads.
-
-    Args:
-        source: the COPC file, as a path or an open file object.
-        bbox: see :func:`read_window`.
-        resolution: see :func:`read_window`.
-        level: see :func:`read_window`.
-        dimensions: see :func:`read_window`.
-
-    Returns:
-        The selected points, in the file's CRS.
-    """
-    _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
-    with _reader(source) as reader:
-        crs = reader.header.parse_crs(prefer_wkt=True)
-        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions, crs=crs)
+    window = Window(bbox, resolution, level, dimensions)  # checked here, before anything is opened
+    return CopcReader(source).window(window).as_dict(None if dimensions is None else window.dimensions)

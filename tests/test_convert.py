@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pyproj import CRS, Transformer
 
 from pointclouds import PointCloud
 from pointclouds.convert import (
@@ -279,6 +280,17 @@ class TestConverterEdgeCoverage:
 
         assert type(dataset).__name__ == "Dataset"
         assert dataset.epsg is None, "a CRS-less cloud must not be silently stamped with a default EPSG"
+
+    def test_a_crs_without_a_code_arrives(self):
+        """A local grid or a site system has none; the raster used to have no CRS at all then."""
+        site = CRS.from_proj4("+proj=tmerc +lat_0=52 +lon_0=5 +x_0=1000 +y_0=2000 +ellps=GRS80 +units=m")
+        cloud = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]), crs=site)
+
+        dataset = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 1))
+
+        assert site.to_epsg() is None
+        placed = Transformer.from_crs(dataset.crs, site, always_xy=True).transform(1000.0, 2000.0)
+        assert placed == pytest.approx((1000.0, 2000.0), abs=1e-6)
 
     def test_to_feature_collection_with_a_crs_less_cloud(self):
         """A CRS-less cloud still yields a FeatureCollection; its CRS is simply unset."""

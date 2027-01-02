@@ -10,6 +10,10 @@ fixture, so a corner box returns the same 121 points - the windowed contract is 
 from __future__ import annotations
 
 import json
+import shutil
+import sys
+import types
+from pathlib import Path
 
 import laspy
 import numpy as np
@@ -17,8 +21,11 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
-from pointclouds.errors import MissingDimensionError
-from pointclouds.io import _records, ept
+from pointclouds.errors import MissingDimensionError, MissingExtraError
+from pointclouds.io import ept
+from pointclouds.io.base import Window
+from pointclouds.io.las import LasEncoding
+from pointclouds.schema import STANDARD
 
 EXPECTED_COUNT = 1600
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155078.0, 463078.0)
@@ -26,6 +33,12 @@ EXPECTED_SPAN = 128
 ROOT_COUNT = 100
 CORNER_BBOX = (155000.0, 463000.0, 155020.0, 463020.0)
 CORNER_COUNT = 121
+
+
+def _decode(data: bytes, schema: list, requested: tuple[str, ...]) -> dict[str, np.ndarray]:
+    """Decode a `binary` node into plain arrays, one for every name asked for."""
+    records = ept.BinaryCodec(schema).decode(data, Window(dimensions=requested), None)
+    return records.as_dict(requested)
 
 
 class TestHeader:
@@ -61,8 +74,8 @@ class TestHeader:
                 raise AssertionError("read_header must not read node data")
             return original(self, relative)
 
-        original = ept._Store.read_bytes
-        monkeypatch.setattr(ept._Store, "read_bytes", explode)
+        original = ept.LocalStore.read_bytes
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", explode)
 
         assert ept.read_header(any_ept).count == EXPECTED_COUNT
 
@@ -106,14 +119,14 @@ class TestBoundingBoxWindow:
     def test_it_fetches_fewer_nodes_than_the_whole_dataset(self, sample_ept, monkeypatch):
         """The point of the feature: a corner box must fetch fewer node files, not just return fewer points."""
         fetched: list[str] = []
-        original = ept._Store.read_bytes
+        original = ept.LocalStore.read_bytes
 
         def spy(self, relative):
             if relative.startswith("ept-data"):
                 fetched.append(relative)
             return original(self, relative)
 
-        monkeypatch.setattr(ept._Store, "read_bytes", spy)
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
 
         ept.read_window(sample_ept)
         whole = len(fetched)
@@ -134,7 +147,7 @@ class TestBoundingBoxWindow:
         """A window returns the same dimension set, dtypes and alignment as every other reader."""
         arrays = ept.read_window(any_ept, bbox=CORNER_BBOX)
 
-        assert set(arrays) == set(_records.CANONICAL), "a window is keyed by every canonical dimension"
+        assert set(arrays) == set(STANDARD), "a window is keyed by every canonical dimension"
         for name in ("x", "y", "z", "intensity", "classification", "return_number"):
             assert arrays[name].shape == (CORNER_COUNT,), f"{name} should be full length"
         assert arrays["x"].dtype == np.float64
@@ -175,14 +188,14 @@ class TestResolutionAndDepth:
     def test_a_coarse_read_fetches_one_node(self, sample_ept, monkeypatch):
         """depth=0 fetches exactly the root data file."""
         fetched: list[str] = []
-        original = ept._Store.read_bytes
+        original = ept.LocalStore.read_bytes
 
         def spy(self, relative):
             if relative.startswith("ept-data"):
                 fetched.append(relative)
             return original(self, relative)
 
-        monkeypatch.setattr(ept._Store, "read_bytes", spy)
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
         ept.read_window(sample_ept, depth=0)
 
         assert fetched == ["ept-data/0-0-0-0.laz"]
@@ -249,20 +262,58 @@ class TestRejections:
         with pytest.raises(KeyError, match="unknown standard dimension"):
             ept.read_window(sample_ept, dimensions=("nosuchdim",))
 
-    def test_zstandard_is_refused_with_a_clear_message(self, tmp_path, sample_ept):
-        """A zstandard dataset is recognised but not decoded; the error says what to do."""
-        manifest = json.loads((sample_ept / "ept.json").read_text())
-        manifest["dataType"] = "zstandard"
-        (tmp_path / "ept-hierarchy").mkdir(parents=True)
-        (tmp_path / "ept-data").mkdir()
-        (tmp_path / "ept.json").write_text(json.dumps(manifest))
-        (tmp_path / "ept-hierarchy" / "0-0-0-0.json").write_text(
-            (sample_ept / "ept-hierarchy" / "0-0-0-0.json").read_text()
-        )
-        (tmp_path / "ept-data" / "0-0-0-0.bin").write_bytes(b"")
 
-        with pytest.raises(NotImplementedError, match="zstandard"):
-            ept.read_window(tmp_path, depth=0)
+class TestZstandard:
+    """`zstandard` nodes are `binary` nodes, compressed."""
+
+    @pytest.fixture
+    def dataset(self, tmp_path, sample_ept_binary) -> Path:
+        """A `zstandard` copy of the binary sample. As Entwine's, its frames do not say how large they are."""
+        if sys.version_info >= (3, 14):
+            from compression.zstd import ZstdCompressor
+        else:
+            ZstdCompressor = pytest.importorskip("zstandard").ZstdCompressor
+        root = tmp_path / "zst"
+        shutil.copytree(sample_ept_binary, root)
+        for node in (root / "ept-data").glob("*.bin"):
+            compressor = ZstdCompressor()
+            compressor = compressor if sys.version_info >= (3, 14) else compressor.compressobj()
+            node.with_suffix(".zst").write_bytes(compressor.compress(node.read_bytes()) + compressor.flush())
+            node.unlink()
+        manifest = json.loads((root / "ept.json").read_text())
+        (root / "ept.json").write_text(json.dumps({**manifest, "dataType": "zstandard"}))
+        return root
+
+    def test_it_holds_the_points_of_the_binary_one(self, dataset, sample_ept_binary):
+        """All of them, and the same ones in a window."""
+        compressed, plain = ept.EptReader(dataset), ept.EptReader(sample_ept_binary)
+
+        for window in (Window(), Window(CORNER_BBOX), Window(level=0, dimensions=("intensity",))):
+            np.testing.assert_array_equal(
+                compressed.window(window).to_structured(), plain.window(window).to_structured()
+            )
+
+    def test_python_decompresses_it_itself_when_it_can(self, dataset, monkeypatch):
+        """From 3.14 on the library is not asked; here a stand-in for the module of that version is."""
+        if sys.version_info >= (3, 14):
+            monkeypatch.setitem(sys.modules, "zstandard", None)
+        else:
+            library = pytest.importorskip("zstandard")
+            module = types.ModuleType("compression.zstd")
+            module.decompress = lambda data: library.ZstdDecompressor().decompressobj().decompress(data)
+            monkeypatch.setitem(sys.modules, "compression", types.ModuleType("compression"))
+            monkeypatch.setitem(sys.modules, "compression.zstd", module)
+
+        assert len(ept.EptReader(dataset).read()) == EXPECTED_COUNT
+
+    def test_without_either_the_extra_is_named(self, sample_ept_binary, monkeypatch):
+        """And the version of Python that needs none."""
+        monkeypatch.setitem(sys.modules, "compression.zstd", None)
+        monkeypatch.setitem(sys.modules, "zstandard", None)
+        codec = ept.NodeCodec.of("zstandard", [])
+
+        with pytest.raises(MissingExtraError, match=r"Python 3.14 .* pointclouds\[zstd\]"):
+            codec.decode(b"", Window(), None)
 
 
 class TestRemoteNeedsCloud:
@@ -331,17 +382,18 @@ class TestPointCloudWindow:
 class TestBinaryDecoderUnits:
     """Direct unit tests for the binary decoder's edges, which the committed schema does not exercise."""
 
+    XYZ = [{"name": name, "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0} for name in "XYZ"]
+
     def test_an_unsupported_schema_type_is_refused(self):
         """A {type, size} the EPT spec does not define is rejected, naming the dimension."""
         with pytest.raises(ValueError, match="unsupported EPT schema type"):
-            ept._binary_dtype([{"name": "X", "type": "signed", "size": 3}])
+            _ = ept.BinaryCodec([{"name": "X", "type": "signed", "size": 3}]).dtype
 
     def test_a_canonical_dimension_absent_from_the_schema_comes_back_empty(self):
         """A binary node whose schema omits a requested dimension yields a zero-length array, not a KeyError."""
-        schema = [{"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0}]
-        data = np.array([(5,)], dtype=np.dtype([("X", "<i4")])).tobytes()
+        data = np.array([5, 6, 7], dtype="<i4").tobytes()
 
-        arrays = ept._decode_binary(data, schema, ("x", "intensity"))
+        arrays = _decode(data, self.XYZ, ("x", "intensity"))
 
         assert arrays["x"].tolist() == [5.0]
         assert arrays["intensity"].size == 0
@@ -349,13 +401,10 @@ class TestBinaryDecoderUnits:
 
     def test_a_schema_dimension_this_package_does_not_map_is_ignored(self):
         """An EPT dimension with no canonical home (OriginId) is simply not returned, not an error."""
-        schema = [
-            {"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0},
-            {"name": "OriginId", "type": "float", "size": 8},
-        ]
-        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("OriginId", "<f8")]))
+        schema = [*self.XYZ, {"name": "OriginId", "type": "float", "size": 8}]
+        record = np.array([(3, 4, 5, 123.5)], dtype="<i4,<i4,<i4,<f8")
 
-        arrays = ept._decode_binary(record.tobytes(), schema, ("x",))
+        arrays = _decode(record.tobytes(), schema, ("x",))
 
         assert set(arrays) == {"x"}
         assert arrays["x"].tolist() == [3.0]
@@ -383,16 +432,16 @@ class TestBinaryDecoderMapsEveryStandardDimension:
 
     def _node(self) -> bytes:
         """Two records with a distinct value in every field, packed the way the schema says."""
-        records = np.zeros(2, dtype=ept._binary_dtype(self.SCHEMA))
+        records = np.zeros(2, dtype=ept.BinaryCodec(self.SCHEMA).dtype)
         for offset, entry in enumerate(self.SCHEMA):
             records[entry["name"]] = [offset + 1, offset + 2]
         return records.tobytes()
 
     def test_every_declared_standard_dimension_is_read(self):
         """No standard dimension the schema declares comes back empty."""
-        requested = _records.resolve(None)
+        requested = STANDARD.resolve(None)
 
-        arrays = ept._decode_binary(self._node(), self.SCHEMA, requested)
+        arrays = _decode(self._node(), self.SCHEMA, requested)
 
         declared = {"x", "y", "z", "intensity", "return_number", "number_of_returns", "classification",
                     "user_data", "point_source_id", "gps_time", "red", "green", "blue", "nir"}  # fmt: skip
@@ -404,20 +453,20 @@ class TestBinaryDecoderMapsEveryStandardDimension:
     def test_infrared_is_read_as_nir(self):
         """Entwine writes PDAL's names, and PDAL's near-infrared dimension is `Infrared`."""
         schema = [*self.SCHEMA[:3], {"name": "Infrared", "type": "unsigned", "size": 2}]
-        records = np.zeros(2, dtype=ept._binary_dtype(schema))
+        records = np.zeros(2, dtype=ept.BinaryCodec(schema).dtype)
         records["Infrared"] = [500, 600]
 
-        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "nir"))
+        arrays = _decode(records.tobytes(), schema, ("x", "nir"))
 
         assert arrays["nir"].tolist() == [500, 600]
 
     def test_the_legacy_scan_angle_rank_is_not_mapped_onto_scan_angle(self):
         """`ScanAngleRank` is in whole degrees; mapping it onto the 0.006-degree `scan_angle` would rescale it."""
         schema = [*self.SCHEMA[:3], {"name": "ScanAngleRank", "type": "float", "size": 4}]
-        records = np.zeros(1, dtype=ept._binary_dtype(schema))
+        records = np.zeros(1, dtype=ept.BinaryCodec(schema).dtype)
         records["ScanAngleRank"] = 12.0
 
-        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "scan_angle"))
+        arrays = _decode(records.tobytes(), schema, ("x", "scan_angle"))
 
         assert arrays["scan_angle"].size == 0
 
@@ -426,9 +475,9 @@ class TestUnknownDataType:
     """An unrecognised dataType is an error, not a wrong decode."""
 
     def test_decode_refuses_an_unknown_type(self):
-        """`_decode` names the three types it knows when handed something else."""
+        """The message names the types that are known."""
         with pytest.raises(ValueError, match="unknown EPT dataType"):
-            ept._decode(b"", "parquet", [], ("x",))
+            ept.NodeCodec.of("parquet", [])
 
 
 class _FakeFs:
@@ -562,7 +611,7 @@ class TestMoreRejections:
 
     def test_a_local_store_exists_check(self, sample_ept):
         """The store's own existence check works on the local filesystem."""
-        store = ept._store(sample_ept)
+        store = ept.Store.of(sample_ept)
 
         assert store.exists("ept.json") is True
         assert store.exists("ept-data/nope.bin") is False
@@ -622,13 +671,31 @@ class TestTableShape:
         assert ept.read_window(root)["amplitude"].size == 4
         assert "amplitude" not in ept.read_window(root, dimensions=("x", "intensity"))
 
-    def test_a_window_that_reaches_no_node_keeps_the_declared_columns(self, sample_ept):
-        """Outside the dataset there are no nodes to read, but the schema still says what the columns are."""
-        window = PointCloud.read_window(sample_ept, bbox=(0.0, 0.0, 1.0, 1.0))
+    def test_a_window_that_reaches_no_node_has_the_columns_of_a_full_one(self, any_ept):
+        """A LAZ node holds dimensions the manifest does not list; what is filtered next must not depend on the box."""
+        reader = ept.EptReader(any_ept)
 
-        assert window.count == 0
-        assert set(window.attributes) == {"intensity", "return_number", "classification"}
-        assert window.attributes["classification"].dtype == np.uint8
+        window, full = reader.window(Window((0.0, 0.0, 1.0, 1.0))), reader.read()
+
+        assert len(window) == 0
+        assert window.to_structured().dtype == full.to_structured().dtype
+        assert window.crs == full.crs
+
+    def test_an_empty_window_keeps_the_extra_dimensions(self, tmp_path):
+        """And only those asked for, when some are."""
+        reader = ept.EptReader(self._laszip_dataset(tmp_path / "ds", 6))
+        nowhere = (7.0, 7.0, 8.0, 8.0)
+
+        assert "amplitude" in reader.window(Window(nowhere, level=0)).names
+        assert reader.window(Window((90, 90, 91, 91))).names == reader.read().names
+        assert reader.window(Window((90, 90, 91, 91), dimensions=("intensity",))).names == ("x", "y", "z", "intensity")
+
+    def test_a_dataset_with_no_points_has_the_columns_of_its_schema(self, tmp_path):
+        """There is no node to ask."""
+        root = self._laszip_dataset(tmp_path / "ds", 6)
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps({"0-0-0-0": 0}))
+
+        assert ept.EptReader(root).read().names == ("x", "y", "z", "intensity")
 
     def test_nodes_that_declare_different_dimensions_are_refused(self, tmp_path):
         """One node with colour and one without cannot be joined into aligned columns."""
@@ -636,3 +703,156 @@ class TestTableShape:
 
         with pytest.raises(MissingDimensionError, match="'red' is present on some clouds but not others"):
             ept.read_window(root)
+
+
+class TestReader:
+    """What `EptReader` adds to the functions."""
+
+    def test_the_manifest_is_fetched_once(self, any_ept, monkeypatch):
+        """For the header, the CRS, the encoding and every window; on a URL each would be a request."""
+        fetched, real = [], ept.LocalStore.read_bytes
+
+        def spy(self, relative):
+            fetched.append(relative)
+            return real(self, relative)
+
+        monkeypatch.setattr(ept.LocalStore, "read_bytes", spy)
+        reader = ept.EptReader(any_ept)
+
+        _ = reader.header, reader.encoding
+        reader.window(Window(level=0))
+        reader.window(Window(CORNER_BBOX))
+
+        assert fetched.count("ept.json") == 1
+
+    def test_the_encoding_comes_from_the_schema(self, sample_ept, sample_ept_binary):
+        """Where it gives a scale and an offset for all three axes; else there is none to hand on."""
+        assert ept.EptReader(sample_ept_binary).encoding == LasEncoding((0.01,) * 3, (155000.0, 463000.0, 0.0))
+        assert ept.EptReader(sample_ept).encoding is None
+
+    def test_a_range_of_levels_is_refused(self, sample_ept):
+        """EPT is read down to one depth."""
+        reader = ept.EptReader(sample_ept)
+        window = Window(level=range(0, 2))
+
+        with pytest.raises(ValueError, match="maximum depth"):
+            reader.window(window)
+
+    def test_the_format_claims_a_dataset_and_not_a_file(self, sample_ept, sample_copc):
+        """An open file has no manifest beside it."""
+        assert ept.FORMAT.claims(sample_ept)
+        assert not ept.FORMAT.claims(sample_copc)
+        with open(sample_copc, "rb") as handle:
+            assert not ept.FORMAT.claims(handle)
+
+
+class TestDeepOctree:
+    """A dataset of three levels away from the origin, where the sample has two that begin at it."""
+
+    KEYS = {
+        "0-0-0-0": (0, 0, 0),
+        "1-1-0-1": (1, 0, 1),
+        "2-3-1-2": (3, 1, 2),
+        "2-2-0-3": (2, 0, 3),
+        "1-0-1-0": (0, 1, 0),
+        "2-1-3-0": (1, 3, 0),
+    }
+
+    @pytest.fixture
+    def dataset(self, tmp_path) -> Path:
+        """One point to a node, in the middle of the cube the node covers; a cube of 80 at (100, 200, 300), span 4."""
+        root, side = tmp_path / "deep", 80
+        (root / "ept-data").mkdir(parents=True)
+        (root / "ept-hierarchy").mkdir()
+        schema = [{"name": name, "type": "float", "size": 8} for name in "XYZ"]
+        for key, place in self.KEYS.items():
+            cube = side / 2 ** int(key[0])
+            point = np.array([100, 200, 300]) + (np.array(place) + 0.5) * cube
+            (root / "ept-data" / f"{key}.bin").write_bytes(point.astype("<f8").tobytes())
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(self.KEYS, 1)))
+        manifest = {
+            "bounds": [100, 200, 300, 180, 280, 380],
+            "points": 6,
+            "span": 4,
+            "dataType": "binary",
+            "schema": schema,
+        }
+        (root / "ept.json").write_text(json.dumps(manifest))
+        return root
+
+    def test_every_node_is_found(self, dataset):
+        """By its place on all three axes: the children of a node are the eighths of it."""
+        records = ept.EptReader(dataset).read()
+
+        assert sorted(map(tuple, records.stack())) == [
+            (120, 260, 320), (130, 270, 310), (140, 240, 340), (150, 210, 370), (160, 220, 360), (170, 230, 350),
+        ]  # fmt: skip
+
+    @pytest.mark.parametrize(
+        ("box", "expected"),
+        [
+            ((165, 225, 175, 235), [170]),
+            ((145, 205, 155, 215), [150]),
+            ((125, 265, 135, 275), [130]),
+            ((100, 265, 110, 275), []),
+        ],
+    )
+    def test_a_window_finds_the_node_it_lies_in(self, dataset, box, expected):
+        """And reads nothing of the others that ends up in it."""
+        assert ept.EptReader(dataset).window(Window(box)).x.tolist() == expected
+
+    @pytest.mark.parametrize(
+        ("resolution", "count"), [(100, 1), (20, 1), (19.9, 3), (10, 3), (9.9, 6), (5, 6), (0.001, 6)]
+    )
+    def test_a_resolution_is_met_by_the_first_level_that_is_fine_enough(self, dataset, resolution, count):
+        """The points of the root are 80 / 4 = 20 apart, and half that a level down."""
+        assert len(ept.EptReader(dataset).window(Window(resolution=resolution))) == count
+
+    def test_without_a_span_the_cube_is_the_spacing(self, dataset):
+        """An old manifest may not have one."""
+        manifest = json.loads((dataset / "ept.json").read_text())
+        del manifest["span"]
+        (dataset / "ept.json").write_text(json.dumps(manifest))
+
+        assert [len(ept.EptReader(dataset).window(Window(resolution=step))) for step in (80, 40, 20)] == [1, 3, 6]
+
+
+def test_a_fraction_in_a_binary_node_is_kept():
+    """A dataset may store its intensity as a share of the highest."""
+    schema = [{"name": name, "type": "float", "size": 4} for name in ("X", "Y", "Z", "Intensity")]
+    node = np.array([1, 2, 3, 0.25], "<f4").tobytes()
+
+    assert ept.NodeCodec.of("binary", schema).decode(node, Window(), None).column("intensity").tolist() == [0.25]
+
+
+class TestManifest:
+    """What is taken from it, and what it may leave out."""
+
+    @pytest.mark.parametrize(
+        ("srs", "code"),
+        [
+            ({"authority": "EPSG", "horizontal": "28992"}, 28992),
+            ({"authority": "EPSG", "horizontal": "4326", "wkt": CRS.from_epsg(28992).to_wkt()}, 28992),
+            ({"authority": "EPSG"}, None),
+            ({"horizontal": "28992"}, None),
+            ({}, None),
+        ],
+        ids=["code", "both", "no code", "no authority", "nothing"],
+    )
+    def test_the_crs(self, srs, code):
+        """The WKT says the most, so it goes first. Half a code is none."""
+        info = ept.EptInfo.from_manifest({"bounds": [0] * 6, "dataType": "binary", "srs": srs})
+
+        assert (info.crs and info.crs.to_epsg()) == code
+        assert (info.count, info.span) == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("stored", "expected"),
+        [({}, 4.0), ({"scale": 0.5}, 2.0), ({"offset": 10}, 14.0), ({"scale": 0.5, "offset": 10}, 12.0)],
+    )
+    def test_a_scale_and_an_offset_may_come_alone(self, stored, expected):
+        """One that is left out changes nothing."""
+        schema = [{"name": name, "type": "signed", "size": 4, **stored} for name in "XYZ"]
+        node = np.array([4, 4, 4], "<i4").tobytes()
+
+        assert ept.NodeCodec.of("binary", schema).decode(node, Window(), None).stack().tolist() == [[expected] * 3]

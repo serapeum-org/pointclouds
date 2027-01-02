@@ -177,8 +177,9 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
     point stays ground while it is no more than a threshold above the opened grid. The threshold allows for what sloping
     ground rises within a cell, and grows with the window by as much as it rises across it.
 
-    Along the uphill edge of a cloud there is no ground beyond to hold the opened grid up, and sloping ground is lost in
-    a strip up to half of `max_window` wide. Cut the cloud that much wider than the area of interest.
+    Along the uphill edge of a cloud, and of a gap in it, there is no ground beyond to hold the opened grid up, and
+    sloping ground is lost in a strip up to half of `max_window` wide. Cut the cloud that much wider than the area of
+    interest.
 
     The cells are counted from the origin of the coordinate system and an empty cell stays empty, so a point is judged
     by what lies within :attr:`halo` of it and nothing else.
@@ -271,6 +272,7 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
         row, col = (cell - cell.min(axis=0)).T
         surface = np.full((row.max() + 1, col.max() + 1), np.inf)
         np.minimum.at(surface, (row, col), records.z)
+        empty = np.isinf(surface)
 
         ground = np.ones(len(records), dtype=bool)
         # Sloping ground rises within a cell too, above the lowest point the grid holds for it: most from one corner
@@ -280,13 +282,14 @@ class PmfGroundClassifier(GroundClassifier, kind="classify.ground.pmf", scope=Sc
         for side in self.windows:
             threshold = min(threshold + self.slope * (side - previous) * self.cell_size, self.max_distance)
             previous = side
-            # Empty cells, and those beyond the grid, are infinite: they never win the minimum. A window with no point
-            # in it must not win the maximum either, hence the turn of sign in between.
+            # Empty cells, and those beyond the grid, are infinite: they never win the minimum. A window around one must
+            # not win the maximum either. If it could, the class of a point would depend on how far the grid happens to
+            # reach, and a window beside the survey could hold nothing but a roof.
             eroded = minimum_filter(surface, size=side, mode="constant", cval=np.inf)
-            eroded[np.isinf(eroded)] = -np.inf
+            eroded[empty] = -np.inf
             surface = maximum_filter(eroded, size=side, mode="constant", cval=-np.inf)
+            surface[empty] = np.inf
             ground &= records.z - surface[row, col] <= threshold
-            surface[np.isinf(surface)] = np.inf
         return self._codes(ground)
 
 

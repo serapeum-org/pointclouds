@@ -1,8 +1,8 @@
 """The LAS/LAZ reader's completion (#18): full attribute table, streaming, and the write round-trip.
 
 The write path is assembled by laspy from an in-memory cloud; the read path is this package's own. So a
-round-trip here exercises both halves - a cloud written by ``to_file`` / ``las.write`` and read back by
-``read_file`` / ``read_points`` must come back with its attribute table and CRS intact, which is #18's stated
+round-trip here exercises both halves - a cloud written by `to_file` / `las.write` and read back by
+`read_file` / `read_points` must come back with its attribute table and CRS intact, which is #18's stated
 acceptance criterion.
 """
 
@@ -13,7 +13,13 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
-from pointclouds.io import _records, las
+from pointclouds.errors import MissingDimensionError, UnsupportedFormatError
+from pointclouds.io import las
+from pointclouds.io.base import Encoding
+from pointclouds.io.las import LasEncoding, LasReader, LasWriter
+from pointclouds.ops.affine import AffineTransform
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 ORIGIN = (155000.0, 463000.0)
 
@@ -54,7 +60,7 @@ class TestAttributeTable:
             "green",
             "blue",
             "nir",
-        } <= set(_records.CANONICAL)
+        } <= set(STANDARD)
 
     def test_a_pointcloud_exposes_every_standard_attribute(self):
         """Each standard dimension is reachable both as a named property and via the attributes mapping."""
@@ -178,10 +184,34 @@ class TestStreaming:
 
         assert (header.count, header.point_format) == (0, 7)
 
-    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path):
-        """`las.write` hands values over uncast: 257 in the 4-bit return field is an error, not a wrapped 1."""
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("return_number", 257),
+            ("return_number", 16),
+            ("intensity", 70_000),
+            ("intensity", -5),
+            ("classification", 300),
+        ],
+    )
+    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path, name, value):
+        """`las.write` hands values over uncast. Beyond the 4-bit fields laspy lets them wrap: 70000 became 4464."""
+        zero = np.zeros(1)
+
         with pytest.raises(OverflowError):
-            las.write(tmp_path / "a.las", np.zeros(1), np.zeros(1), np.zeros(1), attributes={"return_number": [257]})
+            las.write(tmp_path / "a.las", zero, zero, zero, attributes={name: [value]})
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("value", "error"),
+        [(70_000.0, OverflowError), (np.inf, OverflowError), (0.5, ValueError), (np.nan, ValueError)],
+    )
+    def test_a_fraction_says_which_of_the_two_is_wrong(self, tmp_path, value, error):
+        """Too large for the field, or no whole number. Neither is rounded or wrapped."""
+        table = PointRecords([0.0], [0.0], [0.0], {"intensity": np.array([value])}, cast=False)
+
+        with pytest.raises(error, match="LAS stores 'intensity' as uint16"):
+            LasWriter().write(table, tmp_path / "a.las")
 
     def test_chunks_carry_extra_dimensions_like_a_whole_read(self, tmp_path):
         """The same file gives the same columns whether it is read whole or streamed."""
@@ -467,3 +497,296 @@ class TestInputValidationEdges:
                 np.zeros(3),
                 attributes={"cube": np.zeros((3, 2, 2), dtype=np.uint8)},
             )
+
+
+class TestWritingInParts:
+    """`LasWriter.open` gives a sink that takes a table at a time."""
+
+    @pytest.fixture
+    def records(self) -> PointRecords:
+        """100 points with a standard attribute, a colour, a scalar extra and a vector extra."""
+        rng = np.random.default_rng(3)
+        return PointRecords(
+            *(rng.integers(0, 100_000, (3, 100)) * 0.01),
+            {
+                "intensity": rng.integers(0, 60_000, 100),
+                "red": rng.integers(0, 60_000, 100),
+                "amplitude": rng.uniform(0, 1, 100),
+                "normal": rng.uniform(-1, 1, (100, 3)).astype(np.float32),
+            },
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize("suffix", [".las", ".laz"])
+    @pytest.mark.parametrize("size", [1, 33, 100])
+    def test_it_gives_the_file_a_whole_write_gives(self, records, tmp_path, suffix, size):
+        """Header, points and attributes, whatever the size of the parts."""
+        whole, parts = tmp_path / f"whole{suffix}", tmp_path / f"parts{suffix}"
+        LasWriter().write(records, whole)
+
+        with LasWriter().open(parts, records) as sink:
+            for chunk in records.chunks(size):
+                sink.write(chunk)
+
+        assert LasReader(parts).header == LasReader(whole).header
+        np.testing.assert_array_equal(LasReader(parts).read().to_structured(), LasReader(whole).read().to_structured())
+
+    def test_a_file_can_be_read_a_point_at_a_time(self, records, tmp_path):
+        """The smallest part there is."""
+        reader = LasReader(LasWriter().write(records.take(slice(3)), tmp_path / "three.laz"))
+
+        assert [len(chunk) for chunk in reader.iter_chunks(1)] == [1, 1, 1]
+
+    def test_a_file_is_copied_through_without_being_held(self, records, tmp_path):
+        """From `iter_chunks` into a sink; stored as the original was, the copy equals it to the last digit."""
+        original, copy = LasReader(LasWriter().write(records, tmp_path / "original.laz")), tmp_path / "copy.laz"
+        chunks = original.iter_chunks(30)
+        first = next(chunks)
+
+        with LasWriter().open(copy, first, original.encoding) as sink:
+            sink.write(first)
+            for chunk in chunks:
+                sink.write(chunk)
+
+        np.testing.assert_array_equal(LasReader(copy).read().to_structured(), original.read().to_structured())
+
+    def test_an_offset_the_points_have_left_behind_is_not_used(self, records, tmp_path):
+        """2,000 km at a step of 0.1 mm is more than 32 bits hold. The step stays, and the axis that fits as well."""
+        near = LasReader(LasWriter().write(records, tmp_path / "near.laz", scales=(1e-4,) * 3, offsets=(1, 2, 3)))
+        far = records.with_coordinates(records.x + 2_000_000, records.y, records.z)
+
+        moved = LasReader(LasWriter().write(far, tmp_path / "far.laz", near.encoding))
+
+        assert moved.header.scales == near.header.scales == (1e-4,) * 3
+        assert moved.header.offsets == (np.floor(far.x.min()), 2.0, 3.0)
+        np.testing.assert_allclose(moved.read().x, far.x, atol=1e-4)
+
+    @pytest.mark.parametrize(
+        ("scale", "low", "offset"),
+        [(0.01, 7.0049, 7.0), (1e-7, -5.3, -6.0), (1.0, 2.5, 2.0), (0.3, 1.0, 0.9), (5.0, 12, 10)],
+    )
+    def test_the_grid_starts_at_a_whole_number(self, tmp_path, scale, low, offset):
+        """It started at the lowest coordinate, so a round one was stored beside its place, and two files had two grids.
+
+        A step that divides no whole number starts at a multiple of itself.
+        """
+        table = PointRecords([low, low + 20 * scale], np.zeros(2), np.zeros(2))
+
+        header = LasReader(LasWriter().write(table, tmp_path / "a.las", scales=(scale,) * 3)).header
+
+        assert header.offsets[0] == pytest.approx(offset)
+
+    def test_the_suffix_decides_whether_it_is_compressed(self, records, tmp_path):
+        """Under the name it has until it is finished, there is no suffix to go by."""
+        for name, compressed in (("a.las", False), ("a.laz", True), ("a.LAZ", True)):
+            with laspy.open(LasWriter().write(records, tmp_path / name)) as file:
+                assert file.header.are_points_compressed is compressed
+
+    def test_a_template_without_points_keeps_the_offset_of_the_source(self, tmp_path):
+        """It says nothing about where the points are, so what the source says stands."""
+        stored = LasEncoding((0.001, 0.001, 0.001), (500_000.0, 5_612_000.0, 0.0))
+        table = PointRecords([500_001.5], [5_612_001.5], [3.0])
+
+        with LasWriter().open(tmp_path / "a.laz", table.take(slice(0)), stored) as sink:
+            sink.write(table)
+
+        assert LasReader(tmp_path / "a.laz").encoding == stored
+        assert LasReader(tmp_path / "a.laz").read().y.tolist() == [5_612_001.5]
+
+    def test_an_offset_far_from_zero_is_kept_with_a_fine_step(self, tmp_path):
+        """What counts is how far the points are from it, not from the origin."""
+        stored = LasEncoding((1e-4, 1e-4, 1e-4), (463_000.5, -463_000.5, 0.0))
+        table = PointRecords([463_001.0, 463_100.0], [-463_001.0, -463_100.0], [0.0, 1.0])
+
+        assert LasReader(LasWriter().write(table, tmp_path / "a.laz", stored)).encoding == stored
+
+    def test_a_round_coordinate_stays_round(self, tmp_path):
+        """Whatever the lowest one is. 1.0 came back as 1.0049."""
+        table = PointRecords([0.0049, 1.0, 2.5], np.zeros(3), np.zeros(3))
+
+        assert LasReader(LasWriter().write(table, tmp_path / "a.laz")).read().x.tolist() == [0.0, 1.0, 2.5]
+
+    def test_what_the_caller_asks_for_wins_over_the_encoding(self, records, tmp_path):
+        """And an encoding of another format means nothing here."""
+        stored = LasEncoding((0.5, 0.5, 0.5), (7, 7, 7))
+        other = Encoding()
+
+        asked = LasReader(
+            LasWriter().write(records, tmp_path / "a.las", stored, scales=(0.001,) * 3, offsets=(1, 1, 1))
+        )
+        plain = LasReader(LasWriter().write(records, tmp_path / "b.las", other))
+
+        assert (asked.header.scales, asked.header.offsets) == ((0.001,) * 3, (1.0, 1.0, 1.0))
+        assert plain.header.scales == (0.01,) * 3
+
+    def test_a_table_with_other_attributes_is_refused(self, records, tmp_path):
+        """They would be written as zeros, or lost, without a word."""
+        sink = LasWriter().open(tmp_path / "out.laz", records)
+        without = records.select(("intensity",))
+
+        with pytest.raises(MissingDimensionError, match=r"one file needs the attributes .*'red'.*this one has"):
+            sink.write(without)
+        sink.abandon()
+
+    def test_a_failed_write_leaves_no_file(self, records, tmp_path):
+        """Half a file would read as a whole one."""
+        sink = LasWriter().open(tmp_path / "half.laz", records)
+        sink.write(records)
+        with pytest.raises(RuntimeError, match="half way"), sink:
+            raise RuntimeError("half way")
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_failed_write_leaves_the_file_that_was_there(self, records, tmp_path):
+        """It is replaced by a whole one or not at all."""
+        path = LasWriter().write(records, tmp_path / "keep.laz")
+        far = records.with_coordinates(records.x * 1e12, records.y, records.z)
+
+        with pytest.raises(OverflowError):
+            LasWriter().write(far, path, scales=(0.01,) * 3)
+
+        assert list(tmp_path.iterdir()) == [path]
+        assert len(LasReader(path).read()) == 100
+
+    def test_a_file_can_be_rewritten_from_itself(self, records, tmp_path):
+        """In chunks, so it is read while the new one is written."""
+        path = LasWriter().write(records, tmp_path / "tile.laz")
+        reader = LasReader(path)
+
+        with LasWriter().open(path, reader.read(), reader.encoding) as sink:
+            for chunk in reader.iter_chunks(30):
+                sink.write(chunk.take(chunk.column("intensity") > 30_000))
+
+        kept = LasReader(path).read().column("intensity")
+        assert len(kept) == np.count_nonzero(records.column("intensity") > 30_000)
+
+    def test_a_point_without_a_place_is_refused(self, records, tmp_path):
+        """LAS has no number for it, and it used to leave no point of the file with one."""
+        masked = records.with_coordinates(np.where(np.arange(100) == 7, np.nan, records.x), records.y, records.z)
+
+        with pytest.raises(ValueError, match="1 of 100 points have no finite place"):
+            LasWriter().write(masked, tmp_path / "out.laz")
+        assert list(tmp_path.iterdir()) == []
+
+    def test_nothing_written_gives_an_empty_file(self, records, tmp_path):
+        """A pipeline that kept no point still leaves a valid file."""
+        with LasWriter().open(tmp_path / "none.laz", records):
+            pass
+
+        assert LasReader(tmp_path / "none.laz").header.count == 0
+
+    def test_an_unknown_option_is_refused(self, records, tmp_path):
+        """A typo must not change nothing."""
+        writer = LasWriter()
+
+        with pytest.raises(TypeError, match=r"no option\(s\) \['scale'\]"):
+            writer.write(records, tmp_path / "out.laz", scale=0.001)
+        with pytest.raises(UnsupportedFormatError, match="not a LAS/LAZ file"):
+            writer.write(records, tmp_path / "out.xyz")
+
+
+class TestThePrecisionTravels:
+    """A cloud written without options is written on the grid its file had."""
+
+    @pytest.fixture
+    def survey(self, tmp_path) -> PointCloud:
+        """A millimetre survey in RD New, read from its file."""
+        rng = np.random.default_rng(0)
+        x, y, z = rng.integers(0, 1_000_000, (3, 500)) * 0.001
+        given = {"intensity": np.arange(500), "classification": np.ones(500)}
+        cloud = PointCloud(x + 155_000, y + 463_000, z, crs=28992, **given)
+        return PointCloud.read_file(cloud.to_file(tmp_path / "survey.laz", scales=(0.001,) * 3))
+
+    @pytest.mark.parametrize(
+        "step",
+        [
+            lambda cloud: cloud,
+            lambda cloud: cloud.clip(bbox=(155_200, 463_200, 155_900, 463_900)).filter(classification=1),
+            lambda cloud: cloud.select(np.arange(0, 500, 7)),
+            lambda cloud: cloud.with_attributes(label=np.zeros(cloud.count)),
+            lambda cloud: PointCloud.merge([cloud, cloud.select(np.zeros(500, bool))]),
+            lambda cloud: PointCloud.merge(
+                [cloud, PointCloud(cloud.x, cloud.y, cloud.z, crs=28992, **cloud.attributes)]
+            ),
+            lambda cloud: PointCloud.merge(list(PointCloud.iter_chunks(cloud.source, 200))),
+        ],
+        ids=["as read", "clip and filter", "select", "with_attributes", "with nothing", "with arrays", "in chunks"],
+    )
+    def test_no_digit_is_lost(self, survey, tmp_path, step):
+        """Until now every one of these came back rounded to the centimetre."""
+        cloud = step(survey)
+
+        back = PointCloud.read_file(cloud.to_file(tmp_path / "back.laz"))
+
+        for axis in ("x", "y", "z"):
+            np.testing.assert_allclose(getattr(back, axis), getattr(cloud, axis), rtol=0, atol=1e-9)
+
+    def test_as_read_it_is_exact(self, survey, tmp_path):
+        """The same offset as well as the same step, so the same numbers."""
+        back = PointCloud.read_file(survey.to_file(tmp_path / "back.laz"))
+
+        np.testing.assert_array_equal(back.records.to_structured(), survey.records.to_structured())
+
+    def test_a_window_has_the_precision_of_its_source(self, sample_copc, sample_ept_binary, tmp_path):
+        """Both kinds."""
+        for source in (sample_copc, sample_ept_binary):
+            window = PointCloud.read_window(source, level=0)
+            back = PointCloud.read_file(window.to_file(tmp_path / "window.laz"))
+
+            np.testing.assert_array_equal(back.x, window.x)
+            assert LasReader(back.source).header.offsets[0] == 155000.0
+
+    def test_longitude_and_latitude_get_a_step_in_degrees(self, survey, tmp_path):
+        """One of 0.01 degrees moved every point by up to 550 metres. The step of the height is still good."""
+        degrees = survey.to_crs("EPSG:4326")
+
+        back = PointCloud.read_file(degrees.to_file(tmp_path / "degrees.laz"))
+
+        assert LasReader(back.source).header.scales == (1e-7, 1e-7, 0.001)
+        np.testing.assert_allclose(back.x, degrees.x, rtol=0, atol=0.51e-7)
+        np.testing.assert_allclose(back.to_crs(28992).y, survey.y, rtol=0, atol=0.02)
+
+    def test_arrays_in_degrees_as_well(self, tmp_path):
+        """No file said anything about them. All of the world fits."""
+        world = PointCloud(x=[-180.0, 5.1234567, 180.0], y=[-90.0, 52.1, 90.0], z=np.zeros(3), crs=4326)
+
+        back = PointCloud.read_file(world.to_file(tmp_path / "world.laz"))
+
+        np.testing.assert_allclose(back.x, world.x, rtol=0, atol=1e-9)
+
+    def test_moved_points_keep_a_step_only_when_it_is_fine(self, tmp_path):
+        """Whole millimetres turned into metres would all be rounded away with a step of one."""
+        whole = PointCloud(x=[0.0, 1500.0, 2750.0], y=np.zeros(3), z=np.zeros(3))
+        millimetres = PointCloud.read_file(whole.to_file(tmp_path / "mm.las", scales=(1, 1, 1e-4)))
+
+        metres = millimetres.apply(AffineTransform(np.diag([0.001, 0.001, 0.001, 1.0])))
+        header = LasReader(metres.to_file(tmp_path / "m.las")).header
+
+        assert header.scales == (0.01, 0.01, 1e-4)
+        assert PointCloud.read_file(tmp_path / "m.las").x.tolist() == [0.0, 1.5, 2.75]
+
+    def test_points_far_apart_get_a_larger_step(self, tmp_path):
+        """800 km in tenths of a millimetre is more than LAS can number. Asked for, it is refused."""
+        tiles = [PointCloud(x=[x], y=[0.0], z=[0.0], crs=32631) for x in (100_000.1234, 900_000.1234)]
+        fine = [
+            PointCloud.read_file(tile.to_file(tmp_path / f"{n}.laz", scales=(1e-4,) * 3))
+            for n, tile in enumerate(tiles)
+        ]
+        merged = PointCloud.merge(fine)
+
+        header = LasReader(merged.to_file(tmp_path / "merged.laz")).header
+
+        assert header.scales == (0.001, 1e-4, 1e-4)
+        with pytest.raises(OverflowError):
+            merged.to_file(tmp_path / "asked.laz", scales=(1e-4,) * 3)
+
+    def test_an_offset_is_kept_when_both_files_have_it(self):
+        """The same grid on both sides; otherwise the writer chooses one."""
+        one, other = LasEncoding((0.01,) * 3, (5.0, 5.0, 0.0)), LasEncoding((0.001,) * 3, (5.0, 6.0, 0.0))
+
+        assert one.merged_with(LasEncoding((0.001,) * 3, one.offsets)) == LasEncoding((0.001,) * 3, one.offsets)
+        assert one.merged_with(other) == LasEncoding((0.001,) * 3)
+
+    def test_an_encoding_of_another_format_is_not_merged(self):
+        """There is no telling what it means."""
+        assert LasEncoding((0.001,) * 3).merged_with(Encoding()) is None

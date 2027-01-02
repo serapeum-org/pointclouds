@@ -1,7 +1,7 @@
 """The core must import and work with no pyramids and no GDAL installed.
 
-This is the automated guard for the package's defining constraint: only ``pointclouds.convert`` may touch
-pyramids/GDAL, and only when the ``[gis]`` extra is present. If these imports start pulling GDAL, the core stops
+This is the automated guard for the package's defining constraint: only `pointclouds.convert` may touch
+pyramids/GDAL, and only when the `[gis]` extra is present. If these imports start pulling GDAL, the core stops
 installing on platforms pyramids has no wheel for - which is the whole reason the dependency is optional.
 """
 
@@ -171,6 +171,33 @@ def test_operations_do_not_even_name_the_facade():
     ]
 
     assert offenders == []
+
+
+def test_the_facade_knows_no_format_by_name():
+    """`points.py` imports `pointclouds.io.base` and nothing else of the I/O layer.
+
+    It finds the reader or writer of a file in the registry, so a format is added without touching it.
+    """
+    source = (Path(pointclouds.__file__).parent / "points.py").read_text(encoding="utf-8")
+    imported = {name for name in _runtime_imports(source) if name.startswith("pointclouds.io")}
+
+    assert {name for name in imported if not name.startswith("pointclouds.io.base")} == set()
+
+
+def test_the_facade_has_no_logic_of_its_own():
+    """No method of `PointCloud` but `__init__` has a body of more than ten lines, and no function stands beside it.
+
+    What a method does belongs to an operation, a reader or the point table; the method names it.
+    """
+    module = ast.parse((Path(pointclouds.__file__).parent / "points.py").read_text(encoding="utf-8"))
+    (facade,) = (node for node in module.body if isinstance(node, ast.ClassDef))
+    lengths = {}
+    for method in (node for node in facade.body if isinstance(node, ast.FunctionDef)):
+        body = method.body[1:] if ast.get_docstring(method) else method.body
+        lengths[method.name] = body[-1].end_lineno - body[0].lineno + 1
+
+    assert {name: length for name, length in lengths.items() if length > 10 and name != "__init__"} == {}
+    assert not [node.name for node in module.body if isinstance(node, ast.FunctionDef)]
 
 
 def test_operations_and_classifiers_do_not_import_the_io_layer():

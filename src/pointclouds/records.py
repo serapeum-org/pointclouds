@@ -24,18 +24,25 @@ the geometry types and the spatial index, and nothing above them.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from pyproj import CRS
 
-from pointclouds._crs import as_crs
-from pointclouds.errors import MissingDimensionError, UnknownDimensionError
+from pointclouds._crs import as_crs, same_crs
+from pointclouds.errors import MissingDimensionError, MissingExtraError, UnknownDimensionError
 from pointclouds.geometry import BBox
 from pointclouds.index import SpatialIndex
 from pointclouds.schema import STANDARD
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+#: How one value of several is labelled in a data frame, such as `rotation[3]`.
+_PART = re.compile(r"(.+)\[(\d+(?:,\d+)*)\]")
 
 __all__ = ["PointRecords"]
 
@@ -406,13 +413,56 @@ class PointRecords:
 
                 ```
         """
+        return self._with(columns, STANDARD.cast)
+
+    def with_results(self, columns: Mapping[str, np.ndarray]) -> PointRecords:
+        """Return a table with the columns an operation worked out, added or replaced.
+
+        :meth:`with_columns` casts a standard dimension, which cuts off what the type does not hold. Here it keeps the
+        type of the values then, as it does when it is read from a file.
+
+        Args:
+            columns: attribute name to array, each with one row per point.
+
+        Returns:
+            A new table sharing this one's other arrays.
+
+        Raises:
+            ValueError: when a name is `x`, `y` or `z`, or an array does not have one row per point.
+
+        Examples:
+            - The mean of two intensities, in a cloud that has them as a share:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.zeros(1), np.zeros(1), np.zeros(1))
+                >>> mean = {"intensity": np.array([0.25])}
+                >>> records.with_results(mean).column("intensity"), records.with_columns(**mean).column("intensity")
+                (array([0.25]), array([0], dtype=uint16))
+
+                ```
+        """
+        return self._with(columns, STANDARD.fit)
+
+    def _with(self, columns: Mapping[str, Any], convert: Callable[[str, Any], np.ndarray]) -> PointRecords:
+        """Return a table with columns added or replaced, each converted from what was given.
+
+        Args:
+            columns: attribute name to what was given for it.
+            convert: makes an array of it, told the name.
+
+        Returns:
+            A new table sharing this one's other arrays.
+
+        Raises:
+            ValueError: when a name is `x`, `y` or `z`, or an array does not have one row per point.
+        """
         n = len(self)
         attributes = dict(self._attributes)
         for name, given in columns.items():
             key = name.lower()
             if key in _COORDINATES:
                 raise ValueError(f"{name!r} is a coordinate, not an attribute; use with_coordinates to replace it")
-            values = np.atleast_1d(STANDARD.cast(key, given))
+            values = np.atleast_1d(convert(key, given))
             if len(values) != n:
                 raise ValueError(f"{name} has length {len(values)}, expected {n}")
             attributes[key] = values
@@ -553,8 +603,8 @@ class PointRecords:
         Returns:
             A new table holding every point of every part. Its attributes are those the point-carrying parts
             hold - standard dimensions first, in table order, then extras by name - and its CRS is the one they
-            share. When no part carries points the result has no points, the columns of the first part, and no
-            CRS.
+            share. When no part carries points the result has none either, the columns of the first part, and the CRS
+            of all parts, or none when they disagree.
 
         Raises:
             ValueError: when `parts` is empty, or the point-carrying parts disagree on CRS. A missing CRS counts
@@ -591,10 +641,11 @@ but not others; give every cloud the dimension, or none
             raise ValueError("merge needs at least one cloud")
 
         carrying = [part for part in parts if len(part)]
-        crs = _shared_crs(carrying)
         if not carrying:
             first = parts[0]
-            return cls._trusted(first._x, first._y, first._z, dict(first._attributes), crs)
+            agreed = first._crs if all(same_crs(part._crs, first._crs) for part in parts) else None
+            return cls._trusted(first._x, first._y, first._z, dict(first._attributes), agreed)
+        crs = _shared_crs(carrying)
 
         carried = {name for part in carrying for name in part._attributes}
         attributes: dict[str, np.ndarray] = {}
@@ -662,6 +713,25 @@ but not others; give every cloud the dimension, or none
                 f"(a vector/multi-element extra); to_array stacks only 1-D (N,) dimensions"
             )
         return np.column_stack(columns) if columns else np.empty((width, 0), dtype=float)
+
+    def with_crs(self, crs: CRS | str | int | None) -> PointRecords:
+        """Return the same points, said to be in another CRS. Nothing is computed.
+
+        Args:
+            crs: the CRS the coordinates are in.
+
+        Returns:
+            A new table that shares its columns with this one.
+
+        Examples:
+            - For points from a source that names none:
+                ```python
+                >>> PointRecords([155000.0], [463000.0], [0.0]).with_crs(28992).crs.to_epsg()
+                28992
+
+                ```
+        """
+        return self.with_coordinates(self.x, self.y, self.z, crs=crs)
 
     def require_finite(self, axes: Sequence[str] = ("x", "y", "z")) -> None:
         """Refuse to go on when a point has no place.
@@ -831,7 +901,9 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         return cls._trusted(x, y, z, attributes, as_crs(crs))
 
     @classmethod
-    def from_mapping(cls, arrays: Mapping[str, Any], *, crs: CRS | str | int | None = None) -> PointRecords:
+    def from_mapping(
+        cls, arrays: Mapping[str, Any], *, crs: CRS | str | int | None = None, cast: bool = True
+    ) -> PointRecords:
         """Build a table from one mapping that holds the coordinates and the attributes together.
 
         This is the shape the readers hand records over in: `{"x": ..., "y": ..., "z": ..., "intensity": ...}`.
@@ -839,6 +911,7 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         Args:
             arrays: a mapping with `x`, `y` and `z`, plus any attributes. The rules of the constructor apply.
             crs: the CRS the coordinates are in.
+            cast: whether standard dimensions are cast to their dtype; see the constructor.
 
         Returns:
             The table.
@@ -858,7 +931,7 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
                 ```
         """
         attributes = {name: values for name, values in arrays.items() if name not in _COORDINATES}
-        return cls(arrays["x"], arrays["y"], arrays["z"], attributes, crs=crs)
+        return cls(arrays["x"], arrays["y"], arrays["z"], attributes, crs=crs, cast=cast)
 
     def to_structured(self) -> np.ndarray:
         """Return the table as one NumPy structured array, a field per column.
@@ -898,6 +971,9 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         field in 0.006-degree steps, so the two must not be mixed up. Any other field is kept as an extra
         dimension under its lower-cased name.
 
+        A standard dimension gets the type it always has when that holds every value, and keeps its own otherwise: an
+        intensity of fractions, as PCL stores it, stays what it is.
+
         Args:
             array: an `(N,)` structured array with fields for `x`, `y` and `z`, holding real (already scaled)
                 coordinates.
@@ -929,11 +1005,138 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
             name = field.lower() if canonical in (None, "scan_angle") else canonical
             if name in columns:
                 raise ValueError(f"two fields name the dimension {name!r}; the array has {list(array.dtype.names)}")
-            columns[name] = np.array(array[field], copy=True)
+            columns[name] = STANDARD.fit(name, np.array(array[field], copy=True))
         missing = [axis for axis in _COORDINATES if axis not in columns]
         if missing:
             raise ValueError(f"the array has no field for {missing}; it has {list(array.dtype.names)}")
-        return cls.from_mapping(columns, crs=crs)
+        return cls.from_mapping(columns, crs=crs, cast=False)
+
+    def to_columns(self) -> dict[str, np.ndarray]:
+        """Return the table as plain columns of one number per point, for a format that knows nothing else.
+
+        A dimension with several values per point has a column for each, labelled `rotation[0]`, `rotation[1]` and so
+        on.
+
+        Returns:
+            Label to `(N,)` array, in table order. The arrays are views of the table's own.
+
+        Examples:
+            - A colour is three columns:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]})
+                >>> list(records.to_columns())
+                ['x', 'y', 'z', 'color[0]', 'color[1]', 'color[2]']
+
+                ```
+        """
+        columns = {}
+        for name in self.names:
+            values = self.column(name)
+            for place in np.ndindex(values.shape[1:]):
+                columns[f"{name}[{','.join(map(str, place))}]" if place else name] = values[:, *place]
+        return columns
+
+    @classmethod
+    def from_columns(
+        cls, columns: Iterable[tuple[str, np.ndarray]], *, crs: CRS | str | int | None = None
+    ) -> PointRecords:
+        """Build a table from plain columns, the inverse of :meth:`to_columns`.
+
+        Args:
+            columns: the label and the `(N,)` values of each. The labels are understood as :meth:`from_structured` does,
+                and those of the form `name[0]`, `name[1]` are one dimension.
+            crs: the CRS the coordinates are in.
+
+        Returns:
+            The table.
+
+        Raises:
+            ValueError: when a coordinate is missing, a dimension is named twice or only some of its values are there,
+                or a column holds something other than numbers.
+
+        Examples:
+            - The values of a dimension can be given in any order:
+                ```python
+                >>> zero = np.zeros(1)
+                >>> given = [("X", zero), ("Y", zero), ("Z", zero), ("speed[1]", zero + 5), ("speed[0]", zero + 4)]
+                >>> PointRecords.from_columns(given).column("speed").tolist()
+                [[4.0, 5.0]]
+
+                ```
+        """
+        parts: dict[str, dict[tuple[int, ...], np.ndarray]] = {}
+        for label, values in columns:
+            part = _PART.fullmatch(label)
+            if values.dtype.kind not in "biuf":
+                raise ValueError(f"column {label!r} holds {values.dtype}, and a point has numbers only")
+            name, place = (part[1], tuple(map(int, part[2].split(",")))) if part else (label, ())
+            if place in parts.setdefault(name, {}):
+                raise ValueError(f"two columns are labelled {label!r}")
+            parts[name][place] = values
+        fields, whole = [], []
+        for name, places in parts.items():
+            shape = tuple(max(axis) + 1 for axis in zip(*places, strict=False))
+            if set(places) != set(np.ndindex(shape)):
+                raise ValueError(f"{name!r} has columns for {sorted(places)} only, which is not all of its values")
+            values = np.stack([places[place] for place in np.ndindex(shape)], axis=1)
+            whole.append(values.reshape(len(values), *shape))
+            fields.append((name, values.dtype, shape))
+        array = np.empty(len(whole[0]) if whole else 0, dtype=fields)
+        for (name, *_), values in zip(fields, whole, strict=True):
+            array[name] = values
+        return cls.from_structured(array, crs=crs)
+
+    def to_pandas(self) -> pd.DataFrame:
+        """Return the table as a pandas data frame, with the columns of :meth:`to_columns`.
+
+        Returns:
+            The frame. It is a copy, with rows numbered from zero, and has the CRS as WKT under `crs` in its `attrs`,
+            which most pandas operations keep.
+
+        Raises:
+            MissingExtraError: when pandas is not installed. It is also an `ImportError`.
+
+        Examples:
+            - A colour is three columns:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]})
+                >>> records.to_pandas().columns.tolist()  # doctest: +SKIP
+                ['x', 'y', 'z', 'color[0]', 'color[1]', 'color[2]']
+
+                ```
+        """
+        frame = _require_pandas().DataFrame(self.to_columns(), copy=True)
+        if self.crs is not None:
+            frame.attrs["crs"] = self.crs.to_wkt()
+        return frame
+
+    @classmethod
+    def from_pandas(cls, frame: pd.DataFrame, *, crs: CRS | str | int | None = None) -> PointRecords:
+        """Build a table from a pandas data frame, one dimension per column.
+
+        Args:
+            frame: a frame of numbers with columns for `x`, `y` and `z`. The labels are understood as
+                :meth:`from_columns` does. The index is left out.
+            crs: the CRS the coordinates are in; `None` takes the one :meth:`to_pandas` left in `frame.attrs`, if any.
+
+        Returns:
+            The table.
+
+        Raises:
+            ValueError: when the frame does not describe points; see :meth:`from_columns`.
+
+        Examples:
+            - There and back again:
+                ```python
+                >>> records = PointRecords([1.0], [2.0], [3.0], {"color": [[0.5, 0.0, 1.0]]}, crs="EPSG:28992")
+                >>> back = PointRecords.from_pandas(records.to_pandas())  # doctest: +SKIP
+                >>> back.names, back.column("color").tolist(), back.crs.to_epsg()  # doctest: +SKIP
+                (('x', 'y', 'z', 'color'), [[0.5, 0.0, 1.0]], 28992)
+
+                ```
+        """
+        columns = ((str(label), series.to_numpy()) for label, series in frame.items())
+        return cls.from_columns(columns, crs=frame.attrs.get("crs") if crs is None else crs)
 
     def as_dict(self, names: Sequence[str] | None = None) -> dict[str, np.ndarray]:
         """Return the columns as a plain mapping with no missing key.
@@ -966,6 +1169,24 @@ cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
         return {name: self.get(name) for name in names}
 
 
+def _require_pandas() -> Any:
+    """Import pandas, or raise a hint that names the extra.
+
+    Returns:
+        The module.
+
+    Raises:
+        MissingExtraError: when it is not installed.
+    """
+    try:
+        import pandas
+    except ModuleNotFoundError as exc:
+        raise MissingExtraError(
+            "exchanging points with a data frame needs pandas. Install it with: pip install pointclouds[pandas]"
+        ) from exc
+    return pandas
+
+
 def _extra_columns(source: Any) -> dict[str, np.ndarray]:
     """Read the extra (`ExtraBytes`) dimensions a laspy source carries, in file order.
 
@@ -986,10 +1207,10 @@ def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:
     """Return the one CRS the tables share, or raise when they disagree.
 
     `None` (no known SRS) is treated as a distinct value, so joining a table that has a CRS with one that does not
-    is a conflict rather than a silent guess. An empty sequence resolves to `None`.
+    is a conflict rather than a silent guess.
 
     Args:
-        parts: the tables whose CRSs must agree.
+        parts: the tables whose CRSs must agree, at least one.
 
     Returns:
         The shared CRS, or `None`.
@@ -999,16 +1220,9 @@ def _shared_crs(parts: Sequence[PointRecords]) -> CRS | None:
     """
     distinct: list[CRS | None] = []
     for crs in (part.crs for part in parts):
-        if not any(_same_crs(crs, seen) for seen in distinct):
+        if not any(same_crs(crs, seen) for seen in distinct):
             distinct.append(crs)
     if len(distinct) > 1:
         shown = ", ".join("None" if crs is None else crs.to_string() for crs in distinct)
         raise ValueError(f"cannot merge clouds with conflicting CRSs: {{{shown}}}")
-    return distinct[0] if distinct else None
-
-
-def _same_crs(a: CRS | None, b: CRS | None) -> bool:
-    """Whether two CRSs are the same, counting `None` as equal only to `None`."""
-    if a is None or b is None:
-        return a is None and b is None
-    return a == b
+    return distinct[0]
