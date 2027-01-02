@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 
+import laspy
 import numpy as np
 import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError
 from pointclouds.io import _records, ept
 
 EXPECTED_COUNT = 1600
@@ -210,6 +212,12 @@ class TestRejections:
         with pytest.raises(FileNotFoundError, match="ept.json"):
             ept.read_window(tmp_path)
 
+    @pytest.mark.parametrize("bbox", [(0.0, 0.0, float("inf"), 1.0), (-float("inf"), 0.0, 1.0, 1.0)])
+    def test_an_infinite_bbox_is_refused(self, sample_ept, bbox):
+        """The box is compared with octree cubes, so a reader needs real corners; `filter` takes open sides."""
+        with pytest.raises(ValueError, match="corners must be finite"):
+            ept.read_window(sample_ept, bbox=bbox)
+
     def test_a_non_finite_bbox_is_refused(self, sample_ept):
         """`nan`/`inf` corners are rejected before any node is fetched."""
         with pytest.raises(ValueError, match="finite"):
@@ -340,17 +348,78 @@ class TestBinaryDecoderUnits:
         assert arrays["intensity"].dtype == np.uint16
 
     def test_a_schema_dimension_this_package_does_not_map_is_ignored(self):
-        """An EPT dimension with no canonical home (GpsTime) is simply not returned, not an error."""
+        """An EPT dimension with no canonical home (OriginId) is simply not returned, not an error."""
         schema = [
             {"name": "X", "type": "signed", "size": 4, "scale": 1.0, "offset": 0.0},
-            {"name": "GpsTime", "type": "float", "size": 8},
+            {"name": "OriginId", "type": "float", "size": 8},
         ]
-        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("GpsTime", "<f8")]))
+        record = np.array([(3, 123.5)], dtype=np.dtype([("X", "<i4"), ("OriginId", "<f8")]))
 
         arrays = ept._decode_binary(record.tobytes(), schema, ("x",))
 
         assert set(arrays) == {"x"}
         assert arrays["x"].tolist() == [3.0]
+
+
+class TestBinaryDecoderMapsEveryStandardDimension:
+    """A binary node carries whatever its schema declares, exactly as a laszip node does."""
+
+    SCHEMA = [
+        {"name": "X", "type": "float", "size": 8},
+        {"name": "Y", "type": "float", "size": 8},
+        {"name": "Z", "type": "float", "size": 8},
+        {"name": "Intensity", "type": "unsigned", "size": 2},
+        {"name": "ReturnNumber", "type": "unsigned", "size": 1},
+        {"name": "NumberOfReturns", "type": "unsigned", "size": 1},
+        {"name": "Classification", "type": "unsigned", "size": 1},
+        {"name": "UserData", "type": "unsigned", "size": 1},
+        {"name": "PointSourceId", "type": "unsigned", "size": 2},
+        {"name": "GpsTime", "type": "float", "size": 8},
+        {"name": "Red", "type": "unsigned", "size": 2},
+        {"name": "Green", "type": "unsigned", "size": 2},
+        {"name": "Blue", "type": "unsigned", "size": 2},
+        {"name": "Nir", "type": "unsigned", "size": 2},
+    ]
+
+    def _node(self) -> bytes:
+        """Two records with a distinct value in every field, packed the way the schema says."""
+        records = np.zeros(2, dtype=ept._binary_dtype(self.SCHEMA))
+        for offset, entry in enumerate(self.SCHEMA):
+            records[entry["name"]] = [offset + 1, offset + 2]
+        return records.tobytes()
+
+    def test_every_declared_standard_dimension_is_read(self):
+        """No standard dimension the schema declares comes back empty."""
+        requested = _records.resolve(None)
+
+        arrays = ept._decode_binary(self._node(), self.SCHEMA, requested)
+
+        declared = {"x", "y", "z", "intensity", "return_number", "number_of_returns", "classification",
+                    "user_data", "point_source_id", "gps_time", "red", "green", "blue", "nir"}  # fmt: skip
+        assert {name for name in requested if arrays[name].size} == declared
+        assert arrays["gps_time"].tolist() == [10.0, 11.0]
+        assert arrays["point_source_id"].tolist() == [9, 10]
+        assert arrays["nir"].dtype == np.uint16
+
+    def test_infrared_is_read_as_nir(self):
+        """Entwine writes PDAL's names, and PDAL's near-infrared dimension is `Infrared`."""
+        schema = [*self.SCHEMA[:3], {"name": "Infrared", "type": "unsigned", "size": 2}]
+        records = np.zeros(2, dtype=ept._binary_dtype(schema))
+        records["Infrared"] = [500, 600]
+
+        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "nir"))
+
+        assert arrays["nir"].tolist() == [500, 600]
+
+    def test_the_legacy_scan_angle_rank_is_not_mapped_onto_scan_angle(self):
+        """`ScanAngleRank` is in whole degrees; mapping it onto the 0.006-degree `scan_angle` would rescale it."""
+        schema = [*self.SCHEMA[:3], {"name": "ScanAngleRank", "type": "float", "size": 4}]
+        records = np.zeros(1, dtype=ept._binary_dtype(schema))
+        records["ScanAngleRank"] = 12.0
+
+        arrays = ept._decode_binary(records.tobytes(), schema, ("x", "scan_angle"))
+
+        assert arrays["scan_angle"].size == 0
 
 
 class TestUnknownDataType:
@@ -512,3 +581,58 @@ class TestMoreRejections:
         monkeypatch.setattr(builtins, "__import__", blocked)
 
         assert ept.is_ept("s3://bucket/dataset") is False
+
+
+class TestTableShape:
+    """What an EPT window hands `PointCloud`: extras carried, columns kept when empty, nodes that agree."""
+
+    def _laszip_dataset(self, root, *formats):
+        """Write a laszip EPT of one root node plus one child per extra format, each with two points.
+
+        Args:
+            root: the directory to create.
+            *formats: the LAS point format of each node, root first.
+        """
+        (root / "ept-data").mkdir(parents=True)
+        (root / "ept-hierarchy").mkdir()
+        keys = ["0-0-0-0", "1-0-0-0", "1-1-0-0"][: len(formats)]
+        for key, point_format in zip(keys, formats, strict=True):
+            header = laspy.LasHeader(version="1.4", point_format=point_format)
+            header.add_extra_dim(laspy.ExtraBytesParams(name="Amplitude", type="f4"))
+            node = laspy.LasData(header)
+            node.x, node.y, node.z = np.array([1.0, 2.0]), np.array([1.0, 2.0]), np.zeros(2)
+            node["Amplitude"] = np.array([0.5, 1.5], dtype=np.float32)
+            node.write(str(root / "ept-data" / f"{key}.laz"))
+        (root / "ept-hierarchy" / "0-0-0-0.json").write_text(json.dumps(dict.fromkeys(keys, 2)))
+        names = ("X", "Y", "Z", "Intensity")
+        manifest = {
+            "bounds": [0, 0, 0, 8, 8, 8], "points": 2 * len(keys), "span": 128, "version": "1.0.0",
+            "dataType": "laszip", "schema": [{"name": n, "type": "float", "size": 8} for n in names],
+        }  # fmt: skip
+        (root / "ept.json").write_text(json.dumps(manifest))
+        return root
+
+    def test_a_laszip_window_carries_extra_dimensions(self, tmp_path):
+        """An `ExtraBytes` dimension in the nodes reaches the cloud and the raw mapping."""
+        root = self._laszip_dataset(tmp_path / "ds", 6, 6)
+
+        window = PointCloud.read_window(root)
+
+        assert window.attributes["amplitude"].tolist() == [0.5, 1.5, 0.5, 1.5]
+        assert ept.read_window(root)["amplitude"].size == 4
+        assert "amplitude" not in ept.read_window(root, dimensions=("x", "intensity"))
+
+    def test_a_window_that_reaches_no_node_keeps_the_declared_columns(self, sample_ept):
+        """Outside the dataset there are no nodes to read, but the schema still says what the columns are."""
+        window = PointCloud.read_window(sample_ept, bbox=(0.0, 0.0, 1.0, 1.0))
+
+        assert window.count == 0
+        assert set(window.attributes) == {"intensity", "return_number", "classification"}
+        assert window.attributes["classification"].dtype == np.uint8
+
+    def test_nodes_that_declare_different_dimensions_are_refused(self, tmp_path):
+        """One node with colour and one without cannot be joined into aligned columns."""
+        root = self._laszip_dataset(tmp_path / "ds", 6, 7)
+
+        with pytest.raises(MissingDimensionError, match="'red' is present on some clouds but not others"):
+            ept.read_window(root)

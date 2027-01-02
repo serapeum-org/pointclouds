@@ -25,6 +25,9 @@ from typing import NamedTuple
 import numpy as np
 from pyproj import CRS
 
+from pointclouds._crs import as_crs
+from pointclouds.geometry import Surface
+
 __all__ = ["TreeTops", "detect_trees"]
 
 
@@ -60,8 +63,8 @@ def _default_radius(height: float) -> float:
 
 
 def detect_trees(
-    chm: np.ndarray,
-    transform: tuple[float, float, float, float, float, float],
+    chm: np.ndarray | Surface,
+    transform: tuple[float, float, float, float, float, float] | None = None,
     *,
     crs: CRS | str | int | None = None,
     min_height: float = 2.0,
@@ -69,29 +72,31 @@ def detect_trees(
 ) -> TreeTops:
     """Detect individual tree tops on a canopy height model.
 
-    For every cell whose height is at least ``min_height``, a square window is scanned whose half-width is
-    ``radius_fn(height)`` map units (rounded to at least one cell); the cell is reported as a tree top when its
-    height is the maximum within that window. Non-finite (``NaN``) cells are never candidates and are skipped when
+    For every cell whose height is at least `min_height`, a square window is scanned whose half-width is
+    `radius_fn(height)` map units (rounded to at least one cell); the cell is reported as a tree top when its
+    height is the maximum within that window. Non-finite (`NaN`) cells are never candidates and are skipped when
     taking a window's maximum, so a nodata hole neither seeds a spurious top nor suppresses a real neighbour.
 
     Args:
-        chm: the canopy height model as a ``(rows, cols)`` array, in height units (e.g. metres). Mark nodata as
-            ``NaN`` before calling.
-        transform: the CHM's GDAL-style affine 6-tuple ``(x_origin, pixel_width, 0, y_origin, 0, -pixel_height)``
-            - the same shape :func:`pointclouds.ops.grid.to_grid` returns. The cell size used to convert the
-            window half-width from map units to cells is ``abs(pixel_width)``.
-        crs: the CRS the CHM (and so the returned ``x``/``y``) is in, as anything :class:`pyproj.CRS` accepts, or
-            ``None``. It is carried onto the result unchanged; it does not affect which cells are tops.
+        chm: the canopy height model, in height units (e.g. metres), with nodata marked as `NaN`. Either a
+            `(rows, cols)` array, or a :class:`~pointclouds.geometry.Surface` - what
+            :meth:`~pointclouds.points.PointCloud.to_grid` returns - which brings its own transform and CRS.
+        transform: the CHM's GDAL-style affine 6-tuple `(x_origin, pixel_width, 0, y_origin, 0, -pixel_height)`.
+            Required when `chm` is an array; taken from the surface when `chm` is a `Surface`. The cell size
+            used to convert the window half-width from map units to cells is `abs(pixel_width)`.
+        crs: the CRS the CHM (and so the returned `x`/`y`) is in, as anything :class:`pyproj.CRS` accepts, or
+            `None`. It is carried onto the result unchanged; it does not affect which cells are tops. When
+            `chm` is a `Surface` and this is `None`, the surface's own CRS is used.
         min_height: the minimum canopy height for a cell to be a candidate tree top.
         radius_fn: a callable mapping a cell's height to the window half-width in map units; defaults to
-            ``0.5 + 0.05 * height`` (Popescu & Wynne 2004).
+            `0.5 + 0.05 * height` (Popescu & Wynne 2004).
 
     Returns:
-        A :class:`TreeTops` of parallel arrays - row, col, height, x, y - plus the ``crs``. Empty (every array of
-        length ``0``) when no cell clears ``min_height`` as a window maximum.
+        A :class:`TreeTops` of parallel arrays - row, col, height, x, y - plus the `crs`. Empty (every array of
+        length `0`) when no cell clears `min_height` as a window maximum.
 
     Raises:
-        ValueError: when ``chm`` is not two-dimensional.
+        ValueError: when `chm` is not two-dimensional, or is an array and no `transform` is given.
 
     Examples:
         >>> import numpy as np
@@ -100,12 +105,25 @@ def detect_trees(
         >>> tops = detect_trees(chm, transform, min_height=2.0)
         >>> tops.row.tolist(), tops.col.tolist(), tops.height.tolist()
         ([1], [1], [10.0])
+
+        A gridded surface is passed as it is, with no transform to repeat:
+
+        >>> from pointclouds.geometry import Surface
+        >>> detect_trees(Surface(chm, transform, None), min_height=2.0).x.tolist()
+        [1.5]
     """
+    if isinstance(chm, Surface):
+        # A Surface is itself a 3-tuple, so it must be taken apart before np.asarray sees it.
+        transform = chm.transform if transform is None else transform
+        crs = chm.crs if crs is None else crs
+        chm = chm.array
+    if transform is None:
+        raise ValueError("transform is required when chm is an array; pass the CHM's geotransform, or a Surface")
     chm = np.asarray(chm, dtype=np.float64)
     if chm.ndim != 2:
         raise ValueError(f"chm must be a 2-D (rows, cols) array; got shape {chm.shape}")
     radius_fn = _default_radius if radius_fn is None else radius_fn
-    resolved_crs = CRS.from_user_input(crs) if crs is not None else None
+    resolved_crs = as_crs(crs)
 
     rows, cols = chm.shape
     cell_size = abs(float(transform[1]))

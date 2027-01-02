@@ -11,6 +11,8 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.geometry import Surface
+from pointclouds.ops.merge import merge_arrays
 
 
 @pytest.fixture
@@ -52,8 +54,27 @@ class TestFilter:
 
     def test_a_malformed_bbox_is_refused(self, attributed_cloud):
         """A bbox whose min exceeds its max is refused rather than silently emptied."""
-        with pytest.raises(ValueError, match="min <= max"):
+        with pytest.raises(ValueError, match="bbox is inverted"):
             attributed_cloud.filter(bbox=(2.0, 0.0, 1.0, 1.0))
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_an_infinite_edge_leaves_that_side_open(self, attributed_cloud, operation):
+        """`inf` is the way to say "everything east of 1"; it must keep working."""
+        kept = getattr(attributed_cloud, operation)(bbox=(1.0, -np.inf, np.inf, np.inf))
+
+        assert kept.x.tolist() == [1.0, 2.0, 3.0]
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_a_nan_bbox_is_refused(self, attributed_cloud, operation):
+        """A NaN corner is rejected, not answered with a silently empty cloud."""
+        with pytest.raises(ValueError, match="must not be NaN"):
+            getattr(attributed_cloud, operation)(bbox=(float("nan"), 0.0, 1.0, 1.0))
+
+    @pytest.mark.parametrize("operation", ["filter", "clip"])
+    def test_a_bbox_of_the_wrong_length_is_refused(self, attributed_cloud, operation):
+        """Three values get the package's own message, not Python's unpacking error."""
+        with pytest.raises(ValueError, match=r"bbox must be \(xmin, ymin, xmax, ymax\); got 3 value"):
+            getattr(attributed_cloud, operation)(bbox=(0.0, 0.0, 1.0))
 
     def test_criteria_are_anded_together(self, attributed_cloud):
         """Each criterion narrows the result; here class 2 AND return number 2 leaves one point."""
@@ -85,6 +106,19 @@ class TestFilter:
 
         with pytest.raises(ValueError, match="carries no classification"):
             cloud.filter(classification=2)
+
+    def test_filtering_an_empty_selection_stays_empty(self, attributed_cloud):
+        """An attribute filter after a selection that matched nothing gives an empty cloud, not an error."""
+        nothing = attributed_cloud.clip(bbox=(500.0, 500.0, 600.0, 600.0))
+
+        assert len(nothing.filter(classification=2)) == 0
+
+    def test_filtering_an_empty_window_stays_empty(self, sample_copc):
+        """A windowed read that selects no point can still be filtered - the order a viewer applies them in."""
+        window = PointCloud.read_file(sample_copc, bbox=(155000.31, 463000.31, 155000.32, 463000.32))
+
+        assert window.count == 0
+        assert window.filter(classification=[2]).count == 0
 
     def test_the_original_is_untouched(self, attributed_cloud):
         """Filtering never mutates in place."""
@@ -482,6 +516,41 @@ class TestToGrid:
         assert array.sum() == 1.0
 
 
+class TestToGridReturnsASurface:
+    """`to_grid` returns a `Surface`, which is still the three-value tuple callers unpack."""
+
+    def test_the_result_is_a_surface_and_a_tuple(self, grid_cloud):
+        """The named type and the old shape, at once."""
+        result = grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0))
+
+        assert isinstance(result, Surface)
+        assert isinstance(result, tuple)
+        assert len(result) == 3
+
+    def test_the_fields_are_the_three_unpacked_values(self, grid_cloud):
+        """`array`, `transform` and `crs` are exactly what unpacking gives."""
+        result = grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0))
+        array, transform, crs = result
+
+        assert result.array is array
+        assert result.transform == transform == (0.0, 1.0, 0.0, 2.0, 0.0, -1.0)
+        assert result.crs is crs
+
+    def test_the_surface_can_be_sampled_at_the_points_it_was_built_from(self, grid_cloud):
+        """Each point reads back the value of its own cell under a `max` grid of one point per cell."""
+        cloud = PointCloud(x=np.array([0.5, 1.5]), y=np.array([0.5, 0.5]), z=np.array([10.0, 20.0]))
+
+        surface = cloud.to_grid(cell_size=1.0, aggregate="max", bounds=(0.0, 0.0, 2.0, 1.0))
+
+        assert surface.sample(cloud.x, cloud.y).tolist() == [10.0, 20.0]
+
+    def test_the_module_function_returns_a_surface_too(self, grid_cloud):
+        """`ops.grid.to_grid` and the method return the same type."""
+        from pointclouds.ops.grid import to_grid
+
+        assert isinstance(to_grid(grid_cloud, cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0)), Surface)
+
+
 class TestToGridInterpolation:
     """The spatial-interpolation aggregates (nn / tin / rbf) evaluate at cell centres, from every point.
 
@@ -605,3 +674,16 @@ class TestToGridInterpolation:
         for aggregate in ("nn", "tin", "rbf"):
             array, _, _ = empty.to_grid(cell_size=1.0, aggregate=aggregate, bounds=(0.0, 0.0, 2.0, 2.0))
             assert np.isnan(array).all()
+
+
+class TestMergeArrays:
+    """`merge_arrays`, the plain-array form of a merge."""
+
+    def test_it_returns_constructor_keywords_for_the_merged_cloud(self, attributed_cloud):
+        """The mapping splats into `PointCloud` and gives what `PointCloud.merge` gives."""
+        arrays = merge_arrays([attributed_cloud, attributed_cloud])
+        rebuilt, merged = PointCloud(**arrays), PointCloud.merge([attributed_cloud, attributed_cloud])
+
+        assert list(arrays) == ["x", "y", "z", "crs", "intensity", "return_number", "classification"]
+        assert rebuilt.crs == merged.crs
+        assert np.array_equal(rebuilt.to_structured(), merged.to_structured())

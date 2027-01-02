@@ -8,6 +8,7 @@ acceptance criterion.
 
 from __future__ import annotations
 
+import laspy
 import numpy as np
 import pytest
 
@@ -168,6 +169,77 @@ class TestStreaming:
         assert [c["x"].size for c in chunks] == [20, 20, 10]
         np.testing.assert_allclose(np.concatenate([c["x"] for c in chunks]), cloud.x)
 
+    def test_an_empty_coloured_cloud_keeps_a_format_with_colour(self, tmp_path):
+        """A zero-point result that has RGB columns is written to point format 7, so the columns survive."""
+        cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), red=[1], green=[2], blue=[3])
+        nothing = cloud.clip(bbox=(5.0, 5.0, 6.0, 6.0))
+
+        header = las.read_header(nothing.to_file(tmp_path / "nothing.laz"))
+
+        assert (header.count, header.point_format) == (0, 7)
+
+    def test_an_out_of_range_field_raises_instead_of_wrapping(self, tmp_path):
+        """`las.write` hands values over uncast: 257 in the 4-bit return field is an error, not a wrapped 1."""
+        with pytest.raises(OverflowError):
+            las.write(tmp_path / "a.las", np.zeros(1), np.zeros(1), np.zeros(1), attributes={"return_number": [257]})
+
+    def test_chunks_carry_extra_dimensions_like_a_whole_read(self, tmp_path):
+        """The same file gives the same columns whether it is read whole or streamed."""
+        amplitude = np.linspace(0, 1, 50).astype(np.float32)
+        cloud = PointCloud(x=np.arange(50.0), y=np.zeros(50), z=np.zeros(50), amplitude=amplitude)
+        out = cloud.to_file(tmp_path / "extra.laz")
+
+        chunks = list(PointCloud.iter_chunks(out, 20))
+        raw = list(las.read_points_chunked(out, 20))
+
+        whole = PointCloud.read_file(out)
+        assert all(set(chunk.attributes) == set(whole.attributes) for chunk in chunks)
+        assert np.concatenate([chunk.attributes["amplitude"] for chunk in chunks]).tolist() == amplitude.tolist()
+        assert np.concatenate([arrays["amplitude"] for arrays in raw]).dtype == np.float32
+
+    @pytest.mark.parametrize("stored", ["Amplitude", "HeightAboveGround", "amplitude"])
+    def test_an_extra_is_read_whatever_its_case(self, tmp_path, stored):
+        """laspy matches names case-sensitively, so the lookup must use the file's own spelling.
+
+        The file is written by laspy, not by this package, which would lower-case the name on the way out.
+        """
+        header = laspy.LasHeader(version="1.4", point_format=6)
+        header.add_extra_dim(laspy.ExtraBytesParams(name=stored, type="f4"))
+        source = laspy.LasData(header)
+        source.x, source.y, source.z = np.arange(3.0), np.zeros(3), np.zeros(3)
+        source[stored] = np.array([1.5, 2.5, 3.5], dtype=np.float32)
+        path = tmp_path / "foreign.laz"
+        source.write(str(path))
+
+        key = stored.lower()
+        assert PointCloud.read_file(path).attributes[key].tolist() == [1.5, 2.5, 3.5]
+        assert las.read_points(path)[key].tolist() == [1.5, 2.5, 3.5]
+        assert [chunk.attributes[key].tolist() for chunk in PointCloud.iter_chunks(path, 2)] == [[1.5, 2.5], [3.5]]
+
+    def test_an_extra_spelt_like_a_missing_standard_field_feeds_it(self, tmp_path):
+        """Format 6 has no colour, so an extra stored as `Red` is the file's red channel, cast to its dtype."""
+        header = laspy.LasHeader(version="1.4", point_format=6)
+        header.add_extra_dim(laspy.ExtraBytesParams(name="Red", type="u4"))
+        source = laspy.LasData(header)
+        source.x = np.arange(2.0)
+        source["Red"] = np.array([7, 8], dtype=np.uint32)
+        path = tmp_path / "red.las"
+        source.write(str(path))
+
+        cloud = PointCloud.read_file(path)
+
+        assert cloud.red.tolist() == [7, 8]
+        assert cloud.red.dtype == np.uint16
+
+    def test_a_dimension_list_streams_exactly_those_dimensions(self, tmp_path):
+        """Naming dimensions opts out of the extras, as it does for a whole read."""
+        cloud = PointCloud(x=np.arange(5.0), y=np.zeros(5), z=np.zeros(5), amplitude=np.zeros(5))
+        out = cloud.to_file(tmp_path / "extra.laz")
+
+        (arrays,) = las.read_points_chunked(out, 20, dimensions=("x", "intensity"))
+
+        assert list(arrays) == ["x", "intensity"]
+
     def test_iter_chunks_yields_clouds_with_the_crs(self, tmp_path):
         """`PointCloud.iter_chunks` yields eager clouds carrying the file's CRS."""
         out = _rich_cloud(50).to_file(tmp_path / "stream.laz")
@@ -177,6 +249,14 @@ class TestStreaming:
         assert [len(c) for c in clouds] == [20, 20, 10]
         assert all(c.crs.to_epsg() == 28992 for c in clouds)
         assert all(c.loaded for c in clouds)
+
+    def test_iter_chunks_coerces_an_integer_crs_override(self, tmp_path):
+        """A CRS override given as an integer code reaches every chunk as a `CRS`."""
+        out = _rich_cloud(30).to_file(tmp_path / "stream.laz")
+
+        clouds = list(PointCloud.iter_chunks(out, 20, crs=4326))
+
+        assert all(c.crs.to_epsg() == 4326 for c in clouds)
 
     def test_a_non_positive_chunk_size_is_refused(self, tmp_path):
         """Zero or negative points-per-iteration has no meaning."""

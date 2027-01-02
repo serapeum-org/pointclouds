@@ -7,13 +7,24 @@ installing on platforms pyramids has no wheel for - which is the whole reason th
 
 from __future__ import annotations
 
+import ast
 import builtins
 import importlib
+import sys
+from pathlib import Path
 
 import pytest
 
+import pointclouds
+
 _CORE_MODULES = [
     "pointclouds",
+    "pointclouds._crs",
+    "pointclouds.errors",
+    "pointclouds.schema",
+    "pointclouds.geometry",
+    "pointclouds.index",
+    "pointclouds.records",
     "pointclouds.points",
     "pointclouds.io.las",
     "pointclouds.io.copc",
@@ -24,6 +35,8 @@ _CORE_MODULES = [
     "pointclouds.ops.decimate",
     "pointclouds.ops.clip",
     "pointclouds.ops.merge",
+    "pointclouds.ops.triangulate",
+    "pointclouds.ops.boundary",
     "pointclouds.classify",
     "pointclouds.classify.ground",
     "pointclouds.classify.trees",
@@ -31,8 +44,29 @@ _CORE_MODULES = [
 ]
 
 
+@pytest.fixture
+def fresh_package():
+    """Import the package from scratch inside the test, then put the session's own modules back.
+
+    The check below has to *execute* each module's imports with pyramids blocked, which means importing it anew.
+    Reloading the live modules would do that too, but a reload rebuilds every class in place: the suite would then
+    hold two `PointCloud` classes, two copies of each exception, and so on, and any later `isinstance` or
+    `pytest.raises` comparing one against the other fails for a reason that has nothing to do with the test. So
+    the live modules are set aside, the test imports fresh copies, and the originals are restored afterwards.
+    """
+    saved = {name: module for name, module in sys.modules.items() if name.split(".")[0] == "pointclouds"}
+    for name in saved:
+        del sys.modules[name]
+    try:
+        yield
+    finally:
+        for name in [name for name in sys.modules if name.split(".")[0] == "pointclouds"]:
+            del sys.modules[name]
+        sys.modules.update(saved)
+
+
 @pytest.mark.parametrize("name", _CORE_MODULES)
-def test_core_module_imports_without_gis(name, monkeypatch):
+def test_core_module_imports_without_gis(name, monkeypatch, fresh_package):
     """Each core module imports even when pyramids/osgeo are unavailable."""
     real_import = builtins.__import__
 
@@ -43,7 +77,119 @@ def test_core_module_imports_without_gis(name, monkeypatch):
         return real_import(mod, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", _blocked)
-    importlib.reload(importlib.import_module(name))
+    module = importlib.import_module(name)
+
+    assert module.__name__ == name
+
+
+def test_the_fresh_import_does_not_replace_the_session_modules():
+    """After the import checks, the classes the suite imported at collection are still the live ones."""
+    from pointclouds import points
+
+    assert points.PointCloud is pointclouds.PointCloud
+    assert sys.modules["pointclouds"] is pointclouds
+
+
+#: The engine packages. They sit below the `PointCloud` facade, so they may not import it: the facade imports
+#: them, and an import the other way round is a cycle that only works by accident of import order.
+_ENGINE_PACKAGES = ("io", "ops", "classify")
+
+#: The modules an engine must not import at run time.
+_FACADE_MODULES = ("pointclouds.points",)
+
+
+def _runtime_imports(source: str) -> set[str]:
+    """Return the modules a source file imports at run time.
+
+    An import under `if TYPE_CHECKING:` is for the type checker only and never executes, so it is skipped; that
+    is how an engine may name `PointCloud` in a signature without depending on it. Every other import counts,
+    including one inside a function body.
+
+    Args:
+        source: the text of a Python module.
+
+    Returns:
+        The dotted names imported: `a.b` for `import a.b`, and both `a` and `a.b` for `from a import b`, since
+        `b` may be a submodule.
+    """
+    found: set[str] = set()
+
+    def visit(node: ast.AST) -> None:
+        if isinstance(node, ast.If):
+            test = node.test
+            name = test.id if isinstance(test, ast.Name) else getattr(test, "attr", None)
+            if name == "TYPE_CHECKING":
+                for child in node.orelse:
+                    visit(child)
+                return
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+            found.update(f"{node.module}.{alias.name}" for alias in node.names)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    visit(ast.parse(source))
+    return found
+
+
+def test_runtime_imports_skips_type_checking_blocks_only():
+    """The scanner sees a real import, a function-level import and an `else` branch, but not a typing-only one."""
+    source = (
+        "from typing import TYPE_CHECKING\n"
+        "import numpy as np\n"
+        "if TYPE_CHECKING:\n"
+        "    from pointclouds.points import PointCloud\n"
+        "else:\n"
+        "    import fallback\n"
+        "def later():\n"
+        "    from pointclouds import points\n"
+    )
+
+    found = _runtime_imports(source)
+
+    assert {"numpy", "fallback", "pointclouds.points"} <= found, "the function-level import is a run-time import"
+    assert _runtime_imports(source.replace("def later():\n    from pointclouds import points\n", "")) == {
+        "typing",
+        "typing.TYPE_CHECKING",
+        "numpy",
+        "fallback",
+    }
+
+
+def test_engines_do_not_import_the_facade_at_run_time():
+    """No module under `io/`, `ops/` or `classify/` imports `pointclouds.points` when it runs.
+
+    The layers are one-way: the facade composes the engines. An engine that needs the facade's type for a
+    signature imports it under `if TYPE_CHECKING:`, which this check allows.
+    """
+    root = Path(pointclouds.__file__).parent
+    offenders = {
+        str(path.relative_to(root)): sorted(_runtime_imports(path.read_text(encoding="utf-8")) & set(_FACADE_MODULES))
+        for package in _ENGINE_PACKAGES
+        for path in sorted((root / package).rglob("*.py"))
+    }
+
+    assert {name: hits for name, hits in offenders.items() if hits} == {}
+
+
+def test_operations_and_classifiers_do_not_import_the_io_layer():
+    """Nothing under `ops/` or `classify/` imports `pointclouds.io`.
+
+    Operations work on point data, not on files. The one thing they used to take from the I/O layer was the
+    dimension table, which now lives in `pointclouds.schema`, below both.
+    """
+    root = Path(pointclouds.__file__).parent
+    offenders = {
+        str(path.relative_to(root)): sorted(
+            name for name in _runtime_imports(path.read_text(encoding="utf-8")) if name.startswith("pointclouds.io")
+        )
+        for package in ("ops", "classify")
+        for path in sorted((root / package).rglob("*.py"))
+    }
+
+    assert {name: hits for name, hits in offenders.items() if hits} == {}
 
 
 def test_to_array_core_path(tiny_cloud):

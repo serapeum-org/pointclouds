@@ -1,27 +1,27 @@
 """EPT (Entwine Point Tile) spatially-indexed windowed reads: a bounding box, or a coarser level of detail.
 
 Where COPC packs an octree into a single LAZ file (:mod:`pointclouds.io.copc`), EPT spreads the same idea across
-a **directory tree**: an ``ept.json`` manifest, a ``ept-hierarchy/`` of octree index pages, and a ``ept-data/``
+a **directory tree**: an `ept.json` manifest, a `ept-hierarchy/` of octree index pages, and a `ept-data/`
 of one file per node. That shape is what a windowed read exploits - given a bounding box, only the nodes whose
 octree cube overlaps it are fetched; given a target resolution, only the shallow octree depths are visited. The
 alternative, reading every node and masking, defeats the point of the tiling.
 
-``laspy`` has no EPT reader, so this module walks the tree itself:
+`laspy` has no EPT reader, so this module walks the tree itself:
 
-- :func:`read_header` reads ``ept.json`` alone - ``count`` / ``bounds`` / ``crs`` / ``span`` - touching no node
+- :func:`read_header` reads `ept.json` alone - `count` / `bounds` / `crs` / `span` - touching no node
   data, the same header-first contract the LAS and COPC engines keep.
-- :func:`read_window` selects nodes from the hierarchy, fetches and decodes each, and returns record arrays
-  under the contract in :mod:`pointclouds.io._records`, so an EPT window maps onto
+- :func:`read_window` selects nodes from the hierarchy, fetches and decodes each, and returns record arrays taken
+  from the point table every reader builds (:class:`pointclouds.records.PointRecords`), so an EPT window maps onto
   :class:`~pointclouds.points.PointCloud` exactly as every other read does.
 
-**Data types.** EPT stores each node as ``laszip`` (a standalone LAZ, read with ``laspy``), ``binary`` (the
-schema's dimensions packed little-endian, read with ``numpy``), or ``zstandard`` (binary under zstd framing).
-The first two are supported; ``zstandard`` raises a clear error naming what is missing, rather than returning
+**Data types.** EPT stores each node as `laszip` (a standalone LAZ, read with `laspy`), `binary` (the
+schema's dimensions packed little-endian, read with `numpy`), or `zstandard` (binary under zstd framing).
+The first two are supported; `zstandard` raises a clear error naming what is missing, rather than returning
 wrong data.
 
-**Local and remote.** A source may be a path to an ``ept.json`` or to the directory holding it, or an
-``http(s)://`` / ``s3://`` URL to either. Remote access goes through ``fsspec`` behind the ``[cloud]`` extra;
-the core imports with ``numpy`` / ``laspy`` / ``pyproj`` alone and never touches GDAL. A node's data is fetched
+**Local and remote.** A source may be a path to an `ept.json` or to the directory holding it, or an
+`http(s)://` / `s3://` URL to either. Remote access goes through `fsspec` behind the `[cloud]` extra;
+the core imports with `numpy` / `laspy` / `pyproj` alone and never touches GDAL. A node's data is fetched
 through one indirection (:class:`_Store`), so the local and remote paths differ only in how bytes are read.
 """
 
@@ -39,20 +39,35 @@ import laspy
 import numpy as np
 from pyproj import CRS
 
-from pointclouds.io import _records
+from pointclouds.errors import MissingExtraError
+from pointclouds.geometry import BBox
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 __all__ = ["EptInfo", "is_ept", "read_header", "read_window"]
 
-#: EPT schema dimension names (case-insensitive) mapped onto this package's canonical lower-case names. A name
-#: EPT carries but this package does not map (``Red``, ``GpsTime``, ...) is simply not read.
-_SCHEMA_ALIASES: dict[str, str] = {
-    "x": "x",
-    "y": "y",
-    "z": "z",
-    "intensity": "intensity",
-    "classification": "classification",
-    "returnnumber": "return_number",
-}
+#: The one standard dimension an EPT schema name is never mapped onto. EPT spells a dimension in PascalCase
+#: (`ReturnNumber`, `GpsTime`) where this package uses snake_case, and
+#: :meth:`pointclouds.schema.Schema.from_external` bridges the two for every standard dimension - so a dimension
+#: added to the standard table is read here without a second list to keep in step. `scan_angle` is the exception:
+#: EPT's angle dimension is PDAL's `ScanAngleRank`, in whole degrees, while this package's `scan_angle` is the LAS
+#: 1.4 field in 0.006-degree increments, and reading one as the other would silently rescale it.
+_UNMAPPED = frozenset({"scan_angle"})
+
+
+def _canonical_name(schema_name: str) -> str | None:
+    """Map an EPT schema dimension name onto this package's canonical name.
+
+    Args:
+        schema_name: the `name` of an entry in the manifest's `schema`, e.g. `"ReturnNumber"`.
+
+    Returns:
+        The canonical name (`"return_number"`), or `None` for a dimension with no canonical home - it is then
+        simply not read.
+    """
+    canonical = STANDARD.from_external(schema_name)
+    return None if canonical in _UNMAPPED else canonical
+
 
 #: NumPy dtype for each EPT schema ``{type, size}`` pair. EPT types are ``signed`` / ``unsigned`` / ``float``.
 _NUMPY_TYPES: dict[tuple[str, int], type] = {
@@ -125,21 +140,21 @@ def _store(source: Source) -> _Store:
     """Resolve a source to a :class:`_Store` rooted at the dataset directory.
 
     Args:
-        source: a path or URL to an ``ept.json`` or to the directory containing it.
+        source: a path or URL to an `ept.json` or to the directory containing it.
 
     Returns:
         A store whose root is the dataset directory.
 
     Raises:
-        FileNotFoundError: when a local path has no ``ept.json``.
-        ModuleNotFoundError: when a remote URL is given but the ``[cloud]`` extra is not installed.
+        FileNotFoundError: when a local path has no `ept.json`.
+        MissingExtraError: when a remote URL is given but the `[cloud]` extra is not installed.
     """
     text = str(source)
     if "://" in text:
         try:
             import fsspec
         except ModuleNotFoundError as exc:  # pragma: no cover - environment-specific
-            raise ModuleNotFoundError(
+            raise MissingExtraError(
                 "reading a remote EPT needs the optional cloud stack (fsspec). Install it with: "
                 "pip install pointclouds[cloud]"
             ) from exc
@@ -298,8 +313,8 @@ class _Cube:
         Returns:
             ``True`` if the footprints intersect (touching edges count).
         """
-        xmin, ymin, xmax, ymax = bbox
-        return not (self.maxs[0] < xmin or self.mins[0] > xmax or self.maxs[1] < ymin or self.mins[1] > ymax)
+        footprint = BBox(self.mins[0], self.mins[1], self.maxs[0], self.maxs[1])
+        return footprint.intersects(bbox)
 
 
 def _root_cube(manifest: dict[str, Any]) -> _Cube:
@@ -417,19 +432,6 @@ def _select_nodes(
     return selected
 
 
-def _decode_laszip(data: bytes, requested: tuple[str, ...]) -> dict[str, np.ndarray]:
-    """Decode a ``laszip`` node (a standalone LAZ) into the requested record arrays.
-
-    Args:
-        data: the node file's bytes.
-        requested: the resolved canonical dimension names.
-
-    Returns:
-        A record mapping, via the shared :func:`pointclouds.io._records.extract`.
-    """
-    return _records.extract(laspy.read(io.BytesIO(data)), requested)
-
-
 def _binary_dtype(schema: list[dict[str, Any]]) -> np.dtype:
     """Build the structured dtype a ``binary`` node is packed as, from the EPT schema.
 
@@ -467,16 +469,15 @@ def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[s
     # canonical name -> the schema entry that feeds it (first match wins).
     by_canonical: dict[str, dict[str, Any]] = {}
     for entry in schema:
-        canonical = _SCHEMA_ALIASES.get(str(entry["name"]).lower())
+        canonical = _canonical_name(str(entry["name"]))
         if canonical is not None:
             by_canonical.setdefault(canonical, entry)
 
     arrays: dict[str, np.ndarray] = {}
     for name in requested:
-        dtype = _records.CANONICAL[name]
         feed = by_canonical.get(name)
         if feed is None:
-            arrays[name] = np.empty(0, dtype=dtype)
+            arrays[name] = STANDARD.empty(name)
             continue
         column = records[str(feed["name"])]
         scale, offset = feed.get("scale"), feed.get("offset")
@@ -484,32 +485,41 @@ def _decode_binary(data: bytes, schema: list[dict[str, Any]], requested: tuple[s
             factor = float(scale) if scale is not None else 1.0
             shift = float(offset) if offset is not None else 0.0
             column = column * factor + shift
-        arrays[name] = np.array(column, dtype=dtype, copy=True)
+        arrays[name] = np.array(column, dtype=STANDARD[name].dtype, copy=True)
     return arrays
 
 
 def _decode(
-    data: bytes, data_type: str, schema: list[dict[str, Any]], requested: tuple[str, ...]
-) -> dict[str, np.ndarray]:
-    """Decode one node's bytes according to the dataset's ``dataType``.
+    data: bytes,
+    data_type: str,
+    schema: list[dict[str, Any]],
+    requested: tuple[str, ...],
+    *,
+    extras: bool = False,
+    crs: CRS | None = None,
+) -> PointRecords:
+    """Decode one node's bytes according to the dataset's `dataType`.
 
     Args:
         data: the node file's bytes.
-        data_type: the manifest's ``dataType`` - ``"laszip"`` or ``"binary"``.
-        schema: the manifest's ``schema`` (used by the binary path).
+        data_type: the manifest's `dataType` - `"laszip"` or `"binary"`.
+        schema: the manifest's `schema` (used by the binary path).
         requested: the resolved canonical dimension names.
+        extras: whether a laszip node's `ExtraBytes` dimensions are read too.
+        crs: the dataset's CRS, to attach to the table.
 
     Returns:
-        A record mapping for that node.
+        The node's points.
 
     Raises:
-        NotImplementedError: for ``"zstandard"`` - recognised but not decoded here.
+        NotImplementedError: for `"zstandard"` - recognised but not decoded here.
         ValueError: for an unknown data type.
     """
-    if data_type == "laszip":
-        return _decode_laszip(data, requested)
+    if data_type == "laszip":  # a standalone LAZ file per node
+        return PointRecords.from_laspy(laspy.read(io.BytesIO(data)), requested, extras=extras, crs=crs)
     if data_type == "binary":
-        return _decode_binary(data, schema, requested)
+        needed = tuple(dict.fromkeys(("x", "y", "z", *requested)))  # a table needs its coordinates
+        return PointRecords.from_mapping(_decode_binary(data, schema, needed), crs=crs)
     if data_type == "zstandard":
         raise NotImplementedError(
             "EPT 'zstandard' node encoding is not supported yet; re-export the dataset as 'laszip' or 'binary'"
@@ -529,38 +539,20 @@ def _node_extension(data_type: str) -> str:
     return "laz" if data_type == "laszip" else "bin"
 
 
-def _concatenate(parts: list[dict[str, np.ndarray]], requested: tuple[str, ...]) -> dict[str, np.ndarray]:
-    """Join per-node record mappings into one, preserving the no-missing-key contract.
+def _no_points(schema: list[dict[str, Any]], requested: tuple[str, ...], crs: CRS | None) -> PointRecords:
+    """Return the table for a window that reaches no node: zero rows, with the columns the schema declares.
 
     Args:
-        parts: one record mapping per node read.
+        schema: the manifest's `schema`.
         requested: the resolved canonical dimension names.
+        crs: the dataset's CRS.
 
     Returns:
-        A single mapping, each dimension the concatenation of that dimension across nodes. An empty selection
-        gives zero-length arrays throughout.
+        An empty table holding a column for each requested dimension the dataset carries.
     """
-    if not parts:
-        return {name: np.empty(0, dtype=_records.CANONICAL[name]) for name in requested}
-    return {name: np.concatenate([part[name] for part in parts]) for name in requested}
-
-
-def _check_bbox(bbox: tuple[float, float, float, float]) -> None:
-    """Validate a bounding box's shape, finiteness and orientation. Needs no dataset, so it runs before any read.
-
-    Args:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the dataset's CRS.
-
-    Raises:
-        ValueError: when ``bbox`` is not four numbers, holds a non-finite value, or either axis is inverted.
-    """
-    if len(bbox) != 4:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax); got {len(bbox)} value(s): {bbox!r}")
-    xmin, ymin, xmax, ymax = (float(value) for value in bbox)
-    if not all(math.isfinite(value) for value in (xmin, ymin, xmax, ymax)):
-        raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox is inverted: (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
+    declared = {_canonical_name(str(entry["name"])) for entry in schema}
+    columns = {name: STANDARD.empty(name) for name in requested if name in declared}
+    return PointRecords.from_mapping({"x": [], "y": [], "z": [], **columns}, crs=crs)
 
 
 def read_window(
@@ -577,18 +569,18 @@ def read_window(
     pass a window.
 
     Args:
-        source: a path or URL to an ``ept.json`` or its directory.
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the dataset's CRS. Only nodes whose octree cube overlaps the box
+        source: a path or URL to an `ept.json` or its directory.
+        bbox: `(xmin, ymin, xmax, ymax)` in the dataset's CRS. Only nodes whose octree cube overlaps the box
             are fetched, and the points are then clipped exactly to the box, to the float edge. 2-D: the full z
             range is kept.
         resolution: target point spacing in CRS units, measured against :attr:`EptInfo.span`. The octree is
             visited only to the depth that satisfies it, so a wide view stays cheap. Mutually exclusive with
-            ``depth``.
-        depth: an explicit maximum octree depth (``0`` is the root), inclusive, when a caller would rather name
-            a depth than a spacing. Mutually exclusive with ``resolution``.
-        dimensions: dimension names to return, case-insensitive. ``None`` returns every dimension the package
-            maps onto a :class:`~pointclouds.points.PointCloud` field. Selects what comes back, not what is
-            decoded.
+            `depth`.
+        depth: an explicit maximum octree depth (`0` is the root), inclusive, when a caller would rather name
+            a depth than a spacing. Mutually exclusive with `resolution`.
+        dimensions: dimension names to return, case-insensitive. `None` returns every dimension the package
+            maps onto a :class:`~pointclouds.points.PointCloud` field, plus - for `laszip` nodes - every
+            extra/`ExtraBytes` dimension they carry. Selects what comes back, not what is decoded.
 
     Returns:
         A mapping of lower-case dimension name to array, under the same contract as every other reader: a
@@ -596,12 +588,12 @@ def read_window(
         that selects nothing gives zero-length arrays throughout.
 
     Raises:
-        FileNotFoundError: when there is no ``ept.json`` at the source.
-        ModuleNotFoundError: for a remote URL without the ``[cloud]`` extra.
-        ValueError: when ``bbox`` is malformed, non-finite or inverted; when ``resolution`` is not positive and
-            finite; when ``depth`` is negative; or when ``resolution`` and ``depth`` are both given.
+        FileNotFoundError: when there is no `ept.json` at the source.
+        ModuleNotFoundError: for a remote URL without the `[cloud]` extra.
+        ValueError: when `bbox` is malformed, non-finite or inverted; when `resolution` is not positive and
+            finite; when `depth` is negative; or when `resolution` and `depth` are both given.
         KeyError: when a requested dimension is not one this package reads.
-        NotImplementedError: when the dataset's ``dataType`` is ``"zstandard"``.
+        NotImplementedError: when the dataset's `dataType` is `"zstandard"`.
 
     Examples:
         >>> arrays = read_window(  # doctest: +SKIP
@@ -613,7 +605,8 @@ def read_window(
     requested = _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
     store = _store(source)
     manifest = _read_manifest(store)
-    return _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, requested=requested)
+    records = _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, dimensions=dimensions)
+    return records.as_dict(None if dimensions is None else requested)
 
 
 def _validate_window(
@@ -647,8 +640,9 @@ def _validate_window(
     if depth is not None and (isinstance(depth, bool) or not isinstance(depth, int) or depth < 0):
         raise ValueError(f"depth must be a non-negative octree depth; got {depth!r}")
     if bbox is not None:
-        _check_bbox(bbox)
-    return _records.resolve(dimensions)
+        # Validates shape, finiteness and orientation; needs no dataset, so it runs before any read
+        BBox.of(bbox, finite=True)
+    return STANDARD.resolve(dimensions)
 
 
 def _window_from(
@@ -658,67 +652,83 @@ def _window_from(
     bbox: tuple[float, float, float, float] | None,
     resolution: float | None,
     depth: int | None,
-    requested: tuple[str, ...],
-) -> dict[str, np.ndarray]:
+    dimensions: tuple[str, ...] | None,
+    crs: CRS | None = None,
+) -> PointRecords:
     """Run a window against an already-loaded store and manifest, with pre-validated arguments.
 
-    Shared by :func:`read_window` and :func:`_read_window_with_crs`; both call :func:`_validate_window` first,
-    so this does no validation.
+    Shared by :func:`read_window` and :func:`_read_records`; both call :func:`_validate_window` first, so this
+    does no validation.
 
     Args:
         store: the dataset store.
-        manifest: the parsed ``ept.json``.
+        manifest: the parsed `ept.json`.
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         depth: see :func:`read_window`.
-        requested: the resolved dimension names from :func:`_validate_window`.
+        dimensions: see :func:`read_window`.
+        crs: the CRS to attach to the table.
 
     Returns:
-        The record-array mapping, as :func:`read_window` documents.
+        The selected points, clipped exactly to `bbox`. A node is fetched whole when its cube overlaps the box,
+        so the raw result over-includes.
     """
-    # An exact bbox clip needs x and y even when the caller did not ask for them; read them, then drop them.
-    needed = requested if bbox is None else tuple(dict.fromkeys(("x", "y", *requested)))
-
+    requested = STANDARD.resolve(dimensions)
     data_type = str(manifest["dataType"])
     schema = manifest.get("schema", [])
     extension = _node_extension(data_type)
     hierarchy = _Hierarchy(store)
     keys = _select_nodes(hierarchy, _root_cube(manifest), bbox, _max_depth(manifest, resolution, depth))
+    if not keys:
+        return _no_points(schema, requested, crs)
 
-    parts = [_decode(store.read_bytes(f"ept-data/{key}.{extension}"), data_type, schema, needed) for key in keys]
-    arrays = _concatenate(parts, needed)
-    if bbox is not None:
-        arrays = _records.clip_to_box(arrays, bbox)
-        arrays = {name: arrays[name] for name in requested}
-    return arrays
+    records = PointRecords.concatenate(
+        [
+            _decode(
+                store.read_bytes(f"ept-data/{key}.{extension}"),
+                data_type,
+                schema,
+                requested,
+                extras=dimensions is None,
+                crs=crs,
+            )
+            for key in keys
+        ]
+    )
+    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
 
 
-def _read_window_with_crs(
+def _read_records(
     source: Source,
     *,
     bbox: tuple[float, float, float, float] | None = None,
     resolution: float | None = None,
     depth: int | None = None,
     dimensions: tuple[str, ...] | None = None,
-) -> tuple[CRS | None, dict[str, np.ndarray]]:
-    """Read a window and the dataset's CRS from a single manifest read.
+) -> PointRecords:
+    """Read a window as a table carrying the dataset's CRS, from a single manifest read.
 
-    :class:`~pointclouds.points.PointCloud` needs both to build a windowed cloud; reading the manifest once
-    avoids a second fetch of ``ept.json`` on a remote source.
+    Reading the manifest once avoids a second fetch of `ept.json` on a remote source.
 
     Args:
-        source: a path or URL to an ``ept.json`` or its directory.
+        source: a path or URL to an `ept.json` or its directory.
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         depth: see :func:`read_window`.
         dimensions: see :func:`read_window`.
 
     Returns:
-        ``(crs, arrays)`` - the dataset's CRS (or ``None``) and the record-array mapping.
+        The selected points, in the dataset's CRS.
     """
-    requested = _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
+    _validate_window(bbox, resolution, depth, dimensions)  # before any read: no I/O on bad input
     store = _store(source)
     manifest = _read_manifest(store)
-    crs = _parse_crs(manifest)
-    arrays = _window_from(store, manifest, bbox=bbox, resolution=resolution, depth=depth, requested=requested)
-    return crs, arrays
+    return _window_from(
+        store,
+        manifest,
+        bbox=bbox,
+        resolution=resolution,
+        depth=depth,
+        dimensions=dimensions,
+        crs=_parse_crs(manifest),
+    )

@@ -14,6 +14,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from pointclouds.errors import MissingDimensionError
+from pointclouds.geometry import BBox
+
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
@@ -21,7 +24,7 @@ __all__ = ["bbox_mask", "build_mask"]
 
 #: The attribute dimensions :func:`build_mask` can filter on, each a membership test against the given value(s).
 #: These are the subset that makes sense as a discrete membership filter; the full attribute table lives in
-#: :data:`pointclouds.io._records.CANONICAL`.
+#: :data:`pointclouds.schema.STANDARD`.
 _ATTRIBUTE_CRITERIA = ("intensity", "classification", "return_number")
 
 
@@ -29,15 +32,16 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
     """Return the mask of points inside an axis-aligned bounding box, edges included.
 
     Args:
-        x: ``(N,)`` x-coordinates.
-        y: ``(N,)`` y-coordinates.
-        bbox: ``(xmin, ymin, xmax, ymax)``; a point on an edge counts as inside.
+        x: `(N,)` x-coordinates.
+        y: `(N,)` y-coordinates.
+        bbox: `(xmin, ymin, xmax, ymax)`; a point on an edge counts as inside, and an infinite edge
+            leaves that side open.
 
     Returns:
-        ``(N,)`` boolean mask, ``True`` where the point falls within ``bbox``.
+        `(N,)` boolean mask, `True` where the point falls within `bbox`.
 
     Raises:
-        ValueError: when ``bbox`` is not four numbers with ``xmin <= xmax`` and ``ymin <= ymax``.
+        ValueError: when `bbox` is not four numbers, none of them `NaN`, with `xmin <= xmax` and `ymin <= ymax`.
 
     Examples:
         >>> import numpy as np
@@ -46,10 +50,7 @@ def bbox_mask(x: np.ndarray, y: np.ndarray, bbox: tuple[float, float, float, flo
         >>> bbox_mask(x, y, (4.0, -1.0, 10.0, 1.0)).tolist()
         [False, True, True]
     """
-    xmin, ymin, xmax, ymax = bbox
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax) with min <= max; got {bbox}")
-    return (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+    return BBox.of(bbox).contains(x, y)
 
 
 def build_mask(
@@ -63,7 +64,7 @@ def build_mask(
     """Combine the given criteria into one boolean mask, ANDing every criterion together.
 
     Each attribute criterion is a membership test: a scalar keeps points equal to it, an iterable keeps points
-    whose value is in the set. ``bbox`` keeps points inside the extent. A criterion left ``None`` is ignored; with
+    whose value is in the set. `bbox` keeps points inside the extent. A criterion left `None` is ignored; with
     no criteria at all the mask keeps everything.
 
     Args:
@@ -71,14 +72,15 @@ def build_mask(
         classification: an ASPRS class code, or an iterable of them, to keep.
         return_number: a return number, or an iterable of them, to keep.
         intensity: an intensity value, or an iterable of them, to keep.
-        bbox: ``(xmin, ymin, xmax, ymax)`` extent to keep, edges included.
+        bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included.
 
     Returns:
-        ``(N,)`` boolean mask over the cloud's points.
+        `(N,)` boolean mask over the cloud's points.
 
     Raises:
-        ValueError: when a criterion names an attribute the cloud does not carry (an empty array), or when
-            ``bbox`` is malformed.
+        MissingDimensionError: when a criterion names an attribute a non-empty cloud does not carry. A cloud with
+            no points is never refused: filtering it gives an empty mask.
+        ValueError: when `bbox` is malformed.
 
     Examples:
         >>> import numpy as np
@@ -100,7 +102,12 @@ def build_mask(
             continue
         values = getattr(cloud, name)
         if values.size == 0:
-            raise ValueError(f"cannot filter on {name!r}: this cloud carries no {name} data")
+            if n == 0:
+                # A cloud with no points has nothing to keep or drop. Its attribute arrays are zero-length whether
+                # or not it ever carried the attribute, so "absent" cannot be told from "empty" here, and raising
+                # would turn every selection that matched nothing into an error for the next filter in line.
+                continue
+            raise MissingDimensionError(f"cannot filter on {name!r}: this cloud carries no {name} data")
         wanted = np.atleast_1d(np.asarray(criterion))
         mask &= np.isin(values, wanted)
 

@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from pointclouds.geometry import GridGeometry
+
 if TYPE_CHECKING:
     from pointclouds.points import PointCloud
 
@@ -94,16 +96,15 @@ def classify_ground(
     if x.size == 0:
         return np.empty(0, dtype=np.uint8)
 
-    x_min, x_max = float(x.min()), float(x.max())
-    y_min, y_max = float(y.min()), float(y.max())
-    cols = max(1, int(np.ceil((x_max - x_min) / cell_size)))
-    rows = max(1, int(np.ceil((y_max - y_min) / cell_size)))
-    col = np.clip(((x - x_min) / cell_size).astype(np.int64), 0, cols - 1)
-    row = np.clip(((y_max - y) / cell_size).astype(np.int64), 0, rows - 1)
+    # The working grid covers the cloud's own extent. A strip of points sharing one x or one y has no area, so a
+    # degenerate grid (at least one row and one column) is asked for rather than refused.
+    extent = (float(x.min()), float(y.min()), float(x.max()), float(y.max()))
+    grid = GridGeometry.from_extent(extent, cell_size, allow_degenerate=True)
+    row, col = grid.cell_index(x, y)
 
     # Lowest z per cell. Empty cells stay +inf, then take the global minimum so the opening kernel has a finite
     # surface to work on rather than propagating inf into its neighbours.
-    min_grid = np.full((rows, cols), np.inf, dtype=np.float64)
+    min_grid = np.full(grid.shape, np.inf, dtype=np.float64)
     np.minimum.at(min_grid, (row, col), z)
     finite = np.isfinite(min_grid)
     if not finite.any():

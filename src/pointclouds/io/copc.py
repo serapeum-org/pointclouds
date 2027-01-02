@@ -8,24 +8,24 @@ decompresses every record first, which is the cost COPC exists to avoid.
 
 Two entry points, mirroring :mod:`pointclouds.io.las`:
 
-- :func:`read_header` answers ``count`` / ``bounds`` / ``crs`` plus the octree's root ``spacing``, touching no
+- :func:`read_header` answers `count` / `bounds` / `crs` plus the octree's root `spacing`, touching no
   point record - the same header-first contract the LAS engine keeps.
-- :func:`read_window` runs the query and returns record arrays, under the record contract in
-  :mod:`pointclouds.io._records`, so a window maps onto :class:`~pointclouds.points.PointCloud` exactly as a
-  full read does.
+- :func:`read_window` runs the query and returns record arrays, taken from the point table every reader builds
+  (:class:`pointclouds.records.PointRecords`), so a window maps onto :class:`~pointclouds.points.PointCloud`
+  exactly as a full read does.
 
-``laspy`` provides the octree traversal (:class:`laspy.CopcReader`) and ``lazrs`` the per-chunk decompression;
+`laspy` provides the octree traversal (:class:`laspy.CopcReader`) and `lazrs` the per-chunk decompression;
 both are already core dependencies, so nothing here needs an extra. Everything imports with the core set
 (numpy, laspy, pyproj) and never touches GDAL.
 
-A COPC source may be a local path or a file object exposing ``read`` / ``seek`` / ``tell`` (the
+A COPC source may be a local path or a file object exposing `read` / `seek` / `tell` (the
 :class:`FileObject` protocol), which is how a remote cloud is read without this package taking on an HTTP
-client: open the object with ``fsspec`` (the ``[cloud]`` extra) and pass it in. The handle must be seekable -
+client: open the object with `fsspec` (the `[cloud]` extra) and pass it in. The handle must be seekable -
 COPC is a random-access format - and it stays the caller's to close.
 
 **EPT lives in its sibling** :mod:`pointclouds.io.ept`. An Entwine tileset is a directory of files behind an
-``ept.json`` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
-back the same windowed-read surface and share the record contract in :mod:`pointclouds.io._records`.
+`ept.json` rather than a single indexed file, so it needs its own traversal and fetch path; both engines hand
+back the same windowed-read surface and build the same point table.
 
 **A corrupt octree reads short, silently.** laspy skips hierarchy entries it cannot parse, so a truncated or
 partially-transferred COPC - one whose hierarchy EVLR is damaged but whose header still parses - reads back as a
@@ -50,8 +50,11 @@ from laspy.copc import Bounds
 from laspy.errors import LaspyException, LazError
 from pyproj import CRS
 
-from pointclouds.io import _records
+from pointclouds.errors import UnsupportedFormatError
+from pointclouds.geometry import BBox
 from pointclouds.io.las import LasHeaderInfo
+from pointclouds.records import PointRecords
+from pointclouds.schema import STANDARD
 
 __all__ = ["CopcHeaderInfo", "FileObject", "Source", "is_copc", "read_header", "read_window"]
 
@@ -139,18 +142,18 @@ class CopcHeaderInfo(LasHeaderInfo):
 
 
 def _resolve(source: Source) -> Path | FileObject:
-    """Validate ``source`` if it is a path, and pass a file object through untouched.
+    """Validate `source` if it is a path, and pass a file object through untouched.
 
     Args:
         source: the COPC file to open, as a path or an open file object.
 
     Returns:
-        The resolved :class:`~pathlib.Path`, or ``source`` itself when it is a file object.
+        The resolved :class:`~pathlib.Path`, or `source` itself when it is a file object.
 
     Raises:
         FileNotFoundError: when a path does not exist, naming the path rather than surfacing laspy's error.
-        ValueError: when a path's suffix is not ``.laz``.
-        TypeError: when ``source`` is neither a path nor a read/seek/tell file object.
+        UnsupportedFormatError: when a path's suffix is not `.laz`.
+        TypeError: when `source` is neither a path nor a read/seek/tell file object.
     """
     if not isinstance(source, (str, os.PathLike)) and _is_file_object(source):
         return source
@@ -158,7 +161,7 @@ def _resolve(source: Source) -> Path | FileObject:
         raise TypeError(f"source must be a path or a file object with read/seek/tell; got {type(source).__name__}")
     resolved = Path(source)
     if resolved.suffix.lower() not in _SUFFIXES:
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{resolved.name!r} is not a COPC file; COPC is always LAZ-compressed, so the suffix must be "
             f"'.laz' (conventionally '.copc.laz')"
         )
@@ -169,7 +172,7 @@ def _resolve(source: Source) -> Path | FileObject:
 
 @contextmanager
 def _reader(source: Source) -> Iterator[laspy.CopcReader]:
-    """Open ``source`` as a COPC reader, translating laspy's "not a COPC" error into a ``ValueError``.
+    """Open `source` as a COPC reader, translating laspy's "not a COPC" error into a `ValueError`.
 
     Args:
         source: the COPC file to open, as a path or an open file object.
@@ -179,9 +182,9 @@ def _reader(source: Source) -> Iterator[laspy.CopcReader]:
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when the file carries no COPC octree - a plain LAS/LAZ, which :func:`read_window` cannot
+        UnsupportedFormatError: when the file carries no COPC octree - a plain LAS/LAZ, which :func:`read_window` cannot
             window and which :func:`pointclouds.io.las.read_points` should read instead.
-        laspy.errors.LazError: when the ``lazrs`` backend is missing. Re-raised unchanged rather than relabelled
+        laspy.errors.LazError: when the `lazrs` backend is missing. Re-raised unchanged rather than relabelled
             "no octree", because the file is COPC - the environment cannot decompress it, and the whole-file
             read the "no octree" message points at would fail for the same reason.
         laspy.errors.LaspyException: for any other structural read failure (a truncated or corrupt file). Also
@@ -224,7 +227,7 @@ def _reader(source: Source) -> Iterator[laspy.CopcReader]:
         if "not a valid COPC" not in str(exc):
             raise
         label = resolved.name if isinstance(resolved, Path) else "the given file object"
-        raise ValueError(
+        raise UnsupportedFormatError(
             f"{label} carries no COPC octree, so it cannot be read through a window; read it whole with "
             f"PointCloud.read_file() instead ({exc})"
         ) from exc
@@ -317,42 +320,24 @@ def read_header(source: Source) -> CopcHeaderInfo:
         )
 
 
-def _check_bbox(bbox: tuple[float, float, float, float]) -> None:
-    """Validate a bounding box's shape, finiteness and orientation. Needs no file, so it runs before any open.
-
-    Args:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS.
-
-    Raises:
-        ValueError: when ``bbox`` is not four numbers, holds a non-finite value, or either axis is inverted.
-    """
-    if len(bbox) != 4:
-        raise ValueError(f"bbox must be (xmin, ymin, xmax, ymax); got {len(bbox)} value(s): {bbox!r}")
-    xmin, ymin, xmax, ymax = (float(value) for value in bbox)
-    # nan slips the inversion test below (nan > nan is False), so reject non-finite corners explicitly first.
-    if not all(math.isfinite(value) for value in (xmin, ymin, xmax, ymax)):
-        raise ValueError(f"bbox corners must be finite; got (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-    if xmin > xmax or ymin > ymax:
-        raise ValueError(f"bbox is inverted: (xmin, ymin, xmax, ymax) = {(xmin, ymin, xmax, ymax)!r}")
-
-
 def _as_bounds(bbox: tuple[float, float, float, float], header: laspy.LasHeader) -> Bounds:
-    """Turn a validated 2-D bounding box into the laspy ``Bounds`` the octree query takes, clamped to the file.
+    """Turn a validated 2-D bounding box into the laspy `Bounds` the octree query takes, clamped to the file.
 
     The box stays 2-D on purpose: laspy extends it over the file's full z range before querying, so no point is
     ever dropped for its elevation. Filtering in z is a cloud operation, not a read window.
 
-    The box is clamped to the file's own x/y extent. laspy clips in scaled ``int32`` space
-    (``np.round((mins - offset) / scale)``), which overflows for coordinates past roughly ``±2.1e7`` at a
+    The box is clamped to the file's own x/y extent. laspy clips in scaled `int32` space
+    (`np.round((mins - offset) / scale)`), which overflows for coordinates past roughly `±2.1e7` at a
     centimetre scale and silently returns zero points. Clamping first means a generously large or sentinel box
     reads the whole cloud, which is what "give me everything in this area" has to mean.
 
-    ``bbox`` is assumed already validated by :func:`_check_bbox` (that check needs no header, so it runs before
-    the file is opened); this one needs the header's extent, so it runs after.
+    `bbox` is assumed already validated by :class:`~pointclouds.geometry.BBox` in :func:`_validate_window`
+    (that check needs no header, so it runs before the file is opened); this one needs the header's extent, so
+    it runs after.
 
     Args:
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS, already checked.
-        header: the open file's header, read for its ``x_min`` / ``y_min`` / ``x_max`` / ``y_max`` extent.
+        bbox: `(xmin, ymin, xmax, ymax)` in the file's CRS, already checked.
+        header: the open file's header, read for its `x_min` / `y_min` / `x_max` / `y_max` extent.
 
     Returns:
         The equivalent :class:`laspy.copc.Bounds`, clamped to the file's extent.
@@ -379,17 +364,18 @@ def read_window(
 
     Args:
         source: the COPC file to open, as a path or an open file object.
-        bbox: ``(xmin, ymin, xmax, ymax)`` in the file's CRS. Only chunks whose octree voxel overlaps the box are
+        bbox: `(xmin, ymin, xmax, ymax)` in the file's CRS. Only chunks whose octree voxel overlaps the box are
             fetched, and the points are then clipped exactly to the box, to the float edge. 2-D: the full z
             range is always kept. A box larger than the file is clamped to the file's extent; a non-finite
             corner is rejected.
         resolution: target point spacing in the data's units. The octree is visited only down to the level that
             satisfies it, measured against :attr:`CopcHeaderInfo.spacing`, so a wide view stays cheap. Mutually
-            exclusive with ``level``.
-        level: an exact octree level, or a ``range`` of them, when a caller would rather name levels than a
-            spacing. Mutually exclusive with ``resolution``.
-        dimensions: dimension names to return, case-insensitive. ``None`` returns every dimension the package
-            maps onto a :class:`~pointclouds.points.PointCloud` field. This selects what comes back, not what is
+            exclusive with `level`.
+        level: an exact octree level, or a `range` of them, when a caller would rather name levels than a
+            spacing. Mutually exclusive with `resolution`.
+        dimensions: dimension names to return, case-insensitive. `None` returns every dimension the package
+            maps onto a :class:`~pointclouds.points.PointCloud` field, plus every extra/`ExtraBytes` dimension
+            the file carries. This selects what comes back, not what is
             decompressed: laspy decompresses every selected point in full, and the dimensions not asked for are
             dropped afterwards. It trims the result, not the read.
 
@@ -401,10 +387,10 @@ def read_window(
 
     Raises:
         FileNotFoundError: when a path does not exist.
-        ValueError: when a path's suffix is not ``.laz``; when the file carries no COPC octree; when ``bbox`` is
-            malformed, non-finite or inverted; when ``resolution`` is not a positive finite number; when
-            ``level`` is not a non-negative ``int`` or ``range`` of octree levels (a ``bool``, a float, a
-            negative level, or an empty range are all rejected); or when ``resolution`` and ``level`` are both
+        ValueError: when a path's suffix is not `.laz`; when the file carries no COPC octree; when `bbox` is
+            malformed, non-finite or inverted; when `resolution` is not a positive finite number; when
+            `level` is not a non-negative `int` or `range` of octree levels (a `bool`, a float, a
+            negative level, or an empty range are all rejected); or when `resolution` and `level` are both
             given.
         KeyError: when a requested dimension is not one this package reads.
 
@@ -436,7 +422,8 @@ def read_window(
     """
     requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
-        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
+        records = _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions)
+    return records.as_dict(None if dimensions is None else requested)
 
 
 def _validate_level(level: int | range | None) -> None:
@@ -486,7 +473,7 @@ def _validate_window(
         dimensions: see :func:`read_window`.
 
     Returns:
-        The resolved, lower-cased, de-duplicated dimension names (see :func:`pointclouds.io._records.resolve`).
+        The resolved, lower-cased, de-duplicated dimension names (see :meth:`pointclouds.schema.Schema.resolve`).
 
     Raises:
         ValueError: on a bad bbox, resolution, level, or both resolution and level.
@@ -499,8 +486,9 @@ def _validate_window(
         raise ValueError(f"resolution must be a positive, finite number; got {resolution!r}")
     _validate_level(level)
     if bbox is not None:
-        _check_bbox(bbox)
-    return _records.resolve(dimensions)
+        # Validates shape, finiteness and orientation; needs no file, so it runs before any open
+        BBox.of(bbox, finite=True)
+    return STANDARD.resolve(dimensions)
 
 
 def _query_window(
@@ -509,12 +497,13 @@ def _query_window(
     bbox: tuple[float, float, float, float] | None,
     resolution: float | None,
     level: int | range | None,
-    requested: tuple[str, ...],
-) -> dict[str, np.ndarray]:
-    """Run one octree query on an already-open reader and return the record arrays.
+    dimensions: tuple[str, ...] | None,
+    crs: CRS | None = None,
+) -> PointRecords:
+    """Run one octree query on an already-open reader and return the points it selects.
 
-    Split out of :func:`read_window` so the one open can be shared: :func:`_read_window_with_crs` reads the CRS
-    and the window from the same reader rather than opening the source twice. The arguments are assumed already
+    Split out of :func:`read_window` so the one open can be shared: :func:`_read_records` reads the CRS and the
+    window from the same reader rather than opening the source twice. The arguments are assumed already
     validated by :func:`_validate_window`, which runs before the open.
 
     Args:
@@ -522,36 +511,31 @@ def _query_window(
         bbox: see :func:`read_window`.
         resolution: see :func:`read_window`.
         level: see :func:`read_window`.
-        requested: the resolved dimension names from :func:`_validate_window`.
+        dimensions: see :func:`read_window`.
+        crs: the CRS to attach to the table.
 
     Returns:
-        The record-array mapping, as :func:`read_window` documents.
+        The selected points, clipped exactly to `bbox`. laspy rounds the box edges to the file's coordinate scale
+        when it queries, so its result can over-include by a fraction of a step.
     """
-    # An exact bbox clip needs x and y even when the caller did not ask for them; read them, then drop them
-    # again if they were not requested.
-    needed = requested if bbox is None else tuple(dict.fromkeys(("x", "y", *requested)))
     bounds = None if bbox is None else _as_bounds(bbox, reader.header)
     points = reader.query(bounds=bounds, resolution=resolution, level=level)
-    arrays = _records.extract(points, needed)
-    if bbox is not None:
-        arrays = _records.clip_to_box(arrays, bbox)
-        arrays = {name: arrays[name] for name in requested}
-    return arrays
+    records = PointRecords.from_laspy(points, STANDARD.resolve(dimensions), extras=dimensions is None, crs=crs)
+    return records if bbox is None else records.take(BBox.of(bbox).contains(records.x, records.y))
 
 
-def _read_window_with_crs(
+def _read_records(
     source: Source,
     *,
     bbox: tuple[float, float, float, float] | None = None,
     resolution: float | None = None,
     level: int | range | None = None,
     dimensions: tuple[str, ...] | None = None,
-) -> tuple[CRS | None, dict[str, np.ndarray]]:
-    """Read a window and the file's CRS from a single open of ``source``.
+) -> PointRecords:
+    """Read a window as a table carrying the file's CRS, from a single open of `source`.
 
-    :class:`~pointclouds.points.PointCloud` needs both to build a windowed cloud. Doing it in one open avoids a
-    second header parse and hierarchy fetch - a doubled round-trip on the remote source this feature targets,
-    and a TOCTOU window on a path that is rewritten between the two reads.
+    Doing it in one open avoids a second header parse and hierarchy fetch - a doubled round-trip on the remote
+    source this feature targets, and a TOCTOU window on a path that is rewritten between the two reads.
 
     Args:
         source: the COPC file, as a path or an open file object.
@@ -561,10 +545,9 @@ def _read_window_with_crs(
         dimensions: see :func:`read_window`.
 
     Returns:
-        ``(crs, arrays)`` - the file's CRS (or ``None``) and the record-array mapping.
+        The selected points, in the file's CRS.
     """
-    requested = _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
+    _validate_window(bbox, resolution, level, dimensions)  # before the open: no I/O on bad input
     with _reader(source) as reader:
         crs = reader.header.parse_crs(prefer_wkt=True)
-        arrays = _query_window(reader, bbox=bbox, resolution=resolution, level=level, requested=requested)
-        return crs, arrays
+        return _query_window(reader, bbox=bbox, resolution=resolution, level=level, dimensions=dimensions, crs=crs)

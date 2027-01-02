@@ -1,12 +1,10 @@
-"""The record-array contract shared by every reader in :mod:`pointclouds.io`.
+"""The record contract as plain functions over a mapping of dimension name to array.
 
-Every engine - the whole-file one in :mod:`pointclouds.io.las` and the windowed ones in
-:mod:`pointclouds.io.copc` (COPC) and :mod:`pointclouds.io.ept` (EPT) - hands
-:class:`~pointclouds.points.PointCloud` the same thing: a mapping of lower-case dimension name to array, with
-one entry per requested dimension and no missing keys. That contract lives here rather than in any engine, so
-they cannot drift: a dimension added below is readable through every path, and a window read maps onto
-``PointCloud`` exactly as a full read does. The exact-box clip the two windowed engines share lives here too,
-for the same reason.
+The readers no longer go through this module. They build a :class:`~pointclouds.records.PointRecords`, which owns the
+rules, and :data:`pointclouds.schema.STANDARD` is where the dimensions and their dtypes are defined: a dimension is
+added there, not here. The functions below express the same contract - lower-case names, one entry per requested
+dimension, a zero-length array for one the source does not declare - for code written against the mapping. `CANONICAL`
+is a copy of the standard schema made at import, so changing it changes no read.
 
 Private to the package. Callers use the engines, not this module.
 """
@@ -16,6 +14,10 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 import numpy as np
+
+from pointclouds.geometry import BBox
+from pointclouds.records import PointRecords, _extra_columns
+from pointclouds.schema import STANDARD
 
 __all__ = [
     "CANONICAL",
@@ -28,29 +30,13 @@ __all__ = [
 ]
 
 #: Standard LAS dimensions the engines map onto :class:`~pointclouds.points.PointCloud` fields, with the dtype
-#: each array is cast to. Keys are lower-case; callers may pass any case (``"X"`` and ``"x"`` are one dimension).
+#: each array is cast to. Keys are lower-case; callers may pass any case (`"X"` and `"x"` are one dimension).
 #: This is the full standard attribute table; a given file's point format carries only some of these, and a
 #: dimension the format omits reads back as a zero-length array (the "empty means absent" convention).
-CANONICAL: dict[str, type] = {
-    "x": np.float64,
-    "y": np.float64,
-    "z": np.float64,
-    "intensity": np.uint16,
-    "return_number": np.uint8,
-    "number_of_returns": np.uint8,
-    "classification": np.uint8,
-    # The LAS 1.4 scan_angle field (point formats 6-10), an int16 in 0.006-degree increments. The legacy
-    # scan_angle_rank of point formats 0-5 (int8, whole degrees) has different units and is deliberately not
-    # mapped onto this name, so a cross-format read/write never silently rescales the angle.
-    "scan_angle": np.int16,
-    "user_data": np.uint8,
-    "point_source_id": np.uint16,
-    "gps_time": np.float64,
-    "red": np.uint16,
-    "green": np.uint16,
-    "blue": np.uint16,
-    "nir": np.uint16,
-}
+#:
+#: A view of :data:`pointclouds.schema.STANDARD`, which is where the table is defined; kept under this name for
+#: the code that reads it as a plain mapping.
+CANONICAL: dict[str, type] = {name: STANDARD[name].dtype.type for name in STANDARD}
 
 #: The coordinate dimensions. laspy always exposes these as scaled doubles, whatever the point format declares,
 #: so they are never treated as absent.
@@ -71,13 +57,14 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
     """Normalise a caller's dimension list to lower-case names this package reads.
 
     Args:
-        dimensions: dimension names, case-insensitive, or ``None`` for every canonical dimension.
+        dimensions: dimension names, case-insensitive, or `None` for every canonical dimension.
 
     Returns:
         The requested names, lower-cased, in the order given.
 
     Raises:
-        KeyError: when a requested dimension is not one the engines know, listing what they do read.
+        UnknownDimensionError: when a requested dimension is not one the engines know, listing what they do read.
+            It is also a `KeyError`.
 
     Examples:
         LAS spells dimensions inconsistently, so the request is normalised and the caller's order kept:
@@ -85,7 +72,7 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
         >>> resolve(("Z", "Intensity"))
         ('z', 'intensity')
 
-        ``None`` is the "everything this package maps" request, which is what both engines pass by default:
+        `None` is the "everything this package maps" request, which is what both engines pass by default:
 
         >>> resolve(None)[:4]
         ('x', 'y', 'z', 'intensity')
@@ -95,19 +82,11 @@ def resolve(dimensions: tuple[str, ...] | None) -> tuple[str, ...]:
         >>> resolve(("x", "elevation_percentile"))
         Traceback (most recent call last):
             ...
-        KeyError: "unknown standard dimension(s) ['elevation_percentile']; this engine reads \
-['blue', 'classification', 'gps_time', 'green', 'intensity', 'nir', 'number_of_returns', 'point_source_id', \
-'red', 'return_number', 'scan_angle', 'user_data', 'x', 'y', 'z']"
+        pointclouds.errors.UnknownDimensionError: "unknown standard dimension(s) ['elevation_percentile']; this \
+engine reads ['blue', 'classification', 'gps_time', 'green', 'intensity', 'nir', 'number_of_returns', \
+'point_source_id', 'red', 'return_number', 'scan_angle', 'user_data', 'x', 'y', 'z']"
     """
-    if dimensions is None:
-        return tuple(CANONICAL)
-    # Lower-case and de-duplicate, preserving first-seen order, so ("Z", "z") - or an upstream forced x/y/z that
-    # overlaps the request - does not carry a repeated name into the record contract.
-    requested = tuple(dict.fromkeys(name.lower() for name in dimensions))
-    unknown = [name for name in requested if name not in CANONICAL]
-    if unknown:
-        raise KeyError(f"unknown standard dimension(s) {unknown}; this engine reads {sorted(CANONICAL)}")
-    return requested
+    return STANDARD.resolve(dimensions)
 
 
 def declared_names(source: _RecordSource) -> set[str]:
@@ -177,19 +156,7 @@ def extract(source: _RecordSource, requested: tuple[str, ...]) -> dict[str, np.n
         >>> arrays["classification"].tolist()
         [5]
     """
-    declared = declared_names(source)
-    arrays: dict[str, np.ndarray] = {}
-    for name in requested:
-        dtype = CANONICAL[name]
-        if name in _COORDINATES or name in declared:
-            # Always a copy, never a view. np.asarray would alias when the dtype already matches, and on the
-            # COPC path the source is one packed record buffer - a view would keep the whole buffer alive behind
-            # a single-column result and let a caller mutate the source through it. The two engines must agree,
-            # and the LAS path copies, so this one does too.
-            arrays[name] = np.array(getattr(source, name), dtype=dtype, copy=True)
-        else:
-            arrays[name] = np.empty(0, dtype=dtype)
-    return arrays
+    return PointRecords.from_laspy(source, requested).as_dict(requested)
 
 
 def extra_dimension_names(source: _RecordSource) -> tuple[str, ...]:
@@ -260,7 +227,7 @@ def extract_extra(source: _RecordSource) -> dict[str, np.ndarray]:
         >>> extract_extra(laspy.LasData(laspy.LasHeader(version="1.4", point_format=6)))
         {}
     """
-    return {name: np.array(getattr(source, name), copy=True) for name in extra_dimension_names(source)}
+    return _extra_columns(source)
 
 
 def clip_to_box(arrays: dict[str, np.ndarray], bbox: tuple[float, float, float, float]) -> dict[str, np.ndarray]:
@@ -304,9 +271,7 @@ def clip_to_box(arrays: dict[str, np.ndarray], bbox: tuple[float, float, float, 
         >>> clip_to_box(arrays, (-1.0, -1.0, 1.0, 1.0))["nir"].size
         0
     """
-    xmin, ymin, xmax, ymax = bbox
-    x, y = arrays["x"], arrays["y"]
-    keep = (x >= xmin) & (x <= xmax) & (y >= ymin) & (y <= ymax)
+    keep = BBox.of(bbox).contains(arrays["x"], arrays["y"])
     # Mask on the point axis: a full-length array (1-D or a vector (N, k) extra) is masked on its first axis in
     # step with x/y; a zero-length (undeclared/absent) array is left alone rather than indexed.
     return {name: (values[keep] if len(values) == len(keep) else values) for name, values in arrays.items()}

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pyproj import CRS
 
 from pointclouds import PointCloud
 from pointclouds.io import las
 from pointclouds.points import _has_vertical_axis
+from pointclouds.records import PointRecords
 
 EXPECTED_COUNT = 400
 EXPECTED_BOUNDS = (155000.0, 463000.0, 155038.0, 463038.0)
@@ -19,7 +21,7 @@ def _forbid_record_reads(monkeypatch):
     def explode(*args, **kwargs):
         raise AssertionError("this path must not read point records")
 
-    monkeypatch.setattr(las, "read_points", explode)
+    monkeypatch.setattr(las, "_read_records", explode)
 
 
 class TestConstruction:
@@ -51,6 +53,20 @@ class TestConstruction:
 
         assert cloud.crs.to_epsg() == 4326
 
+    def test_crs_accepts_an_integer_epsg_code(self):
+        """An integer code is coerced like a string is, so `crs` is always a `CRS` and `repr` works."""
+        cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), crs=28992)
+
+        assert isinstance(cloud.crs, CRS)
+        assert cloud.crs.to_epsg() == 28992
+        assert "EPSG:28992" in repr(cloud)
+
+    def test_crs_accepts_a_crs_object_unchanged(self):
+        """A `CRS` passed in is stored as is."""
+        crs = CRS.from_epsg(4326)
+
+        assert PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1), crs=crs).crs is crs
+
     def test_an_array_cloud_is_already_loaded(self, tiny_cloud):
         """There is nothing to defer when the arrays came from the caller."""
         assert tiny_cloud.loaded is True
@@ -74,6 +90,197 @@ class TestConstruction:
     def test_dimensions_list_the_non_empty_attributes(self, tiny_cloud):
         """An array cloud reports its coordinates plus whichever attributes carry data."""
         assert tiny_cloud.dimensions == ("X", "Y", "Z", "classification")
+
+
+class TestAttributesHoldOnlyWhatIsCarried:
+    """`attributes` lists the dimensions a cloud has, with no placeholder for the ones it has not."""
+
+    def test_a_cloud_built_with_an_empty_array_does_not_carry_it(self):
+        """A zero-length array means "absent" to the constructor, so it is not an attribute."""
+        cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2), red=np.empty(0), intensity=np.array([1, 2]))
+
+        assert list(cloud.attributes) == ["intensity"]
+        assert cloud.red.size == 0, "the property still reads as an empty array"
+
+    def test_a_file_read_carries_no_placeholder_for_an_undeclared_dimension(self, sample_laz):
+        """The sample is point format 7: no near-infrared, and no LAS 1.4 scan angle is populated."""
+        cloud = PointCloud.read_file(sample_laz, lazy=False)
+
+        assert all(values.size == cloud.count for values in cloud.attributes.values())
+        assert "nir" not in cloud.attributes
+        assert cloud.nir.size == 0
+
+    def test_a_windowed_read_carries_no_placeholder_either(self, sample_copc):
+        """A COPC window of point format 6 has no colour, so `red` is not in the mapping."""
+        window = PointCloud.read_window(sample_copc, bbox=(155000, 463000, 155020, 463020))
+
+        assert window.count > 0
+        assert all(values.size == window.count for values in window.attributes.values())
+        assert not {"red", "green", "blue", "nir"} & set(window.attributes)
+
+
+class TestAnEmptyResultKeepsItsColumns:
+    """Selecting no points leaves zero rows, not zero columns, so the next operation still has a table."""
+
+    @pytest.fixture
+    def cloud(self) -> PointCloud:
+        """Four points with two standard attributes, a scalar extra and a vector extra."""
+        return PointCloud(
+            x=155000.0 + np.arange(4.0),
+            y=463000.0 + np.zeros(4),
+            z=np.arange(4.0),
+            classification=np.array([2, 5, 2, 6], dtype=np.uint8),
+            intensity=np.array([10, 20, 30, 40], dtype=np.uint16),
+            amplitude=np.linspace(0, 1, 4).astype(np.float32),
+            normal=np.zeros((4, 3), dtype=np.float32),
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize(
+        "select_nothing",
+        [
+            lambda cloud: cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0)),
+            lambda cloud: cloud.filter(classification=99),
+            lambda cloud: cloud.decimate(target=0),
+            lambda cloud: cloud.filter(classification=99).to_crs("EPSG:32631"),
+        ],
+        ids=["clip", "filter", "decimate", "to_crs"],
+    )
+    def test_the_attributes_survive_with_their_dtypes_and_shapes(self, cloud, select_nothing):
+        """Every column is still there, zero rows long, typed and shaped as before."""
+        nothing = select_nothing(cloud)
+
+        assert len(nothing) == 0
+        assert list(nothing.attributes) == ["classification", "intensity", "amplitude", "normal"]
+        assert nothing.dimensions == ("X", "Y", "Z", "classification", "intensity", "amplitude", "normal")
+        assert nothing.attributes["classification"].dtype == np.uint8
+        assert nothing.attributes["amplitude"].dtype == np.float32
+        assert nothing.attributes["normal"].shape == (0, 3)
+
+    def test_dropping_every_point_in_a_reprojection_keeps_them_too(self):
+        """`on_invalid="drop"` on a cloud whose only point is out of domain leaves an empty cloud with columns."""
+        cloud = PointCloud(
+            x=np.array([5.0]), y=np.array([95.0]), z=np.zeros(1), classification=np.array([2]), crs="EPSG:4326"
+        )
+
+        nothing = cloud.to_crs("EPSG:28992", on_invalid="drop")
+
+        assert len(nothing) == 0
+        assert list(nothing.attributes) == ["classification"]
+
+    def test_an_empty_cloud_stacks_to_zero_rows(self, cloud):
+        """`to_array` of an empty result is a `(0, k)` array, not an error about absent dimensions."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        assert nothing.to_array(("X", "Y", "Z")).shape == (0, 3)
+        assert nothing.to_array(("X", "classification")).shape == (0, 2)
+
+    def test_operations_chain_after_an_empty_result(self, cloud):
+        """Filter, decimate, clip and merge all still run once nothing is left."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        chained = nothing.filter(classification=2, intensity=[10, 20]).decimate(fraction=0.5).clip(bbox=(0, 0, 1, 1))
+
+        assert len(chained) == 0
+        assert len(PointCloud.merge([chained, cloud])) == 4
+
+    def test_an_empty_result_round_trips_through_a_file(self, cloud, tmp_path):
+        """A zero-point cloud with columns, including extras, writes and reads back as zero points."""
+        nothing = cloud.clip(bbox=(0.0, 0.0, 1.0, 1.0))
+
+        back = PointCloud.read_file(nothing.to_file(tmp_path / "nothing.laz"), lazy=False)
+
+        assert back.count == 0
+        assert {"amplitude", "normal"} <= set(back.attributes)
+
+
+class TestRecords:
+    """The point table behind a cloud."""
+
+    def test_the_table_shares_the_clouds_arrays_and_crs(self):
+        """`records` is the cloud's own data, not a copy of it."""
+        cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2), intensity=np.array([1, 2]), crs=28992)
+
+        assert isinstance(cloud.records, PointRecords)
+        assert cloud.records.x is cloud.x
+        assert cloud.records.column("intensity") is cloud.intensity
+        assert cloud.records.crs == cloud.crs
+
+    def test_reading_the_table_loads_a_lazy_cloud_once(self, sample_laz):
+        """The first access reads the records; later ones return the same table."""
+        cloud = PointCloud.read_file(sample_laz)
+        assert not cloud.loaded
+
+        records = cloud.records
+
+        assert cloud.loaded
+        assert cloud.records is records
+        assert records.crs == cloud.crs
+
+    def test_a_lazy_cloud_answers_crs_and_repr_without_loading(self, sample_laz, monkeypatch):
+        """The CRS comes from the header until the records are in memory."""
+        _forbid_record_reads(monkeypatch)
+        cloud = PointCloud.read_file(sample_laz)
+
+        assert cloud.crs.to_epsg() == 28992
+        assert "lazy" in repr(cloud)
+
+    def test_the_forbidden_read_really_is_intercepted(self, sample_laz, monkeypatch):
+        """Guards the guard: if `load` stopped going through the patched function, the laziness tests would be void."""
+        _forbid_record_reads(monkeypatch)
+
+        with pytest.raises(AssertionError, match="must not read point records"):
+            PointCloud.read_file(sample_laz).x  # noqa: B018
+
+
+class TestStructuredArrays:
+    """Structured arrays on the facade."""
+
+    def test_a_lazy_cloud_loads_and_round_trips(self, sample_laz):
+        """The array of a file's points builds an equal cloud, given the CRS the array cannot carry."""
+        cloud = PointCloud.read_file(sample_laz)
+
+        back = PointCloud.from_structured(cloud.to_structured(), crs=cloud.crs)
+
+        assert np.array_equal(back.x, cloud.x)
+        assert set(back.attributes) == set(cloud.attributes)
+        assert back.crs == cloud.crs
+
+
+class _TaggedCloud(PointCloud):
+    """A trivial subclass, to check that operations give back the caller's own type."""
+
+
+class TestSubclassIsPreserved:
+    """An operation on a subclass returns that subclass, not the base class."""
+
+    @pytest.fixture
+    def tagged(self) -> _TaggedCloud:
+        """A small subclass instance carrying one attribute and a CRS."""
+        return _TaggedCloud(
+            x=155000.0 + np.arange(6.0),
+            y=463000.0 + np.zeros(6),
+            z=np.arange(6.0),
+            classification=np.array([2, 2, 5, 5, 2, 6], dtype=np.uint8),
+            crs="EPSG:28992",
+        )
+
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            lambda cloud: cloud.filter(classification=2),
+            lambda cloud: cloud.decimate(target=3, seed=0),
+            lambda cloud: cloud.clip(bbox=(155000.0, 462999.0, 155003.0, 463001.0)),
+            lambda cloud: cloud.to_crs("EPSG:32631"),
+            lambda cloud: cloud.to_crs("EPSG:32631", on_invalid="drop"),
+            lambda cloud: type(cloud).merge([cloud, cloud]),
+            lambda cloud: type(cloud).from_structured(cloud.to_structured()),
+        ],
+        ids=["filter", "decimate", "clip", "to_crs", "to_crs-drop", "merge", "from_structured"],
+    )
+    def test_the_result_has_the_callers_type(self, tagged, operation):
+        """Every operation that builds a new cloud builds one of the same class."""
+        assert type(operation(tagged)) is _TaggedCloud
 
 
 class TestHeaderFirstRead:

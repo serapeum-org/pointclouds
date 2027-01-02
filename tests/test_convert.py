@@ -15,7 +15,14 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
-from pointclouds.convert import require_pyramids, to_dataset, to_feature_collection
+from pointclouds.convert import (
+    boundary_to_feature_collection,
+    mesh_to_dataset,
+    require_pyramids,
+    surface_to_dataset,
+    to_dataset,
+    to_feature_collection,
+)
 from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
@@ -143,6 +150,84 @@ class TestToFeatureCollection:
             to_feature_collection(cloud, dimensions=("classification",))
 
 
+class TestToDatasetReachesEveryGriddingOption:
+    """Whatever to_grid can do, to_dataset can do: the rbf kernel options are forwarded, not dropped."""
+
+    @pytest.fixture
+    def scattered(self):
+        """Five non-collinear points with distinct heights, enough for an rbf surface."""
+        return PointCloud(
+            x=np.array([0.2, 1.8, 0.3, 1.7, 1.0]),
+            y=np.array([0.2, 0.3, 1.8, 1.7, 1.0]),
+            z=np.array([1.0, 4.0, 2.0, 8.0, 3.0]),
+            crs="EPSG:28992",
+        )
+
+    def test_the_rbf_options_are_forwarded_by_the_function(self, scattered):
+        """A non-default kernel and smoothing change the surface exactly as they do in to_grid."""
+        options = dict(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2), rbf_kernel="linear", rbf_smoothing=0.5)
+        array, _, _ = to_grid(scattered, **options)
+        default, _, _ = to_grid(scattered, cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2))
+
+        dataset = to_dataset(scattered, **options)
+
+        read = np.asarray(dataset.io.read_array(), dtype=float)
+        np.testing.assert_array_equal(read, array)
+        assert not np.array_equal(read, default), "the options must have an effect, or the test proves nothing"
+
+    def test_the_rbf_options_are_forwarded_by_the_method(self, scattered):
+        """`PointCloud.to_dataset` takes the same two options and matches the function."""
+        options = dict(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2), rbf_kernel="cubic", rbf_smoothing=1.0)
+
+        via_method = scattered.to_dataset(**options)
+        via_function = to_dataset(scattered, **options)
+
+        np.testing.assert_array_equal(
+            np.asarray(via_method.io.read_array(), dtype=float),
+            np.asarray(via_function.io.read_array(), dtype=float),
+        )
+
+    @pytest.mark.parametrize("aggregate", ["median", "nn", "tin"])
+    def test_the_later_aggregates_work_through_to_dataset(self, scattered, aggregate):
+        """`median` and the interpolators are reachable, matching to_grid cell for cell."""
+        array, _, _ = to_grid(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
+
+        dataset = to_dataset(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(np.asarray(dataset.io.read_array(), dtype=float), array)
+
+
+class TestSurfaceToDataset:
+    """A finished `Surface` wraps to a Dataset without gridding again."""
+
+    def test_it_matches_to_dataset_for_the_same_grid(self, cloud):
+        """Wrapping the surface `to_grid` returned gives the Dataset `to_dataset` builds in one step."""
+        surface = cloud.to_grid(cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+
+        wrapped = surface_to_dataset(surface)
+        direct = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+
+        np.testing.assert_array_equal(
+            np.asarray(wrapped.io.read_array(), dtype=float), np.asarray(direct.io.read_array(), dtype=float)
+        )
+        assert tuple(wrapped.geotransform) == tuple(direct.geotransform) == surface.transform
+        assert wrapped.epsg == direct.epsg == 28992
+
+    def test_nodata_is_recorded(self, cloud):
+        """The value given as nodata becomes the Dataset's no-data value."""
+        surface = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 3, 1), nodata=-9999.0)
+
+        assert surface_to_dataset(surface, nodata=-9999.0).no_data_value[0] == -9999.0
+
+    def test_a_plain_three_tuple_is_accepted(self, cloud):
+        """Anything that unpacks as `(array, transform, crs)` works, as the tuple always did."""
+        array, transform, crs = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 2, 2))
+
+        dataset = surface_to_dataset((array, transform, crs))
+
+        assert tuple(dataset.geotransform) == transform
+
+
 class TestPointCloudConvenienceMethods:
     """PointCloud.to_dataset / .to_feature_collection delegate to the convert functions."""
 
@@ -207,3 +292,50 @@ class TestToDatasetCountAggregate:
         row = np.asarray(dataset.io.read_array(), dtype=float)[0]
         assert row.tolist() == [1.0, 1.0, 0.0], "the empty third cell counts 0, not nodata"
         assert np.isnan(dataset.no_data_value[0]), "the recorded no-data value stays NaN (inert for count)"
+
+
+class TestMeshToDataset:
+    """A TIN becomes a pyramids mesh."""
+
+    def test_nodes_faces_heights_and_crs_arrive(self):
+        """One node per point, one face per triangle, z on the nodes, the cloud's EPSG."""
+        cloud = PointCloud(
+            x=np.array([0.0, 2.0, 2.0, 0.0]),
+            y=np.array([0.0, 0.0, 2.0, 2.0]),
+            z=np.array([1.0, 2.0, 3.0, 4.0]),
+            crs=28992,
+        )
+
+        dataset = mesh_to_dataset(cloud.to_mesh())
+
+        assert (dataset.n_node, dataset.n_face) == (4, 2)
+        assert np.asarray(dataset["z"].data).ravel().tolist() == [1.0, 2.0, 3.0, 4.0]
+        assert dataset.epsg == 28992
+
+    @pytest.mark.parametrize(
+        ("crs", "shown"),
+        [(None, "has no CRS"), ("+proj=tmerc +lat_0=1 +lon_0=2 +ellps=GRS80 +units=m", "no EPSG code")],
+        ids=["no crs", "no epsg"],
+    )
+    def test_a_mesh_pyramids_cannot_place_is_refused_with_the_remedy(self, crs, shown):
+        """pyramids identifies a mesh's CRS by EPSG code alone, so one without a code is refused, not mislabelled."""
+        mesh = PointCloud(x=np.array([0.0, 1, 0]), y=np.array([0.0, 0, 1]), z=np.zeros(3), crs=crs).to_mesh()
+
+        with pytest.raises(ValueError, match=shown) as excinfo:
+            mesh_to_dataset(mesh)
+
+        assert "to_crs" in str(excinfo.value) or "crs=" in str(excinfo.value), "the message says what to do"
+
+
+class TestBoundaryToFeatureCollection:
+    """An outline becomes a one-polygon feature collection."""
+
+    def test_one_polygon_in_the_clouds_crs(self, cloud):
+        """The polygon encloses the area of the cloud's hull."""
+        collection = boundary_to_feature_collection(cloud)
+
+        assert type(collection).__name__ == "FeatureCollection"
+        assert len(collection) == 1
+        assert collection.geometry.iloc[0].geom_type == "Polygon"
+        assert collection.geometry.iloc[0].area == pytest.approx(0.5)
+        assert collection.crs.to_epsg() == 28992

@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError
 from pointclouds.io import splat
 
 
@@ -436,3 +437,57 @@ class TestBigEndianPly:
         np.testing.assert_allclose(cloud.scale, expected["scale"], rtol=1e-5, atol=1e-6)
         np.testing.assert_allclose(cloud.color, expected["color"], rtol=1e-5, atol=1e-6)
         np.testing.assert_allclose(cloud.rotation, expected["rotation"], rtol=0, atol=1e-6)
+
+
+class TestModuleLevelWriters:
+    """`write`, `write_splat` and `write_3dgs_ply` called with plain arrays, as their signatures document."""
+
+    @pytest.fixture
+    def arrays(self) -> dict[str, np.ndarray]:
+        """Two splats as separate arrays, with values every container can store."""
+        return {
+            "x": np.array([1.0, 2.0]),
+            "y": np.array([3.0, 4.0]),
+            "z": np.array([5.0, 6.0]),
+            "scale": np.array([[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]),
+            "rotation": np.array([[0.5, 0.5, 0.5, 0.5], [0.25, 0.0, -0.5, 0.75]]),
+            "opacity": np.array([0.2, 0.8]),
+            "color": np.array([[0.0, 0.4, 1.0], [0.2, 0.6, 0.8]]),
+        }
+
+    @pytest.mark.parametrize(
+        ("writer", "suffix", "tolerance"),
+        [
+            (splat.write_splat, ".splat", 1 / 128),
+            (splat.write_3dgs_ply, ".ply", 1e-5),
+            (splat.write, ".splat", 1 / 128),
+            (splat.write, ".ply", 1e-5),
+        ],
+        ids=["write_splat", "write_3dgs_ply", "write-splat", "write-ply"],
+    )
+    def test_what_is_written_reads_back(self, arrays, tmp_path, writer, suffix, tolerance):
+        """Each writer returns its path, and the file holds the arrays to within the container's precision."""
+        path = writer(tmp_path / f"scene{suffix}", **arrays)
+
+        back = splat.read(path)
+
+        assert path == tmp_path / f"scene{suffix}"
+        for name, values in arrays.items():
+            np.testing.assert_allclose(back[name], values, atol=tolerance, err_msg=name)
+
+    @pytest.mark.parametrize("writer", [splat.write_splat, splat.write_3dgs_ply])
+    def test_an_absent_attribute_is_named(self, arrays, tmp_path, writer):
+        """An empty array means the cloud has none, which a splat container cannot store."""
+        arrays["opacity"] = np.empty(0)
+
+        with pytest.raises(MissingDimensionError, match=r"carries no \['opacity'\]"):
+            writer(tmp_path / "scene", **arrays)
+
+    def test_an_empty_splat_cloud_round_trips(self, arrays, tmp_path):
+        """Zero splats is a valid file, and the columns keep their widths."""
+        cloud = PointCloud(**arrays).clip(bbox=(90.0, 90.0, 99.0, 99.0))
+
+        for suffix in (".splat", ".ply"):
+            back = PointCloud.read_file(cloud.to_file(tmp_path / f"none{suffix}"))
+            assert back.count == 0
+            assert back.rotation.shape == (0, 4)

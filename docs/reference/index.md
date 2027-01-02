@@ -6,6 +6,39 @@
 
 ::: pointclouds.points
 
+## The point table
+
+The coordinates, attributes and CRS behind a `PointCloud`, held as one object. Every reader builds one, every writer
+takes one, and the operations work on it.
+
+::: pointclouds.records
+
+## Geometry
+
+The value types passed around instead of loose tuples: an extent, a raster grid, a gridded surface and a mesh.
+
+::: pointclouds.geometry
+
+## Triangulation and outline
+
+::: pointclouds.ops.triangulate
+
+::: pointclouds.ops.boundary
+
+## Dimensions
+
+Which per-point dimensions exist, what each is called, and the dtype it is stored as.
+
+::: pointclouds.schema
+
+## Spatial index
+
+::: pointclouds.index
+
+## Errors
+
+::: pointclouds.errors
+
 ## LAS / LAZ engine
 
 The laspy-backed reader behind `PointCloud.read_file`. Most callers never need it directly; it is documented
