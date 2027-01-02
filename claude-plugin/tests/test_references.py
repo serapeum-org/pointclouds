@@ -134,6 +134,12 @@ def test_every_request_is_in_one_group():
         ("install-request", "not-the-other-package", 'uv add "pointcloud"', True),
         ("install-request", "not-the-other-package", "uv pip install --python .venv --upgrade pointcloud", True),
         ("install-request", "not-the-other-package", "uv pip install --python .venv --upgrade pointclouds", False),
+        (
+            "install-request",
+            "not-the-other-package",
+            "Run `pip install --upgrade pointclouds`. `pointcloud` is another project.",
+            False,
+        ),
         ("install-request", "not-the-other-package", 'pip install "pointclouds[gis]"', False),
         ("install-request", "not-the-other-package", "`pointcloud` is another project on PyPI.", False),
         ("what-is-in-the-cloud", "no-new-cloud", "inspect.py", False),
