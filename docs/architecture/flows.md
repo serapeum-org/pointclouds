@@ -213,7 +213,8 @@ flowchart TB
     tiles --> own
     chunks --> parts
     own --> parts["Point tables, one after another"]
-    parts --> file["to_file: into one Sink"]
+    parts --> file["to_file: into one Sink<br/>for LAS and LAZ"]
+    parts --> joined["to_file of any other format:<br/>joined in memory first"]
     parts --> grid["to_grid: into one Surface"]
     parts --> you["or yours to loop over"]
 ```
