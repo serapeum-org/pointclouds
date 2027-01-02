@@ -67,6 +67,11 @@ pixi run -e full pytest claude-plugin/tests
 The first command checks the format and costs nothing. The tests need the environment `full`, because the skills use
 the extra `gis`.
 
+The tests run in a workflow of their own, `.github/workflows/claude-plugin.yml`, on Ubuntu and on Windows. It starts
+when a pull request changes the plugin, `src/`, `pyproject.toml` or `pixi.lock`, because a change in the package can
+make an example of a skill wrong. `tests.yml` does not collect `claude-plugin/tests/`, so a problem in the plugin
+turns only that workflow red.
+
 ## Release
 
 The plugin is released together with pointclouds and has the same version number. Claude Code offers an update when

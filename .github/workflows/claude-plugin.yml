@@ -1,0 +1,63 @@
+name: Claude Plugin - Tests
+
+# The tests of the Claude Code plugin in `claude-plugin/`. They live in `claude-plugin/tests/`, outside
+# `tests/`, so a problem in the plugin turns only this workflow red.
+
+permissions:
+  contents: read
+
+on:
+  # The tests run the examples of the skills, so a change in the package can make one of them wrong.
+  pull_request:
+    paths:
+      - "claude-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/claude-plugin.yml"
+      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  push:
+    branches: [main]
+    paths:
+      - "claude-plugin/**"
+      - "docs/claude-code-plugin.md"
+      - "src/**"
+      - "pyproject.toml"
+      - "pixi.lock"
+      - ".github/workflows/claude-plugin.yml"
+      - ".github/workflows/claude-plugin-evals.yml"
+      - ".github/workflows/pypi-release.yml"
+  workflow_dispatch:
+
+# A pull request supersedes its own run; every run on `main` is kept.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  claude-plugin:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        # The environment `full`, because the examples of the skills need the extra `gis`.
+        uses: serapeum-org/github-actions/actions/python-setup/pixi@38c111084f99d5ff5f4a1e63bedce48fe33a10c0 # pixi/v1.2.1
+        with:
+          environments: full
+          activate-environment: full
+          cache: true
+          # The same pixi as in tests.yml: it has to read the format of pixi.lock.
+          version: v0.84.2
+
+      - name: Run the plugin tests
+        run: pixi run -e full pytest claude-plugin/tests
