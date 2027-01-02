@@ -30,6 +30,9 @@ junit.xml
 # docs build
 site/
 
+# Claude Code plugin: local runs of the test requests write their reports here
+claude-plugin/evals/results/
+
 # notebooks
 .ipynb_checkpoints/
 .jupyter_cache/
