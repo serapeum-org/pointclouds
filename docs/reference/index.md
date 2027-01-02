@@ -19,6 +19,95 @@ The value types passed around instead of loose tuples: an extent, a raster grid,
 
 ::: pointclouds.geometry
 
+## Operations
+
+Every step that turns one cloud into another is an object: `PointCloud.filter`, `clip` and `decimate` build one, and
+`PointCloud.apply` runs any of them. An operation can be stored, combined with others, and written to JSON.
+
+::: pointclouds.ops.base
+
+### Select by attribute
+
+::: pointclouds.ops.filter
+
+### Select by region
+
+::: pointclouds.ops.clip
+
+### Thin
+
+::: pointclouds.ops.decimate
+
+### Find outliers
+
+::: pointclouds.ops.outliers
+
+### Reproject
+
+::: pointclouds.ops.reproject
+
+### Move, turn and scale
+
+::: pointclouds.ops.affine
+
+### Pipelines
+
+::: pointclouds.ops.pipeline
+
+## Gridding
+
+`PointCloud.to_grid` puts three choices together, each of which can be replaced on its own: the window, the aggregate
+and the column.
+
+::: pointclouds.ops.grid
+
+### Aggregates
+
+::: pointclouds.ops.aggregate
+
+### Windows
+
+::: pointclouds.ops.windows
+
+## Summary and checks
+
+::: pointclouds.ops.summary
+
+## Classification
+
+A classifier gives every point an ASPRS class code. `PointCloud.classify_ground` returns the codes;
+`PointCloud.apply` returns the cloud carrying them.
+
+::: pointclouds.classify.base
+
+### Ground
+
+::: pointclouds.classify.ground
+
+### Height above ground
+
+::: pointclouds.classify.height
+
+### Distance to another cloud
+
+::: pointclouds.classify.distance
+
+### Shape around each point
+
+::: pointclouds.classify.features
+
+### Clusters
+
+::: pointclouds.classify.clusters
+
+### Noise
+
+::: pointclouds.classify.noise
+
+### Trees
+
+::: pointclouds.classify.trees
+
 ## Triangulation and outline
 
 ::: pointclouds.ops.triangulate

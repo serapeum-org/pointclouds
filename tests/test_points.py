@@ -7,8 +7,8 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud
+from pointclouds._crs import has_vertical_axis
 from pointclouds.io import las
-from pointclouds.points import _has_vertical_axis
 from pointclouds.records import PointRecords
 
 EXPECTED_COUNT = 400
@@ -589,6 +589,8 @@ class TestToCrs:
 
         out = cloud.to_crs("EPSG:32601", on_invalid="mask")
 
+        assert out.crs.to_epsg() == 32601, "the points that could be placed are in the target CRS"
+
         assert len(out) == 2, "mask preserves the point count"
         assert np.isfinite(out.x[0]) and np.isfinite(out.y[0]), "the in-domain point is kept"
         assert np.isnan(out.x[1]) and np.isnan(out.y[1]) and np.isnan(out.z[1]), "the bad point is NaN in x/y/z"
@@ -664,7 +666,7 @@ class TestToCrs:
 
 
 class TestHasVerticalAxis:
-    """The `_has_vertical_axis` helper: does a CRS carry height a vertical shift could use?"""
+    """The `has_vertical_axis` helper: does a CRS carry height a vertical shift could use?"""
 
     @pytest.mark.parametrize(
         "code, expected, operand",
@@ -689,7 +691,7 @@ class TestHasVerticalAxis:
         """
         from pyproj import CRS
 
-        result = _has_vertical_axis(CRS.from_user_input(code))
+        result = has_vertical_axis(CRS.from_user_input(code))
         assert result is expected, f"{code} ({operand}) should be {expected}, got {result}"
 
 

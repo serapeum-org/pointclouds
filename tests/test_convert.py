@@ -23,7 +23,6 @@ from pointclouds.convert import (
     to_dataset,
     to_feature_collection,
 )
-from pointclouds.ops.grid import to_grid
 
 pytest.importorskip("pyramids", reason="needs the [gis] extra (pyramids-gis)")
 
@@ -79,15 +78,25 @@ class TestToDataset:
 
     def test_array_matches_to_grid(self, cloud):
         """The Dataset's band holds exactly the array to_grid produces for the same options."""
-        array, _, _ = to_grid(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
+        array, _, _ = cloud.to_grid(cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
         dataset = to_dataset(cloud, cell_size=1.0, aggregate="mean", bounds=(0, 0, 2, 2))
 
         read = dataset.io.read_array()
         np.testing.assert_array_equal(np.asarray(read, dtype=float), array)
 
+    def test_another_column_than_the_height(self, cloud):
+        """`dimension` reaches the gridder through the function and through the method."""
+        labelled = cloud.with_attributes(amplitude=np.arange(len(cloud)) * 10.0)
+        options = {"cell_size": 1.0, "bounds": (0, 0, 2, 2), "dimension": "amplitude"}
+
+        expected = labelled.to_grid(**options).array
+
+        for dataset in (to_dataset(labelled, **options), labelled.to_dataset(**options)):
+            np.testing.assert_array_equal(np.squeeze(dataset.io.read_array()), expected)
+
     def test_transform_and_crs_match_to_grid(self, cloud):
         """The Dataset carries to_grid's GDAL transform and the cloud's EPSG."""
-        _, transform, crs = to_grid(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
+        _, transform, crs = cloud.to_grid(cell_size=1.0, bounds=(0, 0, 2, 2))
         dataset = to_dataset(cloud, cell_size=1.0, bounds=(0, 0, 2, 2))
 
         assert tuple(dataset.geotransform) == transform
@@ -166,8 +175,8 @@ class TestToDatasetReachesEveryGriddingOption:
     def test_the_rbf_options_are_forwarded_by_the_function(self, scattered):
         """A non-default kernel and smoothing change the surface exactly as they do in to_grid."""
         options = dict(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2), rbf_kernel="linear", rbf_smoothing=0.5)
-        array, _, _ = to_grid(scattered, **options)
-        default, _, _ = to_grid(scattered, cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2))
+        array, _, _ = scattered.to_grid(**options)
+        default, _, _ = scattered.to_grid(cell_size=0.5, aggregate="rbf", bounds=(0, 0, 2, 2))
 
         dataset = to_dataset(scattered, **options)
 
@@ -190,7 +199,7 @@ class TestToDatasetReachesEveryGriddingOption:
     @pytest.mark.parametrize("aggregate", ["median", "nn", "tin"])
     def test_the_later_aggregates_work_through_to_dataset(self, scattered, aggregate):
         """`median` and the interpolators are reachable, matching to_grid cell for cell."""
-        array, _, _ = to_grid(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
+        array, _, _ = scattered.to_grid(cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
 
         dataset = to_dataset(scattered, cell_size=0.5, aggregate=aggregate, bounds=(0, 0, 2, 2))
 

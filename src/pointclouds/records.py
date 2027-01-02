@@ -43,6 +43,10 @@ __all__ = ["PointRecords"]
 _COORDINATES = ("x", "y", "z")
 
 
+#: Stands for "leave it as it is", where `None` already means something.
+_SAME: Any = object()
+
+
 class PointRecords:
     """A table of points: `x`, `y`, `z`, any number of attribute columns, and a CRS.
 
@@ -414,7 +418,7 @@ class PointRecords:
             attributes[key] = values
         return PointRecords._trusted(self._x, self._y, self._z, attributes, self._crs)
 
-    def with_coordinates(self, x: Any, y: Any, z: Any, *, crs: CRS | str | int | None = None) -> PointRecords:
+    def with_coordinates(self, x: Any, y: Any, z: Any, *, crs: CRS | str | int | None = _SAME) -> PointRecords:
         """Return a table with the same attributes at new coordinates.
 
         This is what a coordinate transform returns: the points are the same points, in the same order, so the
@@ -424,8 +428,8 @@ class PointRecords:
             x: `(N,)` new x-coordinates.
             y: `(N,)` new y-coordinates.
             z: `(N,)` new z-coordinates.
-            crs: the CRS the new coordinates are in. `None` means no CRS: pass `records.crs` to keep the current
-                one.
+            crs: the CRS the new coordinates are in. Left out, the table keeps the one it has; `None` says that they
+                are in no known CRS.
 
         Returns:
             A new table sharing this one's attribute arrays.
@@ -438,7 +442,7 @@ class PointRecords:
                 ```python
                 >>> import numpy as np
                 >>> records = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2), {"intensity": [5, 6]}, crs=28992)
-                >>> moved = records.with_coordinates(records.x + 10, records.y, records.z, crs=records.crs)
+                >>> moved = records.with_coordinates(records.x + 10, records.y, records.z)
                 >>> moved.x.tolist(), moved.column("intensity").tolist(), moved.crs.to_epsg()
                 ([10.0, 10.0], [5, 6], 28992)
 
@@ -448,7 +452,7 @@ class PointRecords:
         n = len(self)
         if not (len(x) == len(y) == len(z) == n):
             raise ValueError(f"new coordinates must have {n} values each; got {len(x)}, {len(y)}, {len(z)}")
-        return PointRecords._trusted(x, y, z, dict(self._attributes), as_crs(crs))
+        return PointRecords._trusted(x, y, z, dict(self._attributes), self._crs if crs is _SAME else as_crs(crs))
 
     def copy(self) -> PointRecords:
         """Return a table that owns independent copies of every array.
@@ -470,6 +474,43 @@ class PointRecords:
         """
         attributes = {name: values.copy() for name, values in self._attributes.items()}
         return PointRecords._trusted(self._x.copy(), self._y.copy(), self._z.copy(), attributes, self._crs)
+
+    def detached_from(self, source: PointRecords) -> PointRecords:
+        """Return a table that shares no array with another, copying only the arrays that are shared.
+
+        Methods that change some columns hand the others on without copying them. A caller about to give the result
+        to someone who may edit it in place uses this to keep such an edit from reaching back into `source`.
+
+        Args:
+            source: the table this one was made from.
+
+        Returns:
+            This table, with every array that uses the memory of one of `source`'s, as itself or as a view of it,
+            replaced by a copy.
+
+        Examples:
+            - The coordinates were passed on, so they are copied; the new column was not, so it is not:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.zeros(2), np.zeros(2), np.zeros(2))
+                >>> labelled = records.with_columns(classification=[2, 5])
+                >>> labelled.x is records.x
+                True
+                >>> own = labelled.detached_from(records)
+                >>> own.x is records.x, own.column("classification") is labelled.column("classification")
+                (False, True)
+
+                ```
+        """
+        theirs = [source._x, source._y, source._z, *source._attributes.values()]
+
+        def own(values: np.ndarray) -> np.ndarray:
+            # Comparing the ends of the two memory ranges is quick. It can take interleaved columns for shared ones,
+            # which costs a copy and no more.
+            return values.copy() if any(np.may_share_memory(values, their) for their in theirs) else values
+
+        attributes = {name: own(values) for name, values in self._attributes.items()}
+        return PointRecords._trusted(own(self._x), own(self._y), own(self._z), attributes, self._crs)
 
     def chunks(self, size: int) -> Iterator[PointRecords]:
         """Iterate over the table in consecutive pieces of at most `size` points.
@@ -622,21 +663,74 @@ but not others; give every cloud the dimension, or none
             )
         return np.column_stack(columns) if columns else np.empty((width, 0), dtype=float)
 
+    def require_finite(self, axes: Sequence[str] = ("x", "y", "z")) -> None:
+        """Refuse to go on when a point has no place.
+
+        A reprojection with `on_invalid="mask"` leaves points whose coordinates are `NaN`. For work that looks at more
+        than one point they are poison: the lowest corner of the cloud becomes `NaN`, and with it every cell and every
+        distance counted from there.
+
+        Args:
+            axes: the coordinates that have to be finite.
+
+        Raises:
+            ValueError: when a point has one that is not, saying how many do and how to leave them out.
+
+        Examples:
+            - One of two points was masked:
+                ```python
+                >>> import numpy as np
+                >>> PointRecords(np.array([1.0, np.nan]), np.zeros(2), np.zeros(2)).require_finite()
+                Traceback (most recent call last):
+                    ...
+                ValueError: 1 of 2 points have no finite place; leave them out first, with \
+cloud.select(np.isfinite(cloud.to_array()).all(axis=1))
+
+                ```
+        """
+        placed = np.isfinite(self.stack(axes)).all(axis=1)
+        if missing := len(self) - int(np.count_nonzero(placed)):
+            raise ValueError(
+                f"{missing} of {len(self)} points have no finite place; leave them out first, with "
+                "cloud.select(np.isfinite(cloud.to_array()).all(axis=1))"
+            )
+
+    def lowest_at_each_place(self) -> np.ndarray:
+        """Find the lowest point at every x/y, for a surface that can have one height per place.
+
+        Returns:
+            The indices of those points, sorted by x and then y, so they do not depend on the order of the table.
+
+        Examples:
+            - Two returns from one place, and a point elsewhere:
+                ```python
+                >>> import numpy as np
+                >>> records = PointRecords(np.array([5.0, 0.0, 5.0]), np.zeros(3), np.array([9.0, 1.0, 2.0]))
+                >>> records.lowest_at_each_place().tolist()
+                [1, 2]
+
+                ```
+        """
+        order = np.lexsort((self._z, self._y, self._x))
+        x, y = self._x[order], self._y[order]
+        # Sorted by height last, the first point at each place is its lowest.
+        return order[np.append(True, (np.diff(x) != 0) | (np.diff(y) != 0))[: len(order)]]
+
     def index(self, dims: int = 2) -> SpatialIndex:
         """Return a spatial index over the points, built on first use and kept.
 
-        The index does not follow an edit made to the coordinate arrays in place; take a :meth:`copy` to get a
-        table whose index is built afresh.
+        An edit made to the coordinate arrays in place is noticed the next time the index is asked for, which then
+        builds it again. An index already handed out keeps answering for the coordinates it was built from.
 
         Args:
             dims: `2` to index `(x, y)`, the neighbourhoods gridding uses, or `3` to index `(x, y, z)`.
 
         Returns:
-            The :class:`~pointclouds.index.SpatialIndex`. Asking again for the same `dims` returns the same
-            object, so several operations on one table share one tree.
+            The :class:`~pointclouds.index.SpatialIndex`. While the coordinates stay as they are, asking again for
+            the same `dims` returns the same object, so several operations on one table share one tree.
 
         Raises:
-            ValueError: when `dims` is neither `2` nor `3`.
+            ValueError: when `dims` is neither `2` nor `3`, or a point has a coordinate that is not finite.
 
         Examples:
             - The index is built once:
@@ -652,10 +746,14 @@ but not others; give every cloud the dimension, or none
         """
         if dims not in (2, 3):
             raise ValueError(f"dims must be 2 or 3; got {dims!r}")
-        if dims not in self._index:
-            axes = (self._x, self._y) if dims == 2 else (self._x, self._y, self._z)
-            self._index[dims] = SpatialIndex(np.column_stack(axes))
-        return self._index[dims]
+        self.require_finite(_COORDINATES[:dims])
+        axes = np.column_stack((self._x, self._y) if dims == 2 else (self._x, self._y, self._z))
+        held = self._index.get(dims)
+        # Comparing the coordinates is a single pass over them; building the tree is far more. Without the check, a
+        # caller who shifts `x` in place would silently get neighbours from where the points used to be.
+        if held is None or not np.array_equal(held.coordinates, axes):
+            held = self._index[dims] = SpatialIndex(axes)
+        return held
 
     # ------------------------------------------------------------------ in and out of other shapes
 

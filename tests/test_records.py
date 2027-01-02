@@ -276,9 +276,10 @@ class TestSelectAndWith:
         assert moved.column("intensity") is records.column("intensity")
         assert moved.crs.to_epsg() == 32631
 
-    def test_with_coordinates_defaults_to_no_crs(self, records):
-        """New coordinates carry the CRS they are given, and none if none is given."""
-        assert records.with_coordinates(records.x, records.y, records.z).crs is None
+    def test_the_crs_stays_unless_another_is_given(self, records):
+        """Forgetting the argument must not lose the CRS; saying `None` clears it."""
+        assert records.with_coordinates(records.x, records.y, records.z).crs == records.crs
+        assert records.with_coordinates(records.x, records.y, records.z, crs=None).crs is None
 
     def test_with_coordinates_refuses_a_different_point_count(self, records):
         """A transform cannot change how many points there are."""
@@ -366,7 +367,7 @@ class TestConcatenate:
 
     def test_a_missing_crs_conflicts_with_a_present_one(self, records):
         """`None` is not a wildcard."""
-        other = records.with_coordinates(records.x, records.y, records.z)
+        other = records.with_coordinates(records.x, records.y, records.z, crs=None)
 
         with pytest.raises(ValueError, match="conflicting CRSs: {EPSG:28992, None}"):
             PointRecords.concatenate([records, other])
@@ -432,6 +433,25 @@ class TestStack:
         assert records.stack(()).shape == (4, 0)
 
 
+class TestDetachedFrom:
+    """A table that shares no memory with another."""
+
+    def test_a_view_counts_as_shared(self, records):
+        """A slice is another array over the same memory, and an edit goes through it."""
+        own = records.take(slice(0, 2)).detached_from(records)
+
+        own.x[:] = -1.0
+
+        assert records.x.min() >= 0
+        assert not any(np.shares_memory(own.column(n), records.column(m)) for n in own.names for m in records.names)
+
+    def test_what_is_not_shared_is_not_copied(self, records):
+        """A selection by mask is new already."""
+        taken = records.take(records.x >= 0)
+
+        assert taken.detached_from(records).x is taken.x
+
+
 class TestIndex:
     """The cached spatial index."""
 
@@ -442,6 +462,20 @@ class TestIndex:
         assert records.index(3) is records.index(3)
         assert records.index(3) is not records.index(2)
         assert (records.index(2).dims, records.index(3).dims) == (2, 3)
+
+    @pytest.mark.parametrize("dims", [2, 3])
+    def test_an_edit_in_place_is_noticed(self, records, dims):
+        """Shifting the points and asking again must not find them where they used to be."""
+        before = records.index(dims)
+
+        records.x[:] += 100.0
+        after = records.index(dims)
+
+        distance, _ = after.nearest(after.coordinates)
+        np.testing.assert_array_equal(after.coordinates[:, 0], records.x)
+        assert after is not before
+        assert distance.max() == 0.0
+        assert records.index(dims) is after, "with nothing changed since, the tree is kept"
 
     def test_the_index_is_over_this_tables_points(self, records):
         """The nearest point to a table point is that point."""

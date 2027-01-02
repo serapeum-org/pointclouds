@@ -13,8 +13,8 @@ import pytest
 from pyproj import CRS
 
 from pointclouds import PointCloud, detect_trees
-from pointclouds.classify.ground import classify_ground
-from pointclouds.classify.trees import TreeTops
+from pointclouds.classify.ground import ZhangGroundClassifier, classify_ground
+from pointclouds.classify.trees import TreeDetector, TreeTops
 from pointclouds.geometry import Surface
 
 
@@ -39,6 +39,14 @@ class TestClassifyGround:
         assert classes.dtype == np.uint8
         assert classes[-1] == 1  # the tall point
         assert (classes[:25] == 2).all()  # every ground point
+
+    @pytest.mark.parametrize("elevation", [-300.0, 0.0, 1500.0])
+    def test_the_elevation_of_the_ground_does_not_matter(self, elevation):
+        """Only the height above the surface counts, below sea level and in the mountains."""
+        cloud = _flat_ground_with_one_tall_point()
+        lifted = PointCloud(cloud.x, cloud.y, cloud.z + elevation)
+
+        assert classify_ground(lifted, window_cells=3).tolist() == [2] * 25 + [1]
 
     def test_flat_terrain_is_entirely_ground(self):
         """With no structure above the surface every point is classified ground."""
@@ -75,19 +83,32 @@ class TestClassifyGround:
 
         assert (classes == 1).all()
 
-    def test_axelsson_is_not_implemented(self):
-        """The TIN-progressive method is declared but not implemented, as upstream."""
+    def test_a_classifier_can_be_handed_over_as_the_method(self):
+        """Its own settings count, not the arguments meant for a named method."""
         cloud = _flat_ground_with_one_tall_point()
+        strict = ZhangGroundClassifier(cell_size=1.0, window_cells=3)
 
-        with pytest.raises(NotImplementedError, match="[Aa]xelsson"):
-            classify_ground(cloud, method="axelsson")
+        by_object = cloud.classify_ground(method=strict, cell_size=99.0)
+
+        np.testing.assert_array_equal(by_object, cloud.classify_ground(cell_size=1.0, window_cells=3))
+        np.testing.assert_array_equal(classify_ground(cloud, method=strict), by_object)
+
+    def test_as_an_operation_it_attaches_the_classes(self):
+        """The points are the same; the classes they had are replaced."""
+        cloud = _flat_ground_with_one_tall_point().with_attributes(classification=np.zeros(26))
+
+        out = cloud.apply(ZhangGroundClassifier(window_cells=3))
+
+        np.testing.assert_array_equal(out.classification, cloud.classify_ground(window_cells=3))
+        assert set(cloud.classification.tolist()) == {0}
+        assert len(out) == len(cloud)
 
     def test_an_unknown_method_is_refused(self):
-        """Only zhang and axelsson are method names."""
+        """The message lists the methods there are."""
         cloud = _flat_ground_with_one_tall_point()
 
-        with pytest.raises(ValueError, match="method must be"):
-            classify_ground(cloud, method="pmf")
+        with pytest.raises(ValueError, match=r"method must be one of \['axelsson', 'pmf', 'zhang'\]; got 'csf'"):
+            classify_ground(cloud, method="csf")
 
     @pytest.mark.parametrize(
         ("kwargs", "match"),
@@ -158,6 +179,27 @@ class TestDetectTrees:
 
         assert tops.row.tolist() == [1]
         assert tops.col.tolist() == [1]
+
+    @pytest.mark.parametrize("half", [1, 2, 3])
+    def test_a_top_is_the_highest_of_its_whole_window(self, half):
+        """The oracle looks at every cell of every window, at the edge of the model too."""
+        heights = np.random.default_rng(half).uniform(0, 20, (25, 30))
+        detector = TreeDetector(min_height=5.0, radius_fn=lambda height: half)
+
+        tops = detector.detect(Surface(heights, (0.0, 1.0, 0.0, 25.0, 0.0, -1.0), None))
+
+        expected = []
+        for row, col in np.ndindex(heights.shape):
+            near = [
+                heights[r, c]
+                for r in range(row - half, row + half + 1)
+                for c in range(col - half, col + half + 1)
+                if 0 <= r < 25 and 0 <= c < 30
+            ]
+            if heights[row, col] >= 5.0 and heights[row, col] == max(near):
+                expected.append((row, col))
+        assert list(zip(tops.row.tolist(), tops.col.tolist(), strict=True)) == expected
+        assert len(expected) > 5
 
     def test_a_custom_radius_function_is_honoured(self):
         """The window half-width rule can be overridden; a wide window merges neighbouring near-equal peaks."""

@@ -83,6 +83,21 @@ class SpatialIndex:
         """
         return int(self._tree.m)
 
+    @property
+    def coordinates(self) -> np.ndarray:
+        """The `(N, d)` coordinates the index was built from.
+
+        Examples:
+            - One row per indexed point:
+                ```python
+                >>> import numpy as np
+                >>> SpatialIndex(np.array([[1.0, 2.0], [3.0, 4.0]])).coordinates.tolist()
+                [[1.0, 2.0], [3.0, 4.0]]
+
+                ```
+        """
+        return np.asarray(self._tree.data)
+
     def nearest(self, targets: np.ndarray, k: int = 1) -> tuple[np.ndarray, np.ndarray]:
         """Find the `k` indexed points closest to each target.
 
@@ -131,6 +146,47 @@ class SpatialIndex:
                 ```
         """
         return self._tree.query_ball_point(targets, r=radius)
+
+    def crowding(self, radius: float) -> np.ndarray:
+        """Count the other indexed points within `radius` of each indexed point.
+
+        Args:
+            radius: the search distance, in the coordinates' own units. A point exactly `radius` away is counted.
+
+        Returns:
+            `(N,)` int array. Points at the same place count each other; a point never counts itself.
+
+        Examples:
+            - On a line, the middle point has two others within reach:
+                ```python
+                >>> import numpy as np
+                >>> SpatialIndex(np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])).crowding(1.0).tolist()
+                [1, 2, 1]
+
+                ```
+        """
+        return self._tree.query_ball_point(self._tree.data, r=radius, return_length=True) - 1
+
+    def pairs(self, radius: float) -> np.ndarray:
+        """Find every two indexed points within `radius` of each other.
+
+        Args:
+            radius: the search distance, in the coordinates' own units. Points exactly `radius` apart are included.
+
+        Returns:
+            `(M, 2)` int array, each pair once, the lower index first. It grows with the number of neighbours per
+            point, so keep the radius to a few times the point spacing.
+
+        Examples:
+            - On a line, only the first two are close enough:
+                ```python
+                >>> import numpy as np
+                >>> SpatialIndex(np.array([[0.0, 0.0], [1.0, 0.0], [5.0, 0.0]])).pairs(2.0).tolist()
+                [[0, 1]]
+
+                ```
+        """
+        return self._tree.query_pairs(radius, output_type="ndarray")
 
     def neighbours(self, k: int) -> tuple[np.ndarray, np.ndarray]:
         """Find each indexed point's `k` nearest neighbours, not counting the point itself.

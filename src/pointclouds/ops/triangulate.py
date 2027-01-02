@@ -113,11 +113,9 @@ class Triangulator:
         xy = xy - xy.min(axis=0)
         # Points on a regular grid lie four to a circle, where either diagonal is a valid triangulation and Qhull
         # picks one by the order of its input. Handing it the points sorted makes the choice depend on where they
-        # are and not on how the file listed them; the faces are then numbered back to the caller's order.
-        order = np.lexsort((records.z, xy[:, 1], xy[:, 0]))
-        # Sorted by height last, the first point at each place is its lowest. Only that one goes in: given several,
-        # Qhull keeps one of its own choosing.
-        order = order[np.concatenate([[True], (np.diff(xy[order], axis=0) != 0).any(axis=1)])]
+        # are and not on how the file listed them; the faces are then numbered back to the caller's order. Of several
+        # points at one place only the lowest goes in: given them all, Qhull keeps one of its own choosing.
+        order = records.lowest_at_each_place()
         try:
             faces = order[Delaunay(xy[order]).simplices]
         except QhullError:

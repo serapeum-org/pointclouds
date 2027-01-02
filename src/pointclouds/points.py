@@ -21,28 +21,29 @@ eager and carries no header, so its ``count`` and ``bounds`` describe the window
 from __future__ import annotations
 
 import os
-import warnings
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-from pyproj import CRS, Transformer
-from pyproj.transformer import TransformerGroup
+from pyproj import CRS
 
 from pointclouds._crs import as_crs
-from pointclouds._crs import has_vertical_axis as _has_vertical_axis
-from pointclouds.classify import ground as _ground
-from pointclouds.geometry import Mesh, Surface
+from pointclouds.classify.ground import GroundClassifier
+from pointclouds.geometry import GridGeometry, Mesh, Surface
 from pointclouds.io import copc as _copc
 from pointclouds.io import ept as _ept
 from pointclouds.io import las as _las
 from pointclouds.io import splat as _splat
-from pointclouds.ops import clip as _clip
-from pointclouds.ops import decimate as _decimate
-from pointclouds.ops import filter as _filter
-from pointclouds.ops import grid as _grid
+from pointclouds.ops.aggregate import Aggregator
+from pointclouds.ops.base import Operation, Selector
 from pointclouds.ops.boundary import ConcaveHull
+from pointclouds.ops.clip import Region
+from pointclouds.ops.decimate import Sampler
+from pointclouds.ops.filter import AttributeSelector
+from pointclouds.ops.grid import Gridder
+from pointclouds.ops.reproject import Reprojection
+from pointclouds.ops.summary import CloudSummary, Inspector, Problem
 from pointclouds.ops.triangulate import Triangulator
 from pointclouds.records import PointRecords
 
@@ -629,6 +630,54 @@ class PointCloud:
             return self._header.dimensions
         return ("X", "Y", "Z", *self.records.attributes)
 
+    def describe(self) -> CloudSummary:
+        """Summarise every column: how many values, the lowest, the highest, the mean and the standard deviation.
+
+        Returns:
+            A mapping of column name to :class:`~pointclouds.ops.summary.ColumnSummary`, which prints as a table. A
+            `NaN` value is left out of the statistics.
+
+        Examples:
+            - The heights of three points:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.zeros(3), y=np.zeros(3), z=np.array([1.0, 2.0, 6.0]))
+                >>> cloud.describe()["z"].maximum, cloud.describe()["z"].mean
+                (6.0, 3.0)
+
+                ```
+        """
+        return CloudSummary(self.records)
+
+    def check(self, *, scale: float | None = None) -> tuple[Problem, ...]:
+        """Look for the usual problems in the data.
+
+        Reported are points at exactly the place of another, return numbers above the number of returns, a missing
+        CRS and, when `scale` is given, coordinates that are not on that grid.
+
+        Args:
+            scale: the resolution the coordinates should sit on, in CRS units, such as `0.001` for millimetres.
+                Coordinates off it lose digits when they are written at that scale.
+
+        Returns:
+            One :class:`~pointclouds.ops.summary.Problem` per kind found, with how many points it concerns; empty when
+            nothing was.
+
+        Raises:
+            ValueError: when `scale` is not a positive, finite number.
+
+        Examples:
+            - A point given twice:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(np.array([1.0, 1.0, 2.0]), np.zeros(3), np.zeros(3), crs=28992)
+                >>> cloud.check()[0].message
+                '1 point(s) at exactly the place of another'
+
+                ```
+        """
+        return Inspector(scale).inspect(self.records)
+
     def to_array(self, dimensions: tuple[str, ...] = ("X", "Y", "Z")) -> np.ndarray:
         """Stack the requested dimensions column-wise into an `(N, k)` array.
 
@@ -655,46 +704,119 @@ class PointCloud:
         """
         return self.records.stack(dimensions)
 
-    def filter(
-        self,
-        *,
-        classification: int | Iterable[int] | None = None,
-        return_number: int | Iterable[int] | None = None,
-        intensity: int | Iterable[int] | None = None,
-        bbox: tuple[float, float, float, float] | None = None,
-    ) -> PointCloud:
-        """Keep the points matching every given criterion, returning a new cloud.
+    def apply(self, operation: Operation) -> PointCloud:
+        """Run an operation on the cloud, returning a new cloud.
 
-        Each attribute criterion is a membership test - a scalar keeps points equal to it, an iterable keeps
-        points whose value is in the set - and the criteria are ANDed together. Passing no criterion returns a
-        copy of the whole cloud.
+        Every step the package offers is an :class:`~pointclouds.ops.base.Operation`: a small object holding its
+        parameters. The named methods (:meth:`filter`, :meth:`clip`, :meth:`decimate`, :meth:`to_crs`) build one and
+        run it here; this method takes one that was built elsewhere, read from a file, or written by you.
 
         Args:
-            classification: an ASPRS class code, or an iterable of them, to keep (e.g. `2` for ground).
-            return_number: a return number, or an iterable of them, to keep.
-            intensity: an intensity value, or an iterable of them, to keep.
+            operation: what to do.
+
+        Returns:
+            A new cloud of the same class as this one, sharing no array with it. The original is untouched.
+
+        Raises:
+            TypeError: when `operation` is not an operation.
+
+        Examples:
+            - The same crop as `cloud.clip(bbox=...)`, as an object:
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.clip import InBBox
+                >>> cloud = PointCloud(x=np.array([0.0, 5.0, 9.0]), y=np.zeros(3), z=np.zeros(3))
+                >>> cloud.apply(InBBox((4, -1, 10, 1))).x.tolist()
+                [5.0, 9.0]
+
+                ```
+        """
+        if not isinstance(operation, Operation):
+            raise TypeError(f"apply needs an operation; got {operation!r}")
+        return self._from_records(operation.apply(self.records).detached_from(self.records))
+
+    def select(self, points: Selector | np.ndarray) -> PointCloud:
+        """Keep the chosen points, returning a new cloud.
+
+        Args:
+            points: which points to keep: a :class:`~pointclouds.ops.base.Selector`, a boolean mask with one entry
+                per point, or an array of indices into the points, in the order to keep them.
+
+        Returns:
+            A new cloud of the same class as this one, holding the chosen points with every array subset in step.
+            Choosing none gives a cloud with zero rows and every attribute it had, each still typed and shaped as
+            before.
+
+        Raises:
+            IndexError: when a mask does not have one entry per point, or an index is out of range.
+
+        Examples:
+            - Selectors combine, with `&` for "and" and `~` for "not":
+                ```python
+                >>> import numpy as np
+                >>> from pointclouds.ops.clip import InBBox
+                >>> from pointclouds.ops.filter import AttributeIn
+                >>> cloud = PointCloud(np.arange(4.0), np.zeros(4), np.zeros(4), classification=[2, 7, 2, 5])
+                >>> cloud.select(InBBox((1, -1, 9, 1)) & ~AttributeIn("classification", 7)).x.tolist()
+                [2.0, 3.0]
+
+                ```
+            - Any condition NumPy can express:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(4.0), y=np.zeros(4), z=np.array([1.0, 9.0, 2.0, 8.0]))
+                >>> cloud.select(cloud.z > 5).x.tolist()
+                [1.0, 3.0]
+
+                ```
+        """
+        if isinstance(points, Selector):
+            return self.apply(points)
+        return self._from_records(self.records.take(np.asarray(points)))
+
+    def filter(self, *, bbox: tuple[float, float, float, float] | None = None, **criteria: Any) -> PointCloud:
+        """Keep the points matching every given criterion, returning a new cloud.
+
+        A criterion is any column the cloud carries, a coordinate or an extra dimension included, and what to keep of
+        it: a value, an iterable of values, or a `(low, high)` range with both ends included. The criteria are ANDed
+        together. Passing none returns a copy of the whole cloud.
+
+        A two-value tuple is a range on a column of fractions, such as `z` or `gps_time`, and on any column when one
+        end is `None`. On a column of whole numbers it is two values: `classification=(2, 5)` keeps classes 2 and 5.
+        For a closed range there, give `range(100, 201)`, or pass :meth:`select` an
+        :class:`~pointclouds.ops.filter.AttributeRange`.
+
+        Args:
             bbox: `(xmin, ymin, xmax, ymax)` extent to keep, edges included. An infinite edge leaves that
                 side open.
+            **criteria: column name to what to keep, such as `classification=2` for the ground. `None` is ignored.
 
         Returns:
             A new cloud holding only the matching points, every array subset in step. The original is untouched.
 
         Raises:
-            ValueError: when a criterion names an attribute this cloud does not carry, or `bbox` is malformed.
+            MissingDimensionError: when a criterion names a standard dimension this cloud does not carry. It is also a
+                `ValueError`. A cloud with no points is never refused.
+            UnknownDimensionError: when a criterion is neither a column of this cloud nor a standard dimension. It is
+                also a `KeyError`.
+            ValueError: when `bbox` or a range is malformed.
 
         Examples:
-            >>> import numpy as np
-            >>> cloud = PointCloud(
-            ...     x=np.arange(4.0), y=np.zeros(4), z=np.zeros(4),
-            ...     classification=np.array([2, 5, 2, 6], dtype=np.uint8),
-            ... )
-            >>> len(cloud.filter(classification=2))
-            2
+            - Two classes, and first returns in a slice of heights:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(
+                ...     x=np.arange(4.0), y=np.zeros(4), z=np.array([1.0, 3.0, 4.0, 9.0]),
+                ...     classification=[2, 5, 2, 6], return_number=[1, 1, 2, 1],
+                ... )
+                >>> cloud.filter(classification=[2, 5]).x.tolist()
+                [0.0, 1.0, 2.0]
+                >>> cloud.filter(z=(2, 5), return_number=1).x.tolist()
+                [1.0]
+
+                ```
         """
-        mask = _filter.build_mask(
-            self, classification=classification, return_number=return_number, intensity=intensity, bbox=bbox
-        )
-        return self._take(mask)
+        return self.select(AttributeSelector.matching(criteria, self.records, bbox))
 
     def decimate(
         self,
@@ -703,56 +825,69 @@ class PointCloud:
         fraction: float | None = None,
         method: str = "random",
         voxel_size: float | None = None,
+        radius: float | None = None,
         seed: int | None = None,
     ) -> PointCloud:
         """Thin the cloud, returning a new cloud with fewer points.
 
         Args:
-            target: for ``method="random"``, how many points to keep; never more than the cloud holds.
-            fraction: for ``method="random"``, the share of points to keep, in ``(0, 1]``. A positive fraction
-                over a non-empty cloud keeps at least one point.
-            method: ``"random"`` for a uniform sample without replacement, ``"voxel"`` for one point per cube.
-            voxel_size: for ``method="voxel"``, the cube edge length in CRS units.
-            seed: seeds the random sample so a run is reproducible; ignored by ``"voxel"``.
+            target: how many points to keep, never more than the cloud holds; for `"random"` and `"farthest"`.
+            fraction: the share of points to keep, in `(0, 1]`; for `"random"`. A positive fraction over a non-empty
+                cloud keeps at least one point.
+            method: `"random"`, a uniform sample without replacement; `"voxel"`, the first point in each cube of
+                space; `"voxel_centroid"`, a new point at the centre of those in each cube; `"poisson"`, points no
+                closer to each other than `radius`; or `"farthest"`, `target` points spread as widely as possible.
+                :mod:`pointclouds.ops.decimate` compares them.
+            voxel_size: the cube's edge length in CRS units; for `"voxel"` and `"voxel_centroid"`.
+            radius: the least distance between two kept points; for `"poisson"`.
+            seed: seeds the random choice so a run is reproducible; for `"random"` and `"poisson"`.
 
         Returns:
             A new, thinned cloud; the original is untouched. Point order is preserved.
 
         Raises:
             ValueError: when the arguments for the chosen method are missing, ambiguous, or out of range, or when
-                ``method`` is neither ``"random"`` nor ``"voxel"``.
+                `method` is not one of those above.
 
         Examples:
-            >>> import numpy as np
-            >>> cloud = PointCloud(x=np.arange(10.0), y=np.zeros(10), z=np.zeros(10))
-            >>> len(cloud.decimate(target=3, seed=0))
-            3
+            - Three of ten points, and one per two units:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(10.0), y=np.zeros(10), z=np.zeros(10))
+                >>> len(cloud.decimate(target=3, seed=0))
+                3
+                >>> cloud.decimate(method="voxel", voxel_size=2.0).x.tolist()
+                [0.0, 2.0, 4.0, 6.0, 8.0]
+
+                ```
         """
-        indices = _decimate.select_indices(
-            self, target=target, fraction=fraction, method=method, voxel_size=voxel_size, seed=seed
+        sampler = Sampler.parse(
+            method, target=target, fraction=fraction, voxel_size=voxel_size, radius=radius, seed=seed
         )
-        return self._take(indices)
+        return self.apply(sampler)
 
     def clip(
         self,
         *,
         bbox: tuple[float, float, float, float] | None = None,
         polygon: np.ndarray | None = None,
+        circle: tuple[float, float, float] | None = None,
     ) -> PointCloud:
-        """Keep the points inside an extent or a polygon, returning a new cloud.
+        """Keep the points inside an extent, a polygon or a circle, returning a new cloud.
 
-        Exactly one of `bbox` or `polygon` must be given. Both forms are pure numpy, so clipping needs no GIS
-        stack; see :mod:`pointclouds.ops.clip` for the scope of the polygon form (a single ring, no holes).
+        Give exactly one of them. All are pure NumPy, so clipping needs no GIS stack; see :mod:`pointclouds.ops.clip`
+        for the scope of the polygon form (a single ring, no holes). A slice of heights is a :meth:`filter` on `z`.
 
         Args:
             bbox: `(xmin, ymin, xmax, ymax)` extent, edges included. An infinite edge leaves that side open.
             polygon: an `(M, 2)` array of `(x, y)` vertices forming a single ring (closed or open).
+            circle: `(x, y, radius)`, the edge included; height does not count.
 
         Returns:
             A new cloud holding only the points inside the region; the original is untouched.
 
         Raises:
-            ValueError: when neither or both of `bbox` and `polygon` are given, or `polygon` is malformed.
+            ValueError: when none or several of them are given, or the one given is malformed.
 
         Examples:
             >>> import numpy as np
@@ -760,8 +895,7 @@ class PointCloud:
             >>> len(cloud.clip(bbox=(4.0, -1.0, 10.0, 1.0)))
             2
         """
-        mask = _clip.clip_mask(self, bbox=bbox, polygon=polygon)
-        return self._take(mask)
+        return self.select(Region.parse(bbox=bbox, polygon=polygon, circle=circle))
 
     @classmethod
     def merge(cls, clouds: Sequence[PointCloud]) -> PointCloud:
@@ -793,7 +927,8 @@ class PointCloud:
         self,
         *,
         cell_size: float,
-        aggregate: str = "mean",
+        dimension: str = "z",
+        aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
@@ -810,9 +945,12 @@ class PointCloud:
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
+            dimension: the column to grid: `"z"` for a height surface, or any other the cloud carries, such as
+                `"intensity"`.
             aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
                 `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn` (nearest neighbour),
-                `tin` (Delaunay barycentric) or `rbf` (radial basis function).
+                `tin` (Delaunay barycentric) or `rbf` (radial basis function) - or an
+                :class:`~pointclouds.ops.aggregate.Aggregator` of your own.
             mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
                 The interpolators `nn`/`tin`/`rbf` ignore it - they always draw on every point.
             radius: the search radius for `mode="radius"`; defaults to `cell_size * sqrt(2)` when `None`.
@@ -831,7 +969,13 @@ class PointCloud:
         Raises:
             ValueError: on a non-positive `cell_size`; a non-positive-area extent (a degenerate `bounds`, or
                 the default extent of a flat cloud whose points share a single x or a single y); an unknown
-                `mode`; or an unrecognised `aggregate`.
+                `mode`; a `radius` that is not positive with `mode="radius"`; an unrecognised `aggregate`; a
+                `dimension` with several values per point; or a point whose x or y is not finite, unless `bounds` is
+                given and the aggregate only counts the points in each cell.
+            MissingDimensionError: when `dimension` is a standard dimension this cloud does not carry. It is also a
+                `ValueError`.
+            UnknownDimensionError: when `dimension` is neither a column of this cloud nor a standard dimension. It is
+                also a `KeyError`.
 
         Examples:
             >>> import numpy as np
@@ -840,66 +984,97 @@ class PointCloud:
             >>> array.tolist()
             [[10.0, 20.0]]
         """
-        return _grid.to_grid(
-            self,
-            cell_size=cell_size,
-            aggregate=aggregate,
+        extent = self.bounds if bounds is None else bounds
+        if bounds is None and np.isnan(extent).any():
+            self.records.require_finite(("x", "y"))  # says which points have no place, and what to do
+        gridder = Gridder.parse(
+            aggregate,
             mode=mode,
             radius=radius,
-            bounds=bounds,
             nodata=nodata,
+            dimension=dimension,
             rbf_kernel=rbf_kernel,
             rbf_smoothing=rbf_smoothing,
         )
+        return gridder.grid(self.records, GridGeometry.from_extent(extent, cell_size))
 
     def classify_ground(
         self,
         *,
-        method: str = "zhang",
+        method: str | GroundClassifier = "zhang",
         cell_size: float = 1.0,
         window_cells: int = 5,
         slope_threshold: float = 1.0,
     ) -> np.ndarray:
         """Classify each point as ground or non-ground, returning a per-point ASPRS array.
 
-        Implements Zhang 2003's morphological top-hat filter (``method="zhang"``); see
-        :func:`pointclouds.classify.ground.classify_ground` for the algorithm and parameter detail. This returns
-        the classification rather than mutating the cloud, so a caller can inspect it or build a new cloud from
-        it (e.g. ``cloud.filter``-style selection on ``classes == 2``).
+        This returns the classes and leaves the cloud alone. To get a cloud that carries them, apply the classifier:
+        `cloud.apply(ZhangGroundClassifier(cell_size=2.0))`; see :mod:`pointclouds.classify.ground` for the methods.
 
         Args:
-            method: ``"zhang"`` (the default) or ``"axelsson"`` (not implemented).
-            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang only.
-            window_cells: the side length, in cells, of the morphological structuring element. Zhang only.
-            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang
-                only.
+            method: `"zhang"` (the default), `"pmf"` or `"axelsson"`, or a
+                :class:`~pointclouds.classify.ground.GroundClassifier` built with settings of its own, for which the
+                arguments below are ignored.
+            cell_size: the edge length of the intermediate lowest-point grid, in CRS units. Zhang and PMF.
+            window_cells: the side length, in cells, of the morphological window. Zhang only.
+            slope_threshold: how far a point may rise above the opening at its cell and still be ground. Zhang only.
 
         Returns:
-            An ``(N,)`` uint8 array of ASPRS codes - ``2`` (ground) or ``1`` (non-ground) - parallel to this
-            cloud's points.
+            An `(N,)` uint8 array of ASPRS codes - `2` (ground) or `1` (non-ground) - parallel to this cloud's points.
 
         Raises:
-            ValueError: on an unknown ``method`` or an out-of-range geometry argument.
-            NotImplementedError: when ``method="axelsson"``.
+            ValueError: on an unknown `method` or an out-of-range setting.
 
         Examples:
-            >>> import numpy as np
-            >>> gx, gy = np.meshgrid(np.arange(3.0), np.arange(3.0))
-            >>> cloud = PointCloud(
-            ...     x=np.append(gx.ravel(), 1.0), y=np.append(gy.ravel(), 1.0), z=np.append(np.zeros(9), 50.0)
-            ... )
-            >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
-            [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+            - A flat plane and one point 50 units above it:
+                ```python
+                >>> import numpy as np
+                >>> gx, gy = (axis.ravel() for axis in np.meshgrid(np.arange(3.0), np.arange(3.0)))
+                >>> cloud = PointCloud(x=np.append(gx, 1.0), y=np.append(gy, 1.0), z=np.append(np.zeros(9), 50.0))
+                >>> cloud.classify_ground(cell_size=1.0, window_cells=3).tolist()
+                [2, 2, 2, 2, 2, 2, 2, 2, 2, 1]
+
+                ```
         """
-        return _ground.classify_ground(
-            self, method=method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
+        classifier = GroundClassifier.parse(
+            method, cell_size=cell_size, window_cells=window_cells, slope_threshold=slope_threshold
         )
+        return classifier.classify(self.records)
+
+    def with_attributes(self, **attributes: Any) -> PointCloud:
+        """Return a cloud with attributes added or replaced.
+
+        Args:
+            **attributes: attribute name to one value per point. A standard dimension is cast to its canonical dtype;
+                any other name becomes an extra dimension.
+
+        Returns:
+            A new cloud of the same class as this one, with the same points. The original is untouched and shares no
+            array with it.
+
+        Raises:
+            ValueError: when an attribute does not have one value per point, or is named `x`, `y` or `z`.
+
+        Examples:
+            - Attach a classification, then keep the ground:
+                ```python
+                >>> import numpy as np
+                >>> cloud = PointCloud(x=np.arange(3.0), y=np.zeros(3), z=np.array([0.0, 9.0, 0.0]))
+                >>> labelled = cloud.with_attributes(classification=np.where(cloud.z > 5, 1, 2))
+                >>> labelled.filter(classification=2).x.tolist()
+                [0.0, 2.0]
+
+                ```
+        """
+        given = {name: np.array(values) for name, values in attributes.items()}
+        return self._from_records(self.records.with_columns(**given).detached_from(self.records))
 
     def to_dataset(
         self,
         *,
         cell_size: float,
-        aggregate: str = "mean",
+        dimension: str = "z",
+        aggregate: str | Aggregator = "mean",
         mode: str = "bin",
         radius: float | None = None,
         bounds: tuple[float, float, float, float] | None = None,
@@ -915,6 +1090,7 @@ class PointCloud:
 
         Args:
             cell_size: the pixel edge length in CRS units; must be positive.
+            dimension: the column to grid; `"z"` unless stated.
             aggregate: a block/window reduction - `min`, `max`, `mean`, `count`, `stdev`, `median`,
                 `idw`, or a percentile `p<n>` - or a spatial interpolation - `nn`, `tin` or `rbf`.
             mode: `"bin"` (points inside the pixel) or `"radius"` (points within `radius` of the centre).
@@ -931,8 +1107,8 @@ class PointCloud:
 
         Raises:
             ModuleNotFoundError: when pyramids is not installed (names the `[gis]` extra).
-            ValueError: for a non-positive `cell_size`, an empty extent, an unknown `mode` or an
-                unrecognised `aggregate`.
+            ValueError: for a non-positive `cell_size`, an empty extent, an unknown `mode`, a `radius` that is not
+                positive with `mode="radius"`, or an unrecognised `aggregate`.
 
         Examples:
             - Grid to a raster and read its CRS (needs the `[gis]` extra):
@@ -949,6 +1125,7 @@ class PointCloud:
         return convert.to_dataset(
             self,
             cell_size=cell_size,
+            dimension=dimension,
             aggregate=aggregate,
             mode=mode,
             radius=radius,
@@ -1089,18 +1266,6 @@ class PointCloud:
         """
         return ConcaveHull(max_edge=max_edge).ring(self.records)
 
-    def _take(self, selector: np.ndarray) -> PointCloud:
-        """Return a new cloud holding the selected points, every coordinate and attribute subset in step.
-
-        Args:
-            selector: a boolean mask of length `len(self)`, or an integer index array into the points.
-
-        Returns:
-            A new, eager cloud of the same class as this one. Selecting no points gives a cloud with zero
-            rows and every attribute it had, each still typed and shaped as before.
-        """
-        return self._from_records(self.records.take(selector))
-
     def to_crs(
         self,
         crs: CRS | str | int,
@@ -1193,45 +1358,7 @@ class PointCloud:
 
                 ```
         """
-        if on_invalid not in ("raise", "mask", "drop"):
-            raise ValueError(f"on_invalid must be 'raise', 'mask' or 'drop'; got {on_invalid!r}")
-        source = self.crs
-        if source is None:
-            raise ValueError("cannot reproject a cloud whose crs is None; set a source CRS first")
-        target = CRS.from_user_input(crs)
-        if vertical and not (_has_vertical_axis(source) and _has_vertical_axis(target)):
-            raise ValueError(
-                "vertical=True needs a compound or 3-D CRS (one with a vertical axis) on both sides; "
-                f"got source {source.to_string()!r} and target {target.to_string()!r}. Refusing rather "
-                "than leaving z in the source datum."
-            )
-        errcheck = on_invalid == "raise"
-        if vertical:
-            with warnings.catch_warnings():
-                warnings.simplefilter("ignore")  # the "best unavailable" warning is turned into a raise below
-                group = TransformerGroup(source, target, always_xy=True)
-            if not group.best_available:
-                raise ValueError(
-                    "vertical=True needs the most accurate vertical operation between "
-                    f"{source.to_string()!r} and {target.to_string()!r}, but its grid (e.g. a geoid model) "
-                    "is not installed; refusing rather than leaving z in the source datum."
-                )
-            x, y, z = group.transformers[0].transform(self.x, self.y, self.z, errcheck=errcheck)
-        else:
-            transformer = Transformer.from_crs(source, target, always_xy=True)
-            x, y = transformer.transform(self.x, self.y, errcheck=errcheck)
-            z = self.z
-        # The result owns independent copies of every attribute, so editing it never reaches back into the source.
-        records = self.records.with_coordinates(x, y, z, crs=target).copy()
-        if on_invalid != "raise":
-            valid = np.isfinite(records.x) & np.isfinite(records.y)
-            if vertical:
-                valid &= np.isfinite(records.z)
-            if on_invalid == "mask":
-                records.x[~valid] = records.y[~valid] = records.z[~valid] = np.nan
-            else:  # "drop" - remove the unreprojectable points and their attributes, keeping alignment
-                records = records.take(valid)
-        return self._from_records(records)
+        return self.apply(Reprojection(crs, vertical=vertical, on_invalid=on_invalid))
 
     def __len__(self) -> int:
         """Return how many points are in memory, loading the records first if needed.

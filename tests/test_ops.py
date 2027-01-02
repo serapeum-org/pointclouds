@@ -11,8 +11,9 @@ import numpy as np
 import pytest
 
 from pointclouds import PointCloud
+from pointclouds.errors import MissingDimensionError, UnknownDimensionError
 from pointclouds.geometry import Surface
-from pointclouds.ops.merge import merge_arrays
+from pointclouds.ops.filter import AttributeIn
 
 
 @pytest.fixture
@@ -43,6 +44,17 @@ class TestFilter:
     def test_an_iterable_criterion_is_a_membership_test(self, attributed_cloud):
         """An iterable keeps points whose value is in the set."""
         kept = attributed_cloud.filter(classification=[2, 6])
+
+        assert kept.classification.tolist() == [2, 2, 6]
+
+    @pytest.mark.parametrize(
+        "wanted",
+        [{2, 6}, frozenset((2, 6)), (v for v in (2, 6)), {2: "ground", 6: "building"}.keys(), np.array([2, 6])],
+        ids=["set", "frozenset", "generator", "dict keys", "array"],
+    )
+    def test_any_iterable_will_do(self, attributed_cloud, wanted):
+        """A set or a generator used to be wrapped whole into one object, which matched no point at all."""
+        kept = attributed_cloud.filter(classification=wanted)
 
         assert kept.classification.tolist() == [2, 2, 6]
 
@@ -127,6 +139,117 @@ class TestFilter:
         assert len(attributed_cloud) == 4
 
 
+class TestFilterOnAnyDimension:
+    """Any column a cloud carries can be a criterion, by value or by range."""
+
+    @pytest.fixture
+    def cloud(self) -> PointCloud:
+        """Ten points with heights 0 to 9, a return number, a user byte and a fractional extra dimension."""
+        ten = np.arange(10)
+        return PointCloud(
+            ten, ten, ten, return_number=1 + ten % 2, user_data=ten // 5, intensity=100 * ten, amplitude=ten / 10
+        )
+
+    def test_a_height_range_with_another_criterion(self, cloud):
+        """Both ends of the range are included, and the criteria are ANDed."""
+        assert cloud.filter(z=(2, 5), return_number=1).z.tolist() == [2.0, 4.0]
+
+    @pytest.mark.parametrize(
+        ("criteria", "expected"),
+        [
+            ({"user_data": 1}, [5, 6, 7, 8, 9]),
+            ({"amplitude": (0.25, 0.5)}, [3, 4, 5]),
+            ({"Amplitude": 0.5}, [5]),
+            ({"x": [1, 8]}, [1, 8]),
+            ({"z": (None, 1.5)}, [0, 1]),
+            ({"z": (8, None)}, [8, 9]),
+            ({"intensity": (700, None)}, [7, 8, 9]),
+            ({"intensity": range(150, 401)}, [2, 3, 4]),
+            ({"z": None}, list(range(10))),
+        ],
+        ids=str,
+    )
+    def test_by_value_or_by_range(self, cloud, criteria, expected):
+        """Whole numbers, fractions, coordinates and extras alike."""
+        assert cloud.filter(**criteria).z.tolist() == expected
+
+    def test_a_pair_on_whole_numbers_is_two_values(self, cloud):
+        """`classification=(2, 5)` has always meant 2 or 5, and still does."""
+        assert cloud.filter(intensity=(200, 500)).z.tolist() == [2.0, 5.0]
+
+    def test_a_masked_point_is_in_no_range(self, cloud):
+        """A reprojection can leave `NaN` heights; they do not pass for low or high."""
+        cloud.z[3] = np.nan
+
+        assert cloud.filter(z=(None, 4)).x.tolist() == [0.0, 1.0, 2.0, 4.0]
+
+    def test_a_range_can_be_a_single_value(self, cloud):
+        """Both ends are included, so equal ends keep that value."""
+        assert cloud.filter(z=(4, 4)).x.tolist() == [4.0]
+
+    def test_a_name_that_is_nowhere_is_refused(self, cloud):
+        """A typo is reported with what there is; a known dimension that is missing is told apart."""
+        with pytest.raises(UnknownDimensionError, match="amplitud'.*'amplitude'"):
+            cloud.filter(amplitud=0.5)
+        with pytest.raises(MissingDimensionError, match="carries no gps_time"):
+            cloud.filter(gps_time=(0, 1))
+
+    @pytest.mark.parametrize("ends", [(5, 2), (float("nan"), 2)], ids=["inverted", "nan"])
+    def test_a_range_nothing_can_be_in_is_refused(self, cloud, ends):
+        """Better than an empty cloud and no reason."""
+        with pytest.raises(ValueError, match="'z' needs low <= high"):
+            cloud.filter(z=ends)
+
+
+class TestApplyAndSelect:
+    """The two ways to hand the cloud something other than keywords."""
+
+    def test_select_takes_a_mask_or_indices(self, attributed_cloud):
+        """Any NumPy condition selects; indices also decide the order."""
+        assert attributed_cloud.select(attributed_cloud.z > 1.0).intensity.tolist() == [300, 400]
+        assert attributed_cloud.select(np.array([3, 0])).intensity.tolist() == [400, 100]
+        assert attributed_cloud.select([True, False, False, False]).x.tolist() == [0.0]
+
+    def test_a_mask_of_another_length_is_refused(self, attributed_cloud):
+        """A mask made for a different cloud cannot be applied by accident."""
+        with pytest.raises(IndexError):
+            attributed_cloud.select(np.ones(3, dtype=bool))
+
+    def test_apply_runs_operations_only(self, attributed_cloud):
+        """A mask given to `apply` is a mistake for `select`."""
+        with pytest.raises(TypeError, match="apply needs an operation; got 'filter'"):
+            attributed_cloud.apply("filter")
+
+    def test_with_attributes_shares_nothing_with_its_sources(self, attributed_cloud):
+        """Neither the cloud nor the array that was attached can be changed through the result."""
+        amplitude = np.arange(4.0)
+
+        out = attributed_cloud.with_attributes(amplitude=amplitude, classification=[1, 1, 1, 1])
+        out.x[:] = -1
+        out.intensity[:] = 0
+        out.attributes["amplitude"][:] = -1
+
+        assert attributed_cloud.x.tolist() == [0.0, 1.0, 2.0, 3.0]
+        assert attributed_cloud.intensity.tolist() == [100, 200, 300, 400]
+        assert attributed_cloud.classification.tolist() == [2, 5, 2, 6]
+        assert amplitude.tolist() == [0.0, 1.0, 2.0, 3.0]
+        assert out.classification.dtype == np.uint8
+
+    @pytest.mark.parametrize("wrong", [{"intensity": [1, 2]}, {"z": np.zeros(4)}], ids=["length", "coordinate"])
+    def test_with_attributes_refuses_what_is_not_an_attribute(self, attributed_cloud, wrong):
+        """One value per point, and never a coordinate."""
+        with pytest.raises(ValueError, match="expected 4|is a coordinate"):
+            attributed_cloud.with_attributes(**wrong)
+
+    def test_a_filter_on_several_values_per_point_is_refused(self):
+        """A quaternion is not in or out of a set of numbers."""
+        cloud = PointCloud(np.zeros(2), np.zeros(2), np.zeros(2), rotation=np.zeros((2, 4)))
+        flat = AttributeIn("rotation", 0)
+
+        with pytest.raises(ValueError, match="cannot filter on 'rotation'"):
+            cloud.select(flat)
+
+
 class TestDecimate:
     """Thinning a cloud, randomly or by voxel."""
 
@@ -201,11 +324,11 @@ class TestDecimate:
             cloud.decimate(method="voxel")
 
     def test_an_unknown_method_is_refused(self):
-        """Only random and voxel exist."""
+        """A name that is no method is refused, and the message lists those there are."""
         cloud = PointCloud(x=np.zeros(2), y=np.zeros(2), z=np.zeros(2))
 
         with pytest.raises(ValueError, match="unknown decimation method"):
-            cloud.decimate(method="poisson")
+            cloud.decimate(method="systematic")
 
 
 class TestClip:
@@ -245,7 +368,7 @@ class TestClip:
         """Neither, or both, is refused."""
         cloud = PointCloud(x=np.zeros(1), y=np.zeros(1), z=np.zeros(1))
 
-        with pytest.raises(ValueError, match="exactly one of bbox or polygon"):
+        with pytest.raises(ValueError, match="exactly one of bbox, polygon or circle"):
             cloud.clip()
 
     def test_a_malformed_polygon_is_refused(self):
@@ -254,6 +377,57 @@ class TestClip:
 
         with pytest.raises(ValueError, match="at least 3 vertices"):
             cloud.clip(polygon=np.array([[0.0, 0.0], [1.0, 1.0]]))
+
+
+class TestClipToAPolygon:
+    """Slanted edges, against the side of each edge a point is on."""
+
+    @pytest.mark.parametrize("turn", [1, -1], ids=["counter-clockwise", "clockwise"])
+    def test_it_keeps_what_is_left_of_every_edge(self, turn):
+        """For a convex ring that is what inside means; which way round it is listed makes no difference."""
+        ring = np.array([[10.0, 20.0], [70.0, 5.0], [95.0, 60.0], [40.0, 90.0]]) + [155_000, 463_000]
+        rng = np.random.default_rng(2)
+        x, y = 155_000 + rng.uniform(0, 100, 2000), 463_000 + rng.uniform(0, 100, 2000)
+        cloud = PointCloud(x, y, np.zeros(2000))
+
+        kept = cloud.clip(polygon=ring[::turn])
+
+        ahead = np.roll(ring, -1, axis=0) - ring
+        left = [dx * (y - py) - dy * (x - px) > 0 for (px, py), (dx, dy) in zip(ring, ahead, strict=True)]
+        assert kept.x.tolist() == x[np.all(left, axis=0)].tolist()
+        assert 500 < len(kept) < 1500
+
+
+class TestClipToACircle:
+    """A round plot, as field plots are."""
+
+    def test_it_keeps_what_a_distance_mask_keeps(self):
+        """The oracle is the distance written out; points on the edge are in."""
+        rng = np.random.default_rng(1)
+        x, y = np.append(rng.uniform(0, 100, (2, 500)), [[70.0], [40.0]], axis=1)
+        cloud = PointCloud(x, y, rng.uniform(0, 50, 501))
+
+        kept = cloud.clip(circle=(50.0, 40.0, 20.0))
+
+        inside = (x - 50) ** 2 + (y - 40) ** 2 <= 400
+        assert kept.x.tolist() == x[inside].tolist()
+        assert 0 < len(kept) < 501
+        assert (70.0, 40.0) in zip(kept.x, kept.y, strict=True)
+
+    @pytest.mark.parametrize(
+        ("circle", "message"),
+        [
+            ((0, 0), r"circle must be \(x, y, radius\)"),
+            ((0, 0, -1), "radius must be"),
+            ((0, np.nan, 1), "centre must be"),
+        ],
+    )
+    def test_a_malformed_circle_is_refused(self, circle, message):
+        """Three finite numbers, the last positive."""
+        cloud = PointCloud(np.zeros(1), np.zeros(1), np.zeros(1))
+
+        with pytest.raises(ValueError, match=message):
+            cloud.clip(circle=circle)
 
 
 class TestMerge:
@@ -451,14 +625,14 @@ class TestToGrid:
 
     def test_a_degenerate_bounds_is_refused(self, grid_cloud):
         """A zero-area extent cannot be gridded."""
-        with pytest.raises(ValueError, match="positive-area bounds"):
+        with pytest.raises(ValueError, match="positive-area extent"):
             grid_cloud.to_grid(cell_size=1.0, bounds=(0.0, 0.0, 0.0, 2.0))
 
     def test_a_flat_default_extent_is_refused(self):
         """A collinear cloud (all points sharing one y) has a zero-area default extent and cannot be gridded."""
         transect = PointCloud(x=np.array([0.0, 1.0, 2.0, 3.0]), y=np.zeros(4), z=np.zeros(4))
 
-        with pytest.raises(ValueError, match="positive-area bounds"):
+        with pytest.raises(ValueError, match="positive-area extent"):
             transect.to_grid(cell_size=1.0)
 
     def test_a_non_positive_cell_size_is_refused(self, grid_cloud):
@@ -516,6 +690,32 @@ class TestToGrid:
         assert array.sum() == 1.0
 
 
+class TestToGridOfAnyDimension:
+    """`dimension=` picks the column; the height is only the default."""
+
+    @pytest.mark.parametrize("aggregate", ["mean", "p90", "nn"])
+    def test_it_equals_gridding_a_cloud_with_that_column_as_its_height(self, attributed_cloud, aggregate):
+        """The rest of the arguments mean what they always did."""
+        options = {"cell_size": 1.0, "aggregate": aggregate, "bounds": (0, -1, 4, 1), "nodata": -1.0}
+        cloud = attributed_cloud
+        lifted = PointCloud(cloud.x, cloud.y, cloud.intensity)
+
+        ours = cloud.to_grid(dimension="intensity", **options)
+
+        np.testing.assert_array_equal(ours.array, lifted.to_grid(**options).array)
+        assert not np.array_equal(ours.array, cloud.to_grid(**options).array)
+
+    def test_an_extra_dimension_and_one_that_is_not_there(self, attributed_cloud):
+        """Any column of the cloud will do; a name that is none is refused."""
+        cloud = attributed_cloud.with_attributes(amplitude=[0.1, 0.2, 0.3, 0.4])
+
+        grid = cloud.to_grid(cell_size=1.0, bounds=(0, -1, 4, 0), dimension="Amplitude").array
+
+        np.testing.assert_allclose(grid, [[0.1, 0.2, 0.3, 0.4]])
+        with pytest.raises(UnknownDimensionError, match="elevation"):
+            cloud.to_grid(cell_size=1.0, bounds=(0, -1, 4, 0), dimension="elevation")
+
+
 class TestToGridReturnsASurface:
     """`to_grid` returns a `Surface`, which is still the three-value tuple callers unpack."""
 
@@ -543,12 +743,6 @@ class TestToGridReturnsASurface:
         surface = cloud.to_grid(cell_size=1.0, aggregate="max", bounds=(0.0, 0.0, 2.0, 1.0))
 
         assert surface.sample(cloud.x, cloud.y).tolist() == [10.0, 20.0]
-
-    def test_the_module_function_returns_a_surface_too(self, grid_cloud):
-        """`ops.grid.to_grid` and the method return the same type."""
-        from pointclouds.ops.grid import to_grid
-
-        assert isinstance(to_grid(grid_cloud, cell_size=1.0, bounds=(0.0, 0.0, 2.0, 2.0)), Surface)
 
 
 class TestToGridInterpolation:
@@ -674,16 +868,3 @@ class TestToGridInterpolation:
         for aggregate in ("nn", "tin", "rbf"):
             array, _, _ = empty.to_grid(cell_size=1.0, aggregate=aggregate, bounds=(0.0, 0.0, 2.0, 2.0))
             assert np.isnan(array).all()
-
-
-class TestMergeArrays:
-    """`merge_arrays`, the plain-array form of a merge."""
-
-    def test_it_returns_constructor_keywords_for_the_merged_cloud(self, attributed_cloud):
-        """The mapping splats into `PointCloud` and gives what `PointCloud.merge` gives."""
-        arrays = merge_arrays([attributed_cloud, attributed_cloud])
-        rebuilt, merged = PointCloud(**arrays), PointCloud.merge([attributed_cloud, attributed_cloud])
-
-        assert list(arrays) == ["x", "y", "z", "crs", "intensity", "return_number", "classification"]
-        assert rebuilt.crs == merged.crs
-        assert np.array_equal(rebuilt.to_structured(), merged.to_structured())

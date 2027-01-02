@@ -20,6 +20,7 @@ from pointclouds.errors import MissingDimensionError, MissingExtraError
 
 if TYPE_CHECKING:
     from pointclouds.geometry import Mesh, Surface
+    from pointclouds.ops.aggregate import Aggregator
     from pointclouds.points import PointCloud
 
 __all__ = [
@@ -86,7 +87,8 @@ def to_dataset(
     cloud: PointCloud,
     *,
     cell_size: float,
-    aggregate: str = "mean",
+    dimension: str = "z",
+    aggregate: str | Aggregator = "mean",
     mode: str = "bin",
     radius: float | None = None,
     bounds: tuple[float, float, float, float] | None = None,
@@ -105,6 +107,7 @@ def to_dataset(
     Args:
         cloud: the point cloud to grid.
         cell_size: the pixel edge length in CRS units; must be positive.
+        dimension: the column to grid; `"z"` unless stated.
         aggregate: how each cell's value is formed. A block/window reduction of the z-values in (or near) a
             cell - `min`, `max`, `mean`, `count`, `stdev`, `median`, `idw`, or a percentile
             `p<n>` such as `p95` - or a spatial interpolation sampled at each cell centre: `nn`, `tin`
@@ -127,7 +130,7 @@ def to_dataset(
     Raises:
         MissingExtraError: when pyramids is not installed (names the `[gis]` extra).
         ValueError: propagated from `to_grid` for a non-positive `cell_size`, an empty extent, an unknown
-            `mode` or an unrecognised `aggregate`.
+            `mode`, a `radius` that is not positive with `mode="radius"`, or an unrecognised `aggregate`.
 
     Examples:
         - Grid to a 2 x 2 raster (needs the `[gis]` extra):
@@ -141,12 +144,10 @@ def to_dataset(
 
             ```
     """
-    from pointclouds.ops.grid import to_grid
-
     require_pyramids()  # fail on a missing extra before paying for the gridding
-    surface = to_grid(
-        cloud,
+    surface = cloud.to_grid(
         cell_size=cell_size,
+        dimension=dimension,
         aggregate=aggregate,
         mode=mode,
         radius=radius,
