@@ -239,7 +239,7 @@ there is no list to keep up to date.
 classDiagram
     direction TB
     class Registry {
-        +add(name)
+        +add(name, cls)
         +find(name) type[T] or None
     }
     class Operation
