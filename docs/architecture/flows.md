@@ -173,7 +173,9 @@ sequenceDiagram
     G-->>You: Surface
 ```
 
-With `to_dataset` the surface goes one step further, and this is the only way to `pyramids`:
+With `to_dataset` the surface goes one step further, to `pyramids`. `convert` is the only module that goes there. It
+also has `surface_to_dataset` and `mesh_to_dataset` for what is made already, and `to_feature_collection` and
+`boundary_to_feature_collection` for points and outlines.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
