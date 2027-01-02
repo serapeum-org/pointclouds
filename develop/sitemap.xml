@@ -17,10 +17,6 @@
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
-         <loc>https://serapeum-org.github.io/pointclouds/develop/claude-code-plugin/</loc>
-         <lastmod>2027-01-02</lastmod>
-    </url>
-    <url>
          <loc>https://serapeum-org.github.io/pointclouds/develop/contributing/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
@@ -38,6 +34,42 @@
     </url>
     <url>
          <loc>https://serapeum-org.github.io/pointclouds/develop/adr/0002-one-way-layers/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/classification/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/data-model/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/facade/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/flows/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/formats/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/gridding/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/modules/</loc>
+         <lastmod>2027-01-02</lastmod>
+    </url>
+    <url>
+         <loc>https://serapeum-org.github.io/pointclouds/develop/architecture/operations/</loc>
          <lastmod>2027-01-02</lastmod>
     </url>
     <url>
