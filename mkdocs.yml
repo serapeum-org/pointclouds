@@ -116,6 +116,7 @@ nav:
   - Home: index.md
   - Getting Started:
     - Installation: installation.md
+    - Claude Code plugin: claude-code-plugin.md
   - Tutorials:
     - Overview: tutorials/index.md
   - Reference:

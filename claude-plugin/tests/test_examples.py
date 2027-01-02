@@ -39,12 +39,13 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
         assert done.returncode == 0, f"{step[-1]}\n{done.stderr}"
 
 
-def test_every_skill_is_documented():
-    """The README names every skill."""
-    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+@pytest.mark.parametrize("page", [_PLUGIN / "README.md", _PLUGIN.parent / "docs" / "claude-code-plugin.md"])
+def test_every_skill_is_documented(page):
+    """The README and the documentation page name every skill."""
+    text = page.read_text(encoding="utf-8")
     names = {skill.parent.name for skill in _SKILLS}
     assert names
-    assert {name for name in names if f"`/pointclouds:{name}`" not in readme} == set()
+    assert {name for name in names if f"`/pointclouds:{name}`" not in text} == set()
 
 
 def test_the_descriptions_are_not_cut():

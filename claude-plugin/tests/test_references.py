@@ -184,3 +184,12 @@ def test_the_evals_workflow_runs_every_group():
     assert re.findall(r"for TAG in (.+?); do", workflow) == [" ".join(_GROUPS)]
     # Closing the environment for the last group would break the others.
     assert _GROUPS[-1] == "not-installed"
+
+
+def test_every_secret_is_documented():
+    """The README of the plugin has a row for each secret of the evals and of the marketplace job."""
+    evals = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    release = (_WORKFLOWS / "pypi-release.yml").read_text(encoding="utf-8")
+    used = re.findall(r"secrets\.(\w+)", evals + release.split("\n  marketplace:\n")[1])
+    section = (_PLUGIN / "README.md").read_text(encoding="utf-8").split("\n## Secrets\n")[-1].split("\n## ")[0]
+    assert set(used) == set(re.findall(r"(?m)^\| `(\w+)` \|", section)) != set()

@@ -6,6 +6,17 @@ Say what you need from a point cloud in plain words, and get a checked result ba
 
 The plugin is a folder of text files. It holds no library code, and it is not part of the package on PyPI.
 
+## Install
+
+```
+/plugin marketplace add serapeum-org/marketplace
+/plugin install pointclouds@serapeum
+```
+
+This works from the first release of pointclouds after 0.4.0, once the marketplace has its entry. The
+[documentation page](https://github.com/serapeum-org/pointclouds/blob/main/docs/claude-code-plugin.md) has more on
+using and updating it.
+
 ## Requirements
 
 - Claude Code
@@ -85,18 +96,65 @@ The plugin is released together with pointclouds and has the same version number
 the version in `plugin.json` changes, so commitizen bumps it with every release: `version_files` in `pyproject.toml`
 names the manifest. `claude-plugin/tests/test_version.py` fails when the two versions differ.
 
+1. `github-release` bumps the version, also in `claude-plugin/.claude-plugin/plugin.json`, and makes the tag.
+2. `pypi-release` builds that commit and publishes it to PyPI.
+3. The job `marketplace` in `pypi-release` opens a pull request in
+   [serapeum-org/marketplace](https://github.com/serapeum-org/marketplace), "feat: update pointclouds to VERSION",
+   which points the plugin to the new tag.
+4. Somebody merges it. From then on, a new install and `claude plugin update pointclouds@serapeum` give the new version.
+
+The job opens nothing for a draft release, a prerelease, or a version that the marketplace already has. Nothing waits
+for it, so a failure there, such as an expired token, does not stop the release. Renew the token and run the failed
+job again. The pull request cannot be approved by the account of the token, because GitHub counts it as its author:
+somebody else approves it, or the owner merges it with a bypass.
+
+### The first entry, by hand
+
+The job only moves an entry that is there. The first one needs a tag that has the folder `claude-plugin/`, so add it
+after the first release with the plugin. Add this to `plugins` in `.claude-plugin/marketplace.json` of the
+marketplace, with the tag of that release as `ref`, and a row to the table in the README there:
+
+```json
+{
+  "name": "pointclouds",
+  "description": "Inspect, clean, thin and grid LAS, LAZ, COPC and EPT point clouds in plain words",
+  "source": {
+    "source": "git-subdir",
+    "url": "https://github.com/serapeum-org/pointclouds.git",
+    "path": "claude-plugin",
+    "ref": "VERSION"
+  }
+}
+```
+
+`git-subdir` fetches only the folder, so users do not get the rest of this repository. `ref` is a tag and never
+`main`, or users get instructions for functions that their version does not have. Before you merge it, install from
+your branch there, in an empty folder for the settings, so that your own Claude Code does not change:
+
+```bash
+export CLAUDE_CONFIG_DIR="$(mktemp -d)"
+claude plugin marketplace add "https://github.com/serapeum-org/marketplace.git#my-branch"
+claude plugin install pointclouds@serapeum
+claude plugin list
+```
+
 ## Secrets
 
-The workflows of the plugin need a token that GitHub does not provide by itself. It is a secret of the organization
-`serapeum-org`, and this repository can already use it, so there is nothing to create here.
+Two workflows need a token that GitHub does not provide by itself. Both are secrets of the organization
+`serapeum-org`, and this repository can already use them, so there is nothing to create here.
 
 | Secret | Used by | Kind of token | Lasts |
 |---|---|---|---|
+| `MARKETPLACE_TOKEN` | The job `marketplace` in `pypi-release.yml`, to open the pull request in the marketplace | GitHub, with write access to `serapeum-org/marketplace` | as long as it was given |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `claude-plugin-evals.yml`, to run Claude with a Claude subscription | Claude, from `claude setup-token` | one year |
 
-Everybody who can push to this repository can use the secret in a workflow. The
-[README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets) says
-how to create and renew it. Never put a token in a file, an issue or a chat.
+- The token that a workflow gets by itself only works in its own repository, which is why the marketplace needs one
+  of its own. Without the secret, the job only warns, and the `ref` in the marketplace has to be changed by hand.
+- Everybody who can push to this repository can use both secrets in a workflow.
+- The [README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets)
+  has the scopes, and how to create and renew them.
+
+Never put a token in a file, an issue or a chat.
 
 ## License
 
