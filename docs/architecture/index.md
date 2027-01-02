@@ -74,9 +74,10 @@ flowchart LR
 
 ## The layers
 
-A module imports only from its own layer and those below it. That is why an operation runs the same on a file, a chunk
-or a tile: it knows the point table and nothing above it. [ADR-0002](../adr/0002-one-way-layers.md) is the decision
-behind it.
+A module imports only from its own layer and those below it. So an operation cannot tell a file from a chunk or a tile:
+it knows the point table and nothing above it. There is one exception, `PointCloud.to_dataset` and
+`to_feature_collection`: they import `convert` when they are called. [ADR-0002](../adr/0002-one-way-layers.md) is the
+decision behind it.
 
 ```mermaid
 block-beta
@@ -179,7 +180,8 @@ mindmap
 
 ## The rules, and the tests that hold them
 
-The test suite holds these, so the code cannot move away from them unnoticed.
+The test suite holds these four, so the code cannot move away from them unnoticed. The imports between the lower layers,
+such as `records` and `schema`, are not checked by a test.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
@@ -193,7 +195,7 @@ requirementDiagram
     }
     requirement one_way {
         id: R2
-        text: "A module imports only from below"
+        text: "Operations know neither files nor PointCloud"
         risk: high
         verifymethod: test
     }
