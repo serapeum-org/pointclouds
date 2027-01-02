@@ -11,6 +11,26 @@ The plugin is a folder of text files. It holds no library code, and it is not pa
 - Claude Code
 - Python 3.11 or newer, with a pointclouds at least as new as the plugin
 
+## Try it from a local checkout
+
+```bash
+pixi run -e full claude --plugin-dir ./claude-plugin
+```
+
+`pixi run` gives Claude the pointclouds of the same checkout, with the extra `gis`. The plugin is loaded for that
+session only. Then ask for something, for example:
+
+> Make a ground model with cells of 1 m from `examples/data/sample.las`.
+
+Claude picks the skill for your request. You can also start one yourself:
+
+| Skill | Its only job |
+|---|---|
+| `/pointclouds:install-pointclouds` | Finds, installs or upgrades pointclouds, and the extras `gis` and `cloud` |
+| `/pointclouds:inspect-cloud` | Says what is in a cloud: CRS, extent, number of points, classes, distance between points |
+| `/pointclouds:clean-cloud` | Filters, cuts, thins and reprojects a cloud, and writes a new file |
+| `/pointclouds:grid-cloud` | Makes a ground model, a surface model or a density grid |
+
 ## Layout
 
 ```
@@ -18,11 +38,21 @@ claude-plugin/
   .claude-plugin/plugin.json      name, version (set by the release) and description
   README.md                       this page
   skills/<name>/SKILL.md          one folder per skill
-  skills/<name>/references/       longer guides, which Claude opens only when it needs them
-  skills/<name>/scripts/          small scripts that a skill runs
+  skills/<name>/references/       longer guides, which Claude opens only when it needs them. No skill has one yet
+  skills/<name>/scripts/          small scripts that a skill runs. No skill has one yet
   evals/                          test requests, and files/ with their sample data
   tests/                          pytest: the version, and the examples of the skills
 ```
+
+## Write a skill
+
+- **One skill per job.** Claude reads only the descriptions at first, and opens a skill when a request fits its
+  description. So the description names what users say, such as file types and tasks, and what the skill is not for.
+- **At most 1,536 characters per description,** because Claude Code cuts it there, and 3,000 for all together.
+- **Short, with examples that run.** The tests run every Python example of a skill in order, in a folder with the
+  files of `evals/files/`. Name the traps, and point to the docstrings for the rest.
+- **Say exactly when to ask,** and how to check the result.
+- Add a row to the table above. A test fails without it.
 
 The folder sits at the top of the repository and not in `src/`, so the wheel does not get it. The sdist would, so
 `pyproject.toml` leaves it out under `[tool.hatch.build.targets.sdist]`.

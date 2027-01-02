@@ -1,0 +1,55 @@
+"""Tests that the examples in the skills of the Claude Code plugin run, and that every skill is described."""
+
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+_PLUGIN = Path(__file__).resolve().parents[1]
+_SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
+_PAGES = sorted(_PLUGIN.glob("skills/**/*.md"))
+_BLOCK = re.compile(r"(?ms)^```python\n(.*?)^```$")
+
+
+def _steps(page: Path) -> list[list[str]]:
+    """Return the Python examples of a page as commands. Shell commands, such as pip, are left out."""
+    examples = _BLOCK.findall(page.read_text(encoding="utf-8"))
+    return [[sys.executable, "-c", code] for code in examples]
+
+
+def test_there_are_examples():
+    """The test below would pass without any example, so make sure that each skill has one."""
+    assert _SKILLS
+    assert [skill.parent.name for skill in _SKILLS if not _steps(skill)] == []
+
+
+@pytest.mark.parametrize("page", _PAGES, ids=lambda page: f"{page.parent.name}-{page.stem}")
+def test_the_examples_run(page, tmp_path, monkeypatch):
+    """All examples of a page run in order, in one folder with the sample files of the test requests."""
+    shutil.copytree(_PLUGIN / "evals" / "files", tmp_path, dirs_exist_ok=True)
+    monkeypatch.setenv("MPLBACKEND", "Agg")
+    for step in _steps(page):
+        done = subprocess.run(step, cwd=tmp_path, capture_output=True, text=True, check=False)
+        assert done.returncode == 0, f"{step[-1]}\n{done.stderr}"
+
+
+def test_every_skill_is_documented():
+    """The README names every skill."""
+    readme = (_PLUGIN / "README.md").read_text(encoding="utf-8")
+    names = {skill.parent.name for skill in _SKILLS}
+    assert names
+    assert {name for name in names if f"`/pointclouds:{name}`" not in readme} == set()
+
+
+def test_the_descriptions_are_not_cut():
+    """Claude Code cuts a description after 1,536 characters, and all skills of a user share a budget."""
+    headers = [skill.read_text(encoding="utf-8").split("---\n")[1] for skill in _SKILLS]
+    lengths = [len(yaml.safe_load(header)["description"]) for header in headers]
+    assert max(lengths) <= 1536
+    assert sum(lengths) <= 3000
