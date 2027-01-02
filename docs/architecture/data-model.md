@@ -198,9 +198,10 @@ classDiagram
 
 ## Errors
 
-One `except PointCloudError` catches every problem with a dimension, a format or a missing extra. Each is also the
-built-in error it used to be, so older code that catches `KeyError` or `ValueError` still works. A bad argument, such as
-a cell size of 0, stays a plain `ValueError`, and a file that is not there a `FileNotFoundError`.
+One `except PointCloudError` catches the four cases in the table below. Each is also the built-in error it used to be,
+so older code that catches `KeyError` or `ValueError` still works. Other errors are not one of them: a bad argument,
+such as a cell size of 0, raises a plain `ValueError`, a file that is not there a `FileNotFoundError`, and a damaged LAS
+or LAZ file whatever the library that reads it raises.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
