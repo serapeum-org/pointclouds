@@ -5,8 +5,8 @@ hide:
 
 # Classification
 
-Everything here is an `Annotator`: it keeps the points and adds columns. They build on each other through those columns
-and not through calls, so each step can be replaced, or its result read from a file.
+Almost everything here is an `Annotator`: it keeps the points and adds columns. From noise to trees the steps build on
+each other through those columns and not through calls, so each can be replaced, or its result read from a file.
 
 ```mermaid
 flowchart TB
@@ -140,6 +140,7 @@ classDiagram
     HeightAboveTerrain o-- Surface : a terrain made before
     CloudDistance o-- PointRecords : the other cloud
     _LocalShape ..> SpatialIndex : asks for neighbours
+    ConnectedComponents ..> Dbscan : the same, with one point enough
     Annotator <|-- HeightAboveGround
     Annotator <|-- HeightAboveTerrain
     Annotator <|-- CloudDistance
@@ -152,8 +153,8 @@ classDiagram
 
 ## Trees
 
-`TreeDetector` finds the tops on a canopy raster. `TreeSegmenter` grids the canopy, has the tops found, and grows a
-crown down from each.
+`TreeDetector` is no annotator: it finds the tops on a canopy raster. `TreeSegmenter` grids the canopy, has the tops
+found, and grows a crown down from each.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
