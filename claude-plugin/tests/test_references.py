@@ -85,6 +85,14 @@ def test_every_skill_looks_for_an_old_pointclouds():
     assert set(looks.values()) == {'print("pointclouds", pc.__version__)'}
 
 
+def test_every_skill_asks_for_a_missing_crs():
+    """The documentation page promises that Claude asks for the CRS of a file that names none."""
+    rule = re.compile(r"If `cloud\.crs` is `None`[^.]*\bask which one the file is in")
+    pages = {name: (_SKILLS / name / "SKILL.md").read_text("utf-8") for name in _NAMES - {"install-pointclouds"}}
+    assert pages
+    assert [name for name, text in pages.items() if not rule.search(" ".join(text.split()))] == []
+
+
 def test_every_skill_has_a_request():
     """Each skill is the one that some request expects, and each such check names a real skill."""
     checks = sorted(_EVALS.glob("*/graders/skill-used.md"))

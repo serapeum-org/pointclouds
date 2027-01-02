@@ -11,6 +11,8 @@ older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use th
 - Every step returns a new cloud. The file does not change until you write one.
 - **Save under a new name, and never over the input.** Writing replaces a file of that name without a warning, so ask
   before you replace one.
+- **If `cloud.crs` is `None`, ask which one the file is in** before you reproject or cut it, and use
+  `cloud.with_crs(...)`. Do not guess it: a wrong one moves the points, and nothing warns.
 
 ```python
 import pointclouds as pc
