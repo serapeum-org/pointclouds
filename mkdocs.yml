@@ -1,5 +1,5 @@
 site_name: pointclouds
-site_description: "Point cloud (LAS/LAZ/COPC) I/O, filtering, decimation and gridding"
+site_description: "Point cloud (LAS/LAZ/COPC/EPT) I/O, filtering, classification and gridding"
 site_url: https://serapeum-org.github.io/pointclouds/
 repo_url: https://github.com/serapeum-org/pointclouds
 repo_name: serapeum-org/pointclouds
@@ -118,6 +118,16 @@ nav:
     - Installation: installation.md
   - Tutorials:
     - Overview: tutorials/index.md
+  - Architecture:
+    - Overview: architecture/index.md
+    - Modules: architecture/modules.md
+    - Data model: architecture/data-model.md
+    - PointCloud and Catalog: architecture/facade.md
+    - File formats: architecture/formats.md
+    - Operations: architecture/operations.md
+    - Gridding: architecture/gridding.md
+    - Classification: architecture/classification.md
+    - What happens when: architecture/flows.md
   - Reference:
     - Overview: reference/index.md
   - About:

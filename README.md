@@ -61,8 +61,10 @@ surface = catalog.to_grid(cell_size=1.0, aggregate="min", operation=AttributeIn(
 
 `pointclouds` is an independent package in the serapeum-org stack. It interoperates with
 [`pyramids`](https://github.com/serapeum-org/pyramids) (the raster/vector GIS engine) through two converter methods
-behind the `[gis]` extra, but does not depend on it for reading, gridding or classification. See
-`planning/placement-decision.md` for the full architecture rationale.
+behind the `[gis]` extra, but does not depend on it for reading, gridding or classification.
+
+How the package is put together, with diagrams of its layers, classes and flows, is in
+[Architecture](https://serapeum-org.github.io/pointclouds/main/architecture/).
 
 ## License
 
