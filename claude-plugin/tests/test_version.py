@@ -39,3 +39,7 @@ def test_a_release_updates_the_marketplace():
     assert not any("uses" in step for step in job["steps"])
     # A failed `gh` does not stop the step inside a test, so its result is assigned first.
     assert not any('[ "$(gh ' in step["run"] for step in job["steps"])
+    # The job reads the manifest of this plugin, and moves the entry of that name.
+    plugin = json.loads((_ROOT / _MANIFEST).read_text(encoding="utf-8"))
+    assert [step["env"].get("MANIFEST", _MANIFEST) for step in job["steps"]] == [_MANIFEST] * len(job["steps"])
+    assert job["steps"][-1]["env"]["PLUGIN"] == plugin["name"]

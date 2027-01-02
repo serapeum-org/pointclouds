@@ -85,6 +85,18 @@ def test_a_request_for_another_plugin_starts_no_skill():
     assert not _finds("elevation-download", "no-skill-used", call.format("download-data"))
 
 
+def test_the_setup_scripts_run_in_bash():
+    """Each request with a file names a setup script that is there, and that has no carriage return."""
+    cases = sorted(_EVALS.glob("*/case.yaml"))
+    assert cases
+    for case in cases:
+        config = yaml.safe_load(case.read_text(encoding="utf-8"))
+        assert config["name"] == case.parent.name
+        script = (case.parent / config["context"]["scaffold_script"]).read_bytes()
+        assert script.startswith(b"#!/usr/bin/env bash\n")
+        assert b"\r" not in script
+
+
 def test_every_request_is_in_one_group():
     """A request has one of the three tags, in the form that the workflow looks for."""
     prompts = sorted(_EVALS.glob("*/prompt.md"))
