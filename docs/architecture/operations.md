@@ -5,8 +5,10 @@ hide:
 
 # Operations
 
-Everything that turns points into other points is an `Operation`: a small object that holds its settings and takes a
-point table. It can be compared, combined, saved to JSON, and run on a cloud, a chunk or a tile.
+A step such as a filter, a reprojection or a classification is an `Operation`: a small object that holds its settings
+and takes a point table. It can be compared, combined, saved to JSON, and run on a cloud, a chunk or a tile. Two hold
+data and not only settings, `CloudDistance` and `HeightAboveTerrain`; they cannot be saved, and are equal only to
+themselves.
 
 ## The base and its families
 
