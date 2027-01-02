@@ -1,5 +1,8 @@
 # API Reference
 
+Every class and function, with its arguments and examples. How the classes fit together is drawn in
+[Architecture](../architecture/index.md).
+
 ::: pointclouds
 
 ## PointCloud

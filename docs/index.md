@@ -57,8 +57,8 @@ steps.to_json()
 Catalog.from_directory("tiles").to_file("ground.laz", steps)
 ```
 
-The [reference](reference/index.md) lists the operations and the formats;
-[ADR-0002](adr/0002-one-way-layers.md) says how the package is put together.
+The [reference](reference/index.md) lists the operations and the formats. [Architecture](architecture/index.md) shows in
+diagrams how the package is put together and how its parts are connected.
 
 ## Sample data
 

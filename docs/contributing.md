@@ -1,6 +1,7 @@
 # Contributing
 
-See the repo README and `planning/placement-decision.md`.
+[Architecture](architecture/index.md) shows where a change belongs: the layers and what each may import, the classes, and
+what to subclass for a new format, operation or aggregate. The decisions behind it are in the [ADRs](adr/index.md).
 
 ## Development environment
 
