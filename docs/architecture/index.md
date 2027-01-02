@@ -130,8 +130,9 @@ flowchart TB
     Mesh -. "convert" .-> pyramids
 ```
 
-Three of these can be extended without changing the package. Each is a class with a registry, and a subclass is all it
-takes:
+Three of these can be extended without changing the package. For an operation or an aggregate a subclass is all it
+takes: it enters itself in a registry. A format also needs a `Format` that names its reader and writer, and that has to
+be registered:
 
 | To add | Write a | It is found by | From another package |
 |---|---|---|---|

@@ -89,9 +89,9 @@ classDiagram
 | `ChunkedReader` | can be read a number of points at a time | LAS, LAZ |
 | `WindowedReader` | has an index, so a box or a level can be read alone | COPC, EPT |
 
-A reader fills in hooks and not the public methods: `_read_header`, and `_decode` or `_fetch`. The steps around them,
-such as the exact cut to the box, are written once in the base class. `FileObject` is anything with `read`, `seek` and
-`tell`.
+What a new reader writes is `_decode` for a `WholeReader`, `_fetch` for a `WindowedReader`, and `read` and `iter_chunks`
+for a `ChunkedReader`. With `_read_header` it is known before it is read. The steps around the hooks, such as the exact
+cut to the box, are written once in the base class. `FileObject` is anything with `read`, `seek` and `tell`.
 
 ## Writing
 
