@@ -205,7 +205,7 @@ sequenceDiagram
 flowchart TB
     start["catalog.apply(operation)"] --> scope{"operation.scope"}
     scope -- "GLOBAL" --> refuse["Refused: it has to see everything.<br/>Use catalog.read().apply(...)"]
-    scope -- "POINT" --> chunks["One file at a time, in chunks"]
+    scope -- "POINT" --> chunks["One file at a time:<br/>LAS and LAZ in chunks,<br/>COPC and EPT whole"]
     scope -- "LOCAL" --> size{"tile_size given?"}
     size -- "no" --> files["One file at a time, with a rim<br/>from the files around it"]
     size -- "yes" --> tiles["Squares of that size,<br/>each with a rim"]
