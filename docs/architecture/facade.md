@@ -99,7 +99,7 @@ flowchart LR
         check
         to_file
     end
-    filter --> AttributeSelector["AttributeIn<br/>AttributeRange"]
+    filter --> AttributeSelector["AllOf of AttributeIn<br/>and AttributeRange"]
     clip --> Region["InBBox<br/>InPolygon<br/>InCircle"]
     decimate --> Sampler["Sampler<br/>or VoxelCentroid"]
     to_crs --> Reprojection

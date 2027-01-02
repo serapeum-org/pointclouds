@@ -85,7 +85,7 @@ sequenceDiagram
     participant T as PointRecords
     participant E as Encoding
     You->>PC: filter(classification=2)
-    PC->>PC: builds an AttributeIn
+    PC->>PC: builds an AllOf<br/>of one AttributeIn
     PC->>O: apply(records)
     opt Selector
         O->>T: take(what select chose)
