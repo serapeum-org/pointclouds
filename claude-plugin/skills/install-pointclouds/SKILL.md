@@ -1,6 +1,6 @@
 ---
 name: install-pointclouds
-description: Check, install or upgrade the Python package pointclouds, and its extras `gis` and `cloud`. Use when the user wants to install or update pointclouds, when `import pointclouds` fails with `No module named 'pointclouds'`, or when an error names a missing extra, such as `pip install pointclouds[gis]`.
+description: Check, install or upgrade the Python package pointclouds, and its extras `gis` and `cloud`. Use when the user wants to install or update pointclouds, when `import pointclouds` fails with `No module named 'pointclouds'`, when it is older than this plugin, or when an error names a missing extra, such as `pip install pointclouds[gis]`.
 ---
 
 # Install or upgrade pointclouds

@@ -70,6 +70,21 @@ def test_the_skills_name_each_other_correctly():
     assert named - _NAMES == set()
 
 
+def test_every_skill_looks_for_an_old_pointclouds():
+    """A plugin that is newer than the package names calls that are not there, so each skill compares the two first."""
+    rule = (
+        "If `import pointclouds` fails, or the version that the first example prints is older than the one in "
+        "`${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use the `install-pointclouds` skill."
+    )
+    pages = {name: (_SKILLS / name / "SKILL.md").read_text("utf-8") for name in _NAMES - {"install-pointclouds"}}
+    assert pages
+    assert [name for name, text in pages.items() if rule not in " ".join(text.split())] == []
+    # The version comes before any call that an older release may not have.
+    first = {name: text.split("```python\n")[1].split("```")[0] for name, text in pages.items()}
+    looks = {name: re.findall(r"(?m)^(?:cloud = |print\().*$", code)[0] for name, code in first.items()}
+    assert set(looks.values()) == {'print("pointclouds", pc.__version__)'}
+
+
 def test_every_skill_has_a_request():
     """Each skill is the one that some request expects, and each such check names a real skill."""
     checks = sorted(_EVALS.glob("*/graders/skill-used.md"))

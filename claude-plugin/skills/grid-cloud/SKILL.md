@@ -5,8 +5,9 @@ description: Make a ground model, surface model or density grid from a lidar or 
 
 # Make a grid from a point cloud
 
-Use the Python that has pointclouds. If `import pointclouds` fails, or a message names `pointclouds[gis]`, use the
-`install-pointclouds` skill.
+Use the Python that has pointclouds. If `import pointclouds` fails, or the version that the first example prints is
+older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use the `install-pointclouds` skill. Use it
+as well when a message names `pointclouds[gis]`.
 
 **Ask first** when the user gave no cell size, when a ground model is wanted and the cloud has no ground points, and
 before you replace a file that is there.
@@ -17,6 +18,7 @@ before you replace a file that is there.
 import numpy as np
 import pointclouds as pc
 
+print("pointclouds", pc.__version__)
 cloud = pc.PointCloud.read_file("sample.las")
 xmin, ymin, xmax, ymax = cloud.bounds
 classes, counts = np.unique(cloud.classification, return_counts=True)

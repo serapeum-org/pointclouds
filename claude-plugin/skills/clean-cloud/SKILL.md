@@ -5,7 +5,8 @@ description: Filter, cut, thin or reproject a lidar point cloud, and save the re
 
 # Filter, cut, thin or reproject a point cloud
 
-Use the Python that has pointclouds. If `import pointclouds` fails, use the `install-pointclouds` skill.
+Use the Python that has pointclouds. If `import pointclouds` fails, or the version that the first example prints is
+older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use the `install-pointclouds` skill.
 
 - Every step returns a new cloud. The file does not change until you write one.
 - **Save under a new name, and never over the input.** Writing replaces a file of that name without a warning, so ask
@@ -14,6 +15,7 @@ Use the Python that has pointclouds. If `import pointclouds` fails, use the `ins
 ```python
 import pointclouds as pc
 
+print("pointclouds", pc.__version__)
 cloud = pc.PointCloud.read_file("sample.las")
 ground = cloud.filter(classification=2)
 part = ground.clip(bbox=(155000, 463000, 155020, 463020))

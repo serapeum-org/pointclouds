@@ -5,12 +5,14 @@ description: Say what is in a lidar or photogrammetry point cloud, which is its 
 
 # Say what is in a point cloud
 
-Use the Python that has pointclouds. If `import pointclouds` fails, use the `install-pointclouds` skill.
+Use the Python that has pointclouds. If `import pointclouds` fails, or the version that the first example prints is
+older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use the `install-pointclouds` skill.
 
 ```python
 import numpy as np
 import pointclouds as pc
 
+print("pointclouds", pc.__version__)
 cloud = pc.PointCloud.read_file("sample.las")
 xmin, ymin, xmax, ymax = cloud.bounds
 classes, counts = np.unique(cloud.classification, return_counts=True)
