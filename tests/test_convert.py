@@ -58,6 +58,19 @@ def test_the_returned_classes_come_from_pyramids():
     assert georeference.__module__.startswith("pyramids")
 
 
+def test_installed_pyramids_core_meets_the_gis_floor():
+    """The env under test carries pyramids-core >= 0.92.0 - the floor `[gis]` pins and this bump targets.
+
+    The converter tests here would still pass on an older pyramids-core whose signatures happen to match, so this
+    pins the version explicitly and fails if the `pixi.lock` or the `[gis]` pin is rolled back below the floor.
+    """
+    from importlib.metadata import version
+
+    raw = version("pyramids-core")
+    major_minor = tuple(int(part) for part in raw.split(".")[:2])
+    assert major_minor >= (0, 92), f"pyramids-core {raw} is below the >=0.92.0 [gis] floor"
+
+
 def test_require_pyramids_is_stable_across_calls():
     """Repeated calls hand back the same class objects, so callers may hold on to them."""
     first_dataset, first_georeference = require_pyramids()
