@@ -6,35 +6,35 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Point cloud (LAS/LAZ/COPC/EPT) I/O, filtering, classification and gridding">
+        <meta name="description" content="Point cloud (LAS/LAZ/COPC) I/O, filtering, decimation and gridding">
       
       
       
-        <link rel="canonical" href="https://serapeum-org.github.io/pointclouds/develop/architecture/classification/">
+        <link rel="canonical" href="https://serapeum-org.github.io/pointclouds/develop/claude-code-plugin/">
       
       
-        <link rel="prev" href="../gridding/">
+        <link rel="prev" href="../installation/">
       
       
-        <link rel="next" href="../flows/">
+        <link rel="next" href="../tutorials/">
       
       
         
       
       
-      <link rel="icon" href="../../assets/images/favicon.png">
+      <link rel="icon" href="../assets/images/favicon.png">
       <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
     
     
       
-        <title>Classification - pointclouds</title>
+        <title>Claude Code plugin - pointclouds</title>
       
     
     
-      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
       
         
-        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
       
       
 
@@ -53,18 +53,18 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
+      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
-      <link rel="stylesheet" href="../../assets/stylesheets/panzoom.css">
+      <link rel="stylesheet" href="../assets/stylesheets/panzoom.css">
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
     
     
   <meta name="panzoom-theme" content="material">
-<meta name="panzoom-data" content='{"selectors": [".d2", ".mermaid"], "initial_zoom_level": 1.0}'> </head>
+<meta name="panzoom-data" content='{"selectors": [".mermaid", ".d2"], "initial_zoom_level": 1.0}'> </head>
   
   
     
@@ -83,7 +83,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#classification" class="md-skip">
+        <a href="#claude-code-plugin" class="md-skip">
           Skip to content
         </a>
       
@@ -103,7 +103,7 @@
 
 <header class="md-header md-header--shadow md-header--lifted" data-md-component="header">
   <nav class="md-header__inner md-grid" aria-label="Header">
-    <a href="../.." title="pointclouds" class="md-header__button md-logo" aria-label="pointclouds" data-md-component="logo">
+    <a href=".." title="pointclouds" class="md-header__button md-logo" aria-label="pointclouds" data-md-component="logo">
       
   
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
@@ -123,7 +123,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Classification
+              Claude Code plugin
             
           </span>
         </div>
@@ -240,7 +240,7 @@
   
   
     <li class="md-tabs__item">
-      <a href="../.." class="md-tabs__link">
+      <a href=".." class="md-tabs__link">
         
   
   
@@ -257,11 +257,13 @@
   
   
   
+    
+  
   
     
     
-      <li class="md-tabs__item">
-        <a href="../../installation/" class="md-tabs__link">
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../installation/" class="md-tabs__link">
           
   
   
@@ -283,7 +285,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../tutorials/" class="md-tabs__link">
+        <a href="../tutorials/" class="md-tabs__link">
           
   
   
@@ -301,35 +303,11 @@
   
   
   
-    
-  
-  
-    
-    
-      <li class="md-tabs__item md-tabs__item--active">
-        <a href="../" class="md-tabs__link">
-          
-  
-  
-    
-  
-  Architecture
-
-        </a>
-      </li>
-    
-  
-
-      
-        
-  
-  
-  
   
     
     
       <li class="md-tabs__item">
-        <a href="../../reference/" class="md-tabs__link">
+        <a href="../reference/" class="md-tabs__link">
           
   
   
@@ -351,7 +329,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../change-log/" class="md-tabs__link">
+        <a href="../change-log/" class="md-tabs__link">
           
   
   
@@ -382,8 +360,6 @@
           
             
               
-                
-              
               <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
                 <div class="md-sidebar__scrollwrap">
                   <div class="md-sidebar__inner">
@@ -395,7 +371,7 @@
 
 <nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
   <label class="md-nav__title" for="__drawer">
-    <a href="../.." title="pointclouds" class="md-nav__button md-logo" aria-label="pointclouds" data-md-component="logo">
+    <a href=".." title="pointclouds" class="md-nav__button md-logo" aria-label="pointclouds" data-md-component="logo">
       
   
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54"/></svg>
@@ -425,7 +401,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../.." class="md-nav__link">
+      <a href=".." class="md-nav__link">
         
   
   
@@ -449,10 +425,14 @@
       
   
   
+    
   
   
+  
     
     
+      
+        
       
         
       
@@ -460,21 +440,22 @@
     
     
       
+        
+        
+      
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
       
         
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
         
           
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_2" >
-        
-          
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
             
   
   
@@ -492,7 +473,7 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
           <label class="md-nav__title" for="__nav_2">
             <span class="md-nav__icon md-icon"></span>
             
@@ -510,7 +491,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../installation/" class="md-nav__link">
+      <a href="../installation/" class="md-nav__link">
         
   
   
@@ -526,6 +507,191 @@
   
 
       </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claude Code plugin
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claude Code plugin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#what-you-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What you need
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#try-it-without-installing" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Try it without installing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#your-first-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your first request
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#other-things-you-can-ask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other things you can ask
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-claude-asks-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When Claude asks first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-maintainers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For maintainers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#problems" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problems
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
     </li>
   
 
@@ -570,7 +736,7 @@
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../../tutorials/" class="md-nav__link ">
+            <a href="../tutorials/" class="md-nav__link ">
               
   
   
@@ -613,8 +779,6 @@
       
   
   
-    
-  
   
   
     
@@ -624,50 +788,33 @@
           
         
       
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
     
     
     
-      
-        
-        
       
       
         
       
     
     
-    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+    <li class="md-nav__item md-nav__item--nested">
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_4" >
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../" class="md-nav__link ">
+            <a href="../reference/" class="md-nav__link ">
               
   
   
   <span class="md-ellipsis">
     
   
-    Architecture
+    Reference
   
 
     
@@ -677,328 +824,19 @@
 
             </a>
             
-              
-              <label class="md-nav__link " for="__nav_4" id="__nav_4_label" tabindex="">
-                <span class="md-nav__icon md-icon"></span>
-              </label>
-            
           </div>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
           <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
-    Architecture
+    Reference
   
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
             
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../modules/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Modules
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../data-model/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Data model
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../facade/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    PointCloud and Catalog
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../formats/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    File formats
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../operations/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Operations
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../gridding/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Gridding
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-    
-  
-  
-  
-    <li class="md-nav__item md-nav__item--active">
-      
-      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
-      
-      
-        
-      
-      
-        <label class="md-nav__link md-nav__link--active" for="__toc">
-          
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Classification
-  
-
-    
-  </span>
-  
-  
-
-          <span class="md-nav__icon md-icon"></span>
-        </label>
-      
-      <a href="./" class="md-nav__link md-nav__link--active">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Classification
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-      
-        
-
-<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
-  
-  
-  
-    
-  
-  
-    <label class="md-nav__title" for="__toc">
-      <span class="md-nav__icon md-icon"></span>
-      Table of contents
-    </label>
-    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
-      
-        <li class="md-nav__item">
-  <a href="#classifiers" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Classifiers
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#heights-distances-shapes-and-clusters" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Heights, distances, shapes and clusters
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#trees" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Trees
-      
-    </span>
-  </a>
-  
-</li>
-      
-    </ul>
-  
-</nav>
-      
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../flows/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    What happens when
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
               
             
           </ul>
@@ -1018,7 +856,15 @@
     
       
         
-          
+      
+        
+      
+        
+      
+        
+      
+        
+      
         
       
     
@@ -1039,86 +885,7 @@
         <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5" >
         
           
-          <div class="md-nav__link md-nav__container">
-            <a href="../../reference/" class="md-nav__link ">
-              
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Reference
-  
-
-    
-  </span>
-  
-  
-
-            </a>
-            
-          </div>
-        
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_5">
-            <span class="md-nav__icon md-icon"></span>
-            
-  
-    Reference
-  
-
-          </label>
-          <ul class="md-nav__list" data-md-scrollfix>
-            
-              
-            
-          </ul>
-        </nav>
-      
-    </li>
-  
-
-    
-      
-      
-  
-  
-  
-  
-    
-    
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-        
-      
-    
-    
-    
-      
-      
-        
-      
-    
-    
-    <li class="md-nav__item md-nav__item--nested">
-      
-        
-        
-          
-        
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6" >
-        
-          
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="0">
             
   
   
@@ -1136,8 +903,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1154,7 +921,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../change-log/" class="md-nav__link">
+      <a href="../change-log/" class="md-nav__link">
         
   
   
@@ -1182,7 +949,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../CODE_OF_CONDUCT/" class="md-nav__link">
+      <a href="../CODE_OF_CONDUCT/" class="md-nav__link">
         
   
   
@@ -1210,7 +977,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../contributing/" class="md-nav__link">
+      <a href="../contributing/" class="md-nav__link">
         
   
   
@@ -1266,7 +1033,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../AUTHORS/" class="md-nav__link">
+      <a href="../AUTHORS/" class="md-nav__link">
         
   
   
@@ -1319,11 +1086,11 @@
         
           
         
-        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_6_6" >
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_5_6" >
         
           
           <div class="md-nav__link md-nav__container">
-            <a href="../../adr/" class="md-nav__link ">
+            <a href="../adr/" class="md-nav__link ">
               
   
   
@@ -1341,14 +1108,14 @@
             </a>
             
               
-              <label class="md-nav__link " for="__nav_6_6" id="__nav_6_6_label" tabindex="0">
+              <label class="md-nav__link " for="__nav_5_6" id="__nav_5_6_label" tabindex="0">
                 <span class="md-nav__icon md-icon"></span>
               </label>
             
           </div>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_6_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6_6">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_6">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1367,7 +1134,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0001-separate-distribution/" class="md-nav__link">
+      <a href="../adr/0001-separate-distribution/" class="md-nav__link">
         
   
   
@@ -1395,7 +1162,7 @@
   
   
     <li class="md-nav__item">
-      <a href="../../adr/0002-one-way-layers/" class="md-nav__link">
+      <a href="../adr/0002-one-way-layers/" class="md-nav__link">
         
   
   
@@ -1439,9 +1206,7 @@
             
             
               
-                
-              
-              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" hidden>
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
                 <div class="md-sidebar__scrollwrap">
                   <div class="md-sidebar__inner">
                     
@@ -1460,10 +1225,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#classifiers" class="md-nav__link">
+  <a href="#what-you-need" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Classifiers
+        What you need
       
     </span>
   </a>
@@ -1471,10 +1236,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#heights-distances-shapes-and-clusters" class="md-nav__link">
+  <a href="#install" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Heights, distances, shapes and clusters
+        Install
       
     </span>
   </a>
@@ -1482,10 +1247,87 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#trees" class="md-nav__link">
+  <a href="#try-it-without-installing" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Trees
+        Try it without installing
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#your-first-request" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Your first request
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#other-things-you-can-ask" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Other things you can ask
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#when-claude-asks-first" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        When Claude asks first
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#check-the-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Check the result
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Update
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#for-maintainers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        For maintainers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#problems" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Problems
       
     </span>
   </a>
@@ -1506,12 +1348,10 @@
               <article class="md-content__inner md-typeset">
                 
                   
-  
-
 
 
   
-    <a href="https://github.com/serapeum-org/pointclouds/edit/master/docs/architecture/classification.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+    <a href="https://github.com/serapeum-org/pointclouds/edit/master/docs/claude-code-plugin.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
       
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
     </a>
@@ -1520,313 +1360,129 @@
     
       
     
-    <a href="https://github.com/serapeum-org/pointclouds/raw/master/docs/architecture/classification.md" title="View source of this page" class="md-content__button md-icon">
+    <a href="https://github.com/serapeum-org/pointclouds/raw/master/docs/claude-code-plugin.md" title="View source of this page" class="md-content__button md-icon">
       
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 18c.56 0 1 .44 1 1s-.44 1-1 1-1-.44-1-1 .44-1 1-1m0-3c-2.73 0-5.06 1.66-6 4 .94 2.34 3.27 4 6 4s5.06-1.66 6-4c-.94-2.34-3.27-4-6-4m0 6.5a2.5 2.5 0 0 1-2.5-2.5 2.5 2.5 0 0 1 2.5-2.5 2.5 2.5 0 0 1 2.5 2.5 2.5 2.5 0 0 1-2.5 2.5M9.27 20H6V4h7v5h5v4.07c.7.08 1.36.25 2 .49V8l-6-6H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h4.5a8.2 8.2 0 0 1-1.23-2"/></svg>
     </a>
   
 
 
-<h1 id="classification"><a class="toclink" href="#classification">Classification</a><a class="headerlink" href="#classification" title="Permanent link">#</a></h1>
-<p>Almost everything here is an <code>Annotator</code>: it keeps the points and adds columns. From noise to trees the steps build on
-each other through those columns and not through calls, so each can be replaced, or its result read from a file.</p>
-<div class="panzoom-box" data-key="ctrl" id="panzoom0" oncontextmenu="return false;">
-    <div class="panzoom-info-box panzoom-info-box-top panzoom-hidden">
-Hold "Ctrl" to enable pan &amp; zoom
+<h1 id="claude-code-plugin"><a class="toclink" href="#claude-code-plugin">Claude Code plugin</a><a class="headerlink" href="#claude-code-plugin" title="Permanent link">#</a></h1>
+<p>The pointclouds plugin for <a href="https://code.claude.com/docs">Claude Code</a> lets you say what you need from a point cloud in
+plain words. You name the file and the result. Claude looks at the cloud, runs pointclouds, checks the result, and
+tells you what it found.</p>
+<div class="admonition note">
+<p class="admonition-title">Needs a release after 0.4.0</p>
+<p>The plugin is not part of pointclouds 0.4.0 or older, so the commands below only work with a later release.</p>
 </div>
-    <nav class="panzoom-nav panzoom-top-nav">
-    <button class="panzoom-info panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M464 256A208 208 0 1 0 48 256a208 208 0 1 0 416 0zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm169.8-90.7c7.9-22.3 29.1-37.3 52.8-37.3l58.3 0c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24l0-13.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1l-58.3 0c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"></path>
-    </svg>
-</button><button class="panzoom-reset panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M125.7 160l50.3 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L48 224c-17.7 0-32-14.3-32-32L16 64c0-17.7 14.3-32 32-32s32 14.3 32 32l0 51.2L97.6 97.6c87.5-87.5 229.3-87.5 316.8 0s87.5 229.3 0 316.8s-229.3 87.5-316.8 0c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0c62.5 62.5 163.8 62.5 226.3 0s62.5-163.8 0-226.3s-163.8-62.5-226.3 0L125.7 160z"></path>
-    </svg>
-</button><button class="panzoom-max panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"></path>
-    </svg>
-</button><button class="panzoom-min panzoom-button panzoom-hidden">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M160 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96zM32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM352 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 320c-17.7 0-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0z"></path>
-    </svg>
-</button>
-    </nav>
-    <pre class="mermaid"><code>flowchart TB
-    raw[["Points"]] --&gt; noise["NoiseClassifier"]
-    noise -- "classification 7" --&gt; clean["Leave noise out&lt;br/&gt;with a selector"]
-    clean --&gt; ground["GroundClassifier"]
-    ground -- "classification 2" --&gt; height["HeightAboveGround"]
-    ground -- "classification 2" --&gt; dtm["to_grid of the ground:&lt;br/&gt;a terrain model"]
-    dtm -- "Surface" --&gt; terrain["HeightAboveTerrain"]
-    height -- "height_above_ground" --&gt; trees["TreeSegmenter"]
-    terrain -- "height_above_ground" --&gt; trees
-    trees -- "tree_id" --&gt; result[["Points with a tree each"]]</code></pre> 
-    
-</div>
+<h2 id="what-you-need"><a class="toclink" href="#what-you-need">What you need</a><a class="headerlink" href="#what-you-need" title="Permanent link">#</a></h2>
+<ul>
+<li>Claude Code</li>
+<li>Python 3.11 or newer. If pointclouds is missing or older than the plugin, Claude offers to install or upgrade it in
+  the environment of your project</li>
+<li>For a GeoTIFF, the extra <code>gis</code>. Claude offers to install it when a request needs it</li>
+</ul>
+<h2 id="install"><a class="toclink" href="#install">Install</a><a class="headerlink" href="#install" title="Permanent link">#</a></h2>
+<p>Run these two commands in Claude Code:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>/plugin marketplace add serapeum-org/marketplace
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>/plugin install pointclouds@serapeum
+</code></pre></div>
+<p>Then run <code>/reload-plugins</code>, or start a new session.</p>
+<h2 id="try-it-without-installing"><a class="toclink" href="#try-it-without-installing">Try it without installing</a><a class="headerlink" href="#try-it-without-installing" title="Permanent link">#</a></h2>
+<p>Get the repository at the version of pointclouds that you have installed. <code>pip show pointclouds</code> prints it. If it
+prints nothing, install pointclouds first. Then start Claude Code in your own project folder:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>git<span class="w"> </span>clone<span class="w"> </span>--depth<span class="w"> </span><span class="m">1</span><span class="w"> </span>--branch<span class="w"> </span>VERSION<span class="w"> </span>https://github.com/serapeum-org/pointclouds.git
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>claude<span class="w"> </span>--plugin-dir<span class="w"> </span>path/to/pointclouds/claude-plugin
+</code></pre></div>
+<p>Replace <code>VERSION</code> with that number, so that the plugin matches your pointclouds. The plugin is loaded for that session
+only, and nothing is installed.</p>
+<h2 id="your-first-request"><a class="toclink" href="#your-first-request">Your first request</a><a class="headerlink" href="#your-first-request" title="Permanent link">#</a></h2>
+<p>Put a LAS or LAZ file in the folder, and ask what is in it:</p>
+<blockquote>
+<p>What is in survey.laz?</p>
+</blockquote>
+<p>Claude tells you the CRS and its unit, the extent, the number of points, the classes, the heights, and the distance
+between the points. Then ask for a ground model:</p>
+<blockquote>
+<p>Make a ground model with cells of 1 m from survey.laz.</p>
+</blockquote>
+<p>Claude keeps the ground points, makes the grid, saves it as a GeoTIFF, and tells you the share of cells without a
+point. If you have no file at hand, use <code>examples/data/sample.las</code> from the repository. Its points are 2 m apart, so
+with cells of 1 m about three quarters of them are empty. Claude says so, and offers a larger cell size.</p>
+<h2 id="other-things-you-can-ask"><a class="toclink" href="#other-things-you-can-ask">Other things you can ask</a><a class="headerlink" href="#other-things-you-can-ask" title="Permanent link">#</a></h2>
+<blockquote>
+<p>Thin survey.laz to a million points.</p>
+<p>Cut survey.laz to the box 155000, 463000, 155020, 463020, and keep only the ground.</p>
+<p>Make a surface model with cells of 50 cm from survey.copc.laz.</p>
+<p>Install pointclouds in this project.</p>
+</blockquote>
+<p>Claude picks the skill for your request. You can also start one yourself:</p>
 <table>
 <thead>
 <tr>
-<th>Column</th>
-<th>Added by</th>
+<th>Skill</th>
+<th>What it does</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><code>classification</code></td>
-<td><code>ZhangGroundClassifier</code>, <code>PmfGroundClassifier</code>, <code>AxelssonGroundClassifier</code>, <code>NoiseClassifier</code></td>
+<td><code>/pointclouds:install-pointclouds</code></td>
+<td>Finds, installs or upgrades pointclouds, and the extras <code>gis</code> and <code>cloud</code></td>
 </tr>
 <tr>
-<td><code>height_above_ground</code></td>
-<td><code>HeightAboveGround</code>, <code>HeightAboveTerrain</code></td>
+<td><code>/pointclouds:inspect-cloud</code></td>
+<td>Says what is in a cloud: CRS, extent, number of points, classes, distance between points</td>
 </tr>
 <tr>
-<td><code>tree_id</code></td>
-<td><code>TreeSegmenter</code></td>
+<td><code>/pointclouds:clean-cloud</code></td>
+<td>Filters, cuts, thins and reprojects a cloud, and writes a new file</td>
 </tr>
 <tr>
-<td><code>cloud_distance</code></td>
-<td><code>CloudDistance</code></td>
-</tr>
-<tr>
-<td><code>cluster_id</code></td>
-<td><code>Dbscan</code>, <code>ConnectedComponents</code></td>
-</tr>
-<tr>
-<td><code>normal_x</code>, <code>normal_y</code>, <code>normal_z</code></td>
-<td><code>Normals</code></td>
-</tr>
-<tr>
-<td><code>linearity</code>, <code>planarity</code>, <code>sphericity</code></td>
-<td><code>EigenFeatures</code></td>
+<td><code>/pointclouds:grid-cloud</code></td>
+<td>Makes a ground model, a surface model or a density grid</td>
 </tr>
 </tbody>
 </table>
-<h2 id="classifiers"><a class="toclink" href="#classifiers">Classifiers</a><a class="headerlink" href="#classifiers" title="Permanent link">#</a></h2>
-<p>A <code>Classifier</code> gives each point an ASPRS class code. <code>PointCloud.classify_ground</code> picks a ground filter by the name of
-its method: <code>zhang</code>, <code>pmf</code> or <code>axelsson</code>.</p>
-<div class="panzoom-box" data-key="ctrl" id="panzoom0" oncontextmenu="return false;">
-    <div class="panzoom-info-box panzoom-info-box-top panzoom-hidden">
-Hold "Ctrl" to enable pan &amp; zoom
-</div>
-    <nav class="panzoom-nav panzoom-top-nav">
-    <button class="panzoom-info panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M464 256A208 208 0 1 0 48 256a208 208 0 1 0 416 0zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm169.8-90.7c7.9-22.3 29.1-37.3 52.8-37.3l58.3 0c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24l0-13.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1l-58.3 0c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"></path>
-    </svg>
-</button><button class="panzoom-reset panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M125.7 160l50.3 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L48 224c-17.7 0-32-14.3-32-32L16 64c0-17.7 14.3-32 32-32s32 14.3 32 32l0 51.2L97.6 97.6c87.5-87.5 229.3-87.5 316.8 0s87.5 229.3 0 316.8s-229.3 87.5-316.8 0c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0c62.5 62.5 163.8 62.5 226.3 0s62.5-163.8 0-226.3s-163.8-62.5-226.3 0L125.7 160z"></path>
-    </svg>
-</button><button class="panzoom-max panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"></path>
-    </svg>
-</button><button class="panzoom-min panzoom-button panzoom-hidden">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M160 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96zM32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM352 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 320c-17.7 0-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0z"></path>
-    </svg>
-</button>
-    </nav>
-    <pre class="mermaid"><code>%%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
-classDiagram
-    direction TB
-    class Classifier {
-        &lt;&lt;abstract&gt;&gt;
-        +classify(records) ndarray*
-    }
-    class GroundClassifier {
-        +GROUND int$
-        +NON_GROUND int$
-        +parse(method, ...) GroundClassifier$
-    }
-    class ZhangGroundClassifier {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +cell_size float
-        +window_cells int
-        +slope_threshold float
-    }
-    class PmfGroundClassifier {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +cell_size float
-        +max_window float
-        +slope float
-        +initial_distance float
-        +max_distance float
-        +windows tuple[int, ...]
-    }
-    class AxelssonGroundClassifier {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +seed_size float
-        +resolution float
-        +max_distance float
-        +max_angle float
-        +tolerance float
-    }
-    class NoiseClassifier {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +NOISE int$
-        +UNCLASSIFIED int$
-        +selector Selector
-    }
-    class Annotator
-    class Selector
-    class GridGeometry
-    class SpatialIndex
-    NoiseClassifier o-- Selector : labels what it chooses
-    ZhangGroundClassifier ..&gt; GridGeometry : lowest point per cell
-    AxelssonGroundClassifier ..&gt; SpatialIndex : nearest known ground
-    Annotator &lt;|-- Classifier
-    Classifier &lt;|-- GroundClassifier
-    GroundClassifier &lt;|-- ZhangGroundClassifier
-    GroundClassifier &lt;|-- PmfGroundClassifier
-    GroundClassifier &lt;|-- AxelssonGroundClassifier
-    Classifier &lt;|-- NoiseClassifier</code></pre> 
-    
-</div>
-<h2 id="heights-distances-shapes-and-clusters"><a class="toclink" href="#heights-distances-shapes-and-clusters">Heights, distances, shapes and clusters</a><a class="headerlink" href="#heights-distances-shapes-and-clusters" title="Permanent link">#</a></h2>
-<div class="panzoom-box" data-key="ctrl" id="panzoom0" oncontextmenu="return false;">
-    <div class="panzoom-info-box panzoom-info-box-top panzoom-hidden">
-Hold "Ctrl" to enable pan &amp; zoom
-</div>
-    <nav class="panzoom-nav panzoom-top-nav">
-    <button class="panzoom-info panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M464 256A208 208 0 1 0 48 256a208 208 0 1 0 416 0zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm169.8-90.7c7.9-22.3 29.1-37.3 52.8-37.3l58.3 0c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24l0-13.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1l-58.3 0c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"></path>
-    </svg>
-</button><button class="panzoom-reset panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M125.7 160l50.3 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L48 224c-17.7 0-32-14.3-32-32L16 64c0-17.7 14.3-32 32-32s32 14.3 32 32l0 51.2L97.6 97.6c87.5-87.5 229.3-87.5 316.8 0s87.5 229.3 0 316.8s-229.3 87.5-316.8 0c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0c62.5 62.5 163.8 62.5 226.3 0s62.5-163.8 0-226.3s-163.8-62.5-226.3 0L125.7 160z"></path>
-    </svg>
-</button><button class="panzoom-max panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"></path>
-    </svg>
-</button><button class="panzoom-min panzoom-button panzoom-hidden">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M160 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96zM32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM352 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 320c-17.7 0-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0z"></path>
-    </svg>
-</button>
-    </nav>
-    <pre class="mermaid"><code>%%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
-classDiagram
-    direction LR
-    class HeightAboveGround {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +method str
-    }
-    class HeightAboveTerrain {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +terrain Surface
-    }
-    class CloudDistance {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +reference PointRecords
-    }
-    class _LocalShape {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +k int
-        +radius float or None
-    }
-    class Normals {
-        &lt;&lt;frozen dataclass&gt;&gt;
-    }
-    class EigenFeatures {
-        &lt;&lt;frozen dataclass&gt;&gt;
-    }
-    class Dbscan {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +radius float
-        +min_points int
-    }
-    class ConnectedComponents {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +radius float
-    }
-    class Annotator
-    class Interpolator
-    class Surface
-    class PointRecords
-    class SpatialIndex
-    HeightAboveGround ..&gt; Interpolator : through the ground points
-    HeightAboveTerrain o-- Surface : a terrain made before
-    CloudDistance o-- PointRecords : the other cloud
-    _LocalShape ..&gt; SpatialIndex : asks for neighbours
-    ConnectedComponents ..&gt; Dbscan : the same, with one point enough
-    Annotator &lt;|-- HeightAboveGround
-    Annotator &lt;|-- HeightAboveTerrain
-    Annotator &lt;|-- CloudDistance
-    Annotator &lt;|-- _LocalShape
-    _LocalShape &lt;|-- Normals
-    _LocalShape &lt;|-- EigenFeatures
-    Annotator &lt;|-- Dbscan
-    Annotator &lt;|-- ConnectedComponents</code></pre> 
-    
-</div>
-<h2 id="trees"><a class="toclink" href="#trees">Trees</a><a class="headerlink" href="#trees" title="Permanent link">#</a></h2>
-<p><code>TreeDetector</code> is no annotator: it finds the tops on a canopy raster. <code>TreeSegmenter</code> grids the canopy, has the tops
-found, and grows a crown down from each.</p>
-<div class="panzoom-box" data-key="ctrl" id="panzoom0" oncontextmenu="return false;">
-    <div class="panzoom-info-box panzoom-info-box-top panzoom-hidden">
-Hold "Ctrl" to enable pan &amp; zoom
-</div>
-    <nav class="panzoom-nav panzoom-top-nav">
-    <button class="panzoom-info panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M464 256A208 208 0 1 0 48 256a208 208 0 1 0 416 0zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256zm169.8-90.7c7.9-22.3 29.1-37.3 52.8-37.3l58.3 0c34.9 0 63.1 28.3 63.1 63.1c0 22.6-12.1 43.5-31.7 54.8L280 264.4c-.2 13-10.9 23.6-24 23.6c-13.3 0-24-10.7-24-24l0-13.5c0-8.6 4.6-16.5 12.1-20.8l44.3-25.4c4.7-2.7 7.6-7.7 7.6-13.1c0-8.4-6.8-15.1-15.1-15.1l-58.3 0c-3.4 0-6.4 2.1-7.5 5.3l-.4 1.2c-4.4 12.5-18.2 19-30.6 14.6s-19-18.2-14.6-30.6l.4-1.2zM224 352a32 32 0 1 1 64 0 32 32 0 1 1 -64 0z"></path>
-    </svg>
-</button><button class="panzoom-reset panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M125.7 160l50.3 0c17.7 0 32 14.3 32 32s-14.3 32-32 32L48 224c-17.7 0-32-14.3-32-32L16 64c0-17.7 14.3-32 32-32s32 14.3 32 32l0 51.2L97.6 97.6c87.5-87.5 229.3-87.5 316.8 0s87.5 229.3 0 316.8s-229.3 87.5-316.8 0c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0c62.5 62.5 163.8 62.5 226.3 0s62.5-163.8 0-226.3s-163.8-62.5-226.3 0L125.7 160z"></path>
-    </svg>
-</button><button class="panzoom-max panzoom-button">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M32 32C14.3 32 0 46.3 0 64l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32L32 32zM64 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 32c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM448 352c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96z"></path>
-    </svg>
-</button><button class="panzoom-min panzoom-button panzoom-hidden">
-    <svg class="panzoom-icon" viewBox="0 0 448 512" xmlns="http://www.w3.org/2000/svg">
-        <path d="M160 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 64-64 0c-17.7 0-32 14.3-32 32s14.3 32 32 32l96 0c17.7 0 32-14.3 32-32l0-96zM32 320c-17.7 0-32 14.3-32 32s14.3 32 32 32l64 0 0 64c0 17.7 14.3 32 32 32s32-14.3 32-32l0-96c0-17.7-14.3-32-32-32l-96 0zM352 64c0-17.7-14.3-32-32-32s-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32l96 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-64 0 0-64zM320 320c-17.7 0-32 14.3-32 32l0 96c0 17.7 14.3 32 32 32s32-14.3 32-32l0-64 64 0c17.7 0 32-14.3 32-32s-14.3-32-32-32l-96 0z"></path>
-    </svg>
-</button>
-    </nav>
-    <pre class="mermaid"><code>%%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%
-classDiagram
-    direction TB
-    class TreeSegmenter {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +cell_size float
-        +min_height float
-        +max_radius float
-        +top_spacing float or None
-        +dimension str
-    }
-    class TreeDetector {
-        &lt;&lt;frozen dataclass&gt;&gt;
-        +min_height float
-        +radius_fn Callable or None
-        +radius(height) float
-        +detect(surface) TreeTops
-    }
-    class TreeTops {
-        &lt;&lt;named tuple&gt;&gt;
-        +row ndarray
-        +col ndarray
-        +height ndarray
-        +x ndarray
-        +y ndarray
-        +crs CRS or None
-    }
-    class Annotator
-    class Gridder
-    class Surface
-    TreeSegmenter ..&gt; Gridder : makes the canopy raster with
-    TreeSegmenter ..&gt; TreeDetector : has the tops found by
-    TreeDetector ..&gt; Surface : searches
-    TreeDetector ..&gt; TreeTops : gives
-    Annotator &lt;|-- TreeSegmenter</code></pre> 
-    
-</div>
+<p>The plugin starts with a point cloud and ends with a raster. It does not find or download data, and it does not plot.</p>
+<h2 id="when-claude-asks-first"><a class="toclink" href="#when-claude-asks-first">When Claude asks first</a><a class="headerlink" href="#when-claude-asks-first" title="Permanent link">#</a></h2>
+<ul>
+<li><strong>You gave no cell size.</strong> Claude proposes one from the distance between the points.</li>
+<li><strong>The file names no CRS.</strong> Claude asks which one it is in, and does not guess.</li>
+<li><strong>A ground model is wanted, and the cloud has no ground points.</strong> Claude offers to find the ground from the shape of
+  the cloud.</li>
+<li><strong>A file of that name is there.</strong> Claude never writes over the file that you gave it.</li>
+<li><strong>Something has to be installed.</strong> Claude names the command and waits.</li>
+</ul>
+<h2 id="check-the-result"><a class="toclink" href="#check-the-result">Check the result</a><a class="headerlink" href="#check-the-result" title="Permanent link">#</a></h2>
+<p>Claude can get it wrong. Before you use a result, check these in its report:</p>
+<ul>
+<li><strong>The cell size is in the unit of the CRS.</strong> In a cloud in longitude and latitude, a cell size of 1 is one degree,
+  which is about 100 km. Such a cloud has to be reprojected first.</li>
+<li><strong>The share of empty cells.</strong> Cells that are smaller than the distance between the points give a grid full of holes.
+  Nothing in pointclouds warns about it.</li>
+<li><strong>Where the ground comes from.</strong> Ground points that Claude computed are an estimate, and not what the survey
+  delivered.</li>
+<li><strong>Thinning is random.</strong> Claude names the <code>seed</code> that it used, so that you get the same points again.</li>
+</ul>
+<h2 id="update"><a class="toclink" href="#update">Update</a><a class="headerlink" href="#update" title="Permanent link">#</a></h2>
+<p>Run these two commands in a terminal, then <code>/reload-plugins</code> in Claude Code:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>claude<span class="w"> </span>plugin<span class="w"> </span>marketplace<span class="w"> </span>update<span class="w"> </span>serapeum
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>claude<span class="w"> </span>plugin<span class="w"> </span>update<span class="w"> </span>pointclouds@serapeum
+</code></pre></div>
+<p>Updates do not come by themselves. Claude Code can do this for you, but it is off by default for this marketplace. To
+turn it on, run <code>/plugin</code>, go to the <strong>Marketplaces</strong> tab, select <code>serapeum</code> and turn auto-update on.</p>
+<p>A plugin loaded with <code>--plugin-dir</code> is read from your copy of the repository. After you upgrade pointclouds, get a new
+copy at the new version.</p>
+<p>Keep pointclouds up to date as well. The plugin has the same version number as the release of pointclouds that it was
+written for.</p>
+<h2 id="for-maintainers"><a class="toclink" href="#for-maintainers">For maintainers</a><a class="headerlink" href="#for-maintainers" title="Permanent link">#</a></h2>
+<p>The release of the plugin and its test requests on GitHub need two tokens, <code>MARKETPLACE_TOKEN</code> and
+<code>CLAUDE_CODE_OAUTH_TOKEN</code>. The
+<a href="https://github.com/serapeum-org/pointclouds/blob/main/claude-plugin/README.md#secrets">README of the plugin</a> says
+which workflow uses which, and links how to create and renew them.</p>
+<h2 id="problems"><a class="toclink" href="#problems">Problems</a><a class="headerlink" href="#problems" title="Permanent link">#</a></h2>
+<p>For a wrong answer from the plugin, <a href="https://github.com/serapeum-org/pointclouds/issues">open an issue</a> with your
+request and the reply of Claude.</p>
 
 
 
@@ -1834,13 +1490,8 @@ classDiagram
 
 
 
-  
-  
 
 
-
-
-  
 
 
 
@@ -1864,12 +1515,10 @@ classDiagram
   
     
       
-        
-      
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../gridding/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Gridding">
+          <a href="../installation/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Installation">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1879,20 +1528,20 @@ classDiagram
                 Previous
               </span>
               <div class="md-ellipsis">
-                Gridding
+                Installation
               </div>
             </div>
           </a>
         
         
           
-          <a href="../flows/" class="md-footer__link md-footer__link--next" aria-label="Next: What happens when">
+          <a href="../tutorials/" class="md-footer__link md-footer__link--next" aria-label="Next: Overview">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                What happens when
+                Overview
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -1945,14 +1594,14 @@ classDiagram
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.tracking", "navigation.expand", "navigation.indexes", "navigation.footer", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "content.code.copy", "content.code.annotate", "content.action.edit", "content.action.view", "content.tooltips", "search.highlight", "search.suggest", "toc.follow", "announce.dismiss"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.instant", "navigation.tracking", "navigation.expand", "navigation.indexes", "navigation.footer", "navigation.sections", "navigation.tabs", "navigation.tabs.sticky", "navigation.top", "content.code.copy", "content.code.annotate", "content.action.edit", "content.action.view", "content.tooltips", "search.highlight", "search.suggest", "toc.follow", "announce.dismiss"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
       
-        <script src="../../assets/javascripts/panzoom.min.js"></script>
+        <script src="../assets/javascripts/panzoom.min.js"></script>
       
-        <script src="../../assets/javascripts/zoompan.js"></script>
+        <script src="../assets/javascripts/zoompan.js"></script>
       
     
   <script data-mkdocs-jupyter-mathjax="{&quot;url&quot;: &quot;https://cdn.jsdelivr.net/npm/mathjax@4.1.3/tex-mml-chtml.js&quot;, &quot;version&quot;: 4}">
