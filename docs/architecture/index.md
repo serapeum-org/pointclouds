@@ -52,8 +52,7 @@ Large diagrams can be zoomed with the mouse wheel while <kbd>Ctrl</kbd> is held.
 
 ## What is around it
 
-The core installs wherever numpy does and needs no GDAL. Everything dashed is an optional extra, and is imported only
-when it is asked for.
+The core needs no GDAL. Everything dashed is an optional extra, and is imported only when it is asked for.
 
 ```mermaid
 flowchart LR

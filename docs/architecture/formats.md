@@ -135,8 +135,9 @@ classDiagram
 ```
 
 A `Sink` is an open file that takes one table after another. `Unfinished` writes beside the destination and moves the
-file into place when it is whole, so a write that fails leaves an existing file as it was. `Encoding` is how a file
-stored its points; a cloud carries it from the reader to the writer.
+file into place when it is whole, so a write that fails leaves an existing file as it was. Every writer but
+`SplatWriter` goes through it. `Encoding` is how a file stored its points; a cloud carries it from the reader to the
+writer.
 
 ## Finding a format
 

@@ -83,8 +83,8 @@ classDiagram
     PointRecords ..> BBox : gives its extent as
 ```
 
-`PointRecords` checks every column against the schema `STANDARD`. The spatial index is built the first time it is asked
-for, and again when the coordinates were changed in place.
+`PointRecords` casts a column to the type that `STANDARD` has for its name. The spatial index is built the first time it
+is asked for, and again when the coordinates were changed in place.
 
 ## How the data hangs together
 
@@ -142,8 +142,8 @@ erDiagram
 
 ## Boxes, grids and results
 
-Plain values that are passed around instead of loose tuples. `GridGeometry` is the one place that knows which cell a
-point is in and where the centre of a cell lies. `Surface` and `Mesh` still unpack like tuples.
+Plain values that are passed around instead of loose tuples. `GridGeometry` knows which cell a point is in and where the
+centre of a cell lies. `Surface` and `Mesh` still unpack like tuples.
 
 ```mermaid
 %%{init: {"themeVariables": {"lineColor": "#8c8c8c", "signalColor": "#8c8c8c", "transitionColor": "#8c8c8c", "relationColor": "#8c8c8c"}}}%%

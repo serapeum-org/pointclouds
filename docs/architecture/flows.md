@@ -249,8 +249,8 @@ sequenceDiagram
     S-->>You: the finished file
 ```
 
-No points are sent to a process: it opens the files itself and sends back what the operation made of them. About as many
-parts are handed out at a time as there are processors, so finished ones do not pile up in memory.
+A process opens the files itself, so their points are not sent to it, and sends back what the operation made of them.
+About as many parts are handed out at a time as there are processors, so finished ones do not pile up in memory.
 
 ## Saving a pipeline and running it again
 

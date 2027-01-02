@@ -61,8 +61,8 @@ flowchart TB
 
 ## Inside `io/`
 
-`base` holds the interfaces and the registry. Each other module is one format, except `remote`, which opens an address,
-and `octree`, which spreads points over the nodes of a COPC file.
+`base` holds the interfaces and the registry. The others are the formats, except `remote`, which opens an address, and
+`octree`, which spreads points over the nodes of a COPC file. `splat` has both containers for splats.
 
 ```mermaid
 flowchart TB
@@ -178,5 +178,5 @@ flowchart LR
     convert -. "gis" .-> pyramids
 ```
 
-`numpy` is everywhere and not drawn. `pyproj` is used by every module that takes a CRS; `_crs` is the one that turns
-whatever a caller gives into a `pyproj.CRS`.
+`numpy` is used nearly everywhere and not drawn. A CRS is always a `pyproj.CRS`; `_crs` has the helper that makes one of
+a code, a name or a WKT.
