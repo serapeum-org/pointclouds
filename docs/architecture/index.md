@@ -143,6 +143,7 @@ be registered:
 ## What there is
 
 ```mermaid
+%%{init: {"themeCSS": ".edge {opacity: 1}"}}%%
 mindmap
   root((pointclouds))
     Read and write
