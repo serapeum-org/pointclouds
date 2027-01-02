@@ -120,10 +120,12 @@ flowchart TB
     Operation -- "table in, table out" --> PointRecords[["PointRecords"]]
     PointCloud --> Gridder
     Catalog --> Gridder
-    PointCloud --> Triangulator["Triangulator<br/>ConcaveHull"]
+    PointCloud --> Triangulator
+    PointCloud --> ConcaveHull
     PointCloud --> Inspector["CloudSummary<br/>Inspector"]
     Gridder -- "gives" --> Surface
     Triangulator -- "gives" --> Mesh
+    ConcaveHull -- "gives" --> outline["an outline,<br/>x and y"]
     PointRecords -- "keeps" --> SpatialIndex
     Surface -. "convert" .-> pyramids
     Mesh -. "convert" .-> pyramids
