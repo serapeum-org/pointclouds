@@ -80,7 +80,7 @@ claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-u
   its address.
 
 **Requests without pointclouds** (tag `not-installed`). Here Claude installs the latest release from PyPI, and not the
-pointclouds of the branch. So a skill that uses a call from after that release fails here until the next one. Close the
+pointclouds of the branch. So a call from after that release does not work here until the next one. Close the
 folder with pointclouds first, or Claude finds it. Open it again afterwards:
 
 ```bash
@@ -118,8 +118,9 @@ gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claud
 
 - **Started by hand only.** A pull request that changes the workflow runs its setup, up to the sandbox, and never gets
   the token.
-- **A new workflow can only be started after it is on `main`.** After that, `branch` tests any branch of this
-  repository. A fork cannot be tested, because its code would run with the token.
+- `branch` tests any branch of this repository. A fork cannot be tested, because its code would run with the token.
+- **Changing a skill does not start it.** So start it yourself before you merge such a change. To use the workflow file
+  of a pull request as well, add `--ref BRANCH`, which also works before that file is on `main`.
 - **One run can wait for another.** A third start cancels the waiting one.
 - Claude Haiku 5.5 always judges the wording, and the version of Claude Code is fixed in the workflow. Otherwise the
   scores would change without a change here.
@@ -135,10 +136,9 @@ The workflow needs a login for Claude, in the secret `CLAUDE_CODE_OAUTH_TOKEN` o
 ## What it costs
 
 The three limits above add up to 14 USD. A full run can pass that only by the request that is under way in each group
-when its limit is reached. The two `chat` requests, three times each and
-without the comparison, took 190 seconds and 0.27 USD with Claude Sonnet 5.6 and Claude Haiku 5.5 as the judge, at list
-price. The other groups cost more per request, because Claude runs commands. Say the limit before you start a full
-run, and start with one request.
+when its limit is reached. A full run on GitHub, with the seven requests three times each, took 5 minutes and
+1.68 USD with Claude Sonnet 5.6 and Claude Haiku 5.5 as the judge, at list price: 0.27 for `chat`, 0.71 for `live` and
+0.70 for `not-installed`. Say the limit before you start a full run, and start with one request.
 
 ## Add a request
 

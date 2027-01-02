@@ -9,7 +9,8 @@ description: Check, install or upgrade the Python package pointclouds, and its e
 - **Ask before you install, upgrade or create anything**, and name the command. Go on without asking only if the user
   already said that you may install what you need.
 - Never install into the system Python or conda's `base`. Never use `sudo`, `--user` or `--break-system-packages`.
-- Do not do the work with another library because pointclouds is missing.
+- **Do not do the work in another way because pointclouds is missing,** not with another library and not with a script
+  of your own. Offer to install it, and stop until the user answers.
 
 ## 1. Find the environment
 
