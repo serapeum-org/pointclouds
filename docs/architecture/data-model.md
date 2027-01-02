@@ -96,7 +96,7 @@ erDiagram
     direction TB
     POINT_CLOUD ||--o| POINT_RECORDS : "holds, once loaded"
     POINT_RECORDS ||--|{ COLUMN : "has"
-    DIMENSION ||--o{ COLUMN : "names and types"
+    DIMENSION |o--o{ COLUMN : "names and types"
     POINT_RECORDS }o--o| CRS : "is placed by"
     POINT_RECORDS ||--o{ SPATIAL_INDEX : "keeps"
     POINT_RECORDS {
@@ -127,7 +127,7 @@ erDiagram
     READER ||--o| HEADER : "knows before reading"
     READER ||--o{ POINT_RECORDS : "gives, whole or in parts"
     READER ||--o| ENCODING : "says how it was stored"
-    POINT_CLOUD |o--o| ENCODING : "is written back with"
+    POINT_CLOUD }o--o| ENCODING : "is written back with"
     HEADER {
         int count
         tuple bounds
