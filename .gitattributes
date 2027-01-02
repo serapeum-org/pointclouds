@@ -18,3 +18,6 @@ pixi.lock merge=binary text eol=lf linguist-language=YAML linguist-generated=tru
 # The committed LAS/LAZ fixtures are binary: never touch their line endings.
 *.las binary
 *.laz binary
+
+# Bash reads the setup scripts of the plugin's test requests on Windows too, where a carriage return breaks them.
+claude-plugin/evals/**/*.sh text eol=lf

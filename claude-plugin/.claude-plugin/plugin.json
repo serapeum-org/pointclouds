@@ -1,0 +1,21 @@
+{
+    "name": "pointclouds",
+    "displayName": "pointclouds",
+    "version": "0.4.0",
+    "description": "Inspect, clean, thin and grid LAS, LAZ, COPC and EPT point clouds by describing what you need.",
+    "author": {
+        "name": "Mostafa Farrag",
+        "url": "https://github.com/serapeum-org"
+    },
+    "homepage": "https://serapeum-org.github.io/pointclouds/",
+    "repository": "https://github.com/serapeum-org/pointclouds",
+    "license": "GPL-3.0-only",
+    "keywords": [
+        "lidar",
+        "point-cloud",
+        "las",
+        "laz",
+        "copc",
+        "dtm"
+    ]
+}

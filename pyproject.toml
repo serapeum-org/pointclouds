@@ -124,11 +124,17 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pointclouds"]
 
+[tool.hatch.build.targets.sdist]
+# The Claude Code plugin is installed from the repository, and not from the package.
+exclude = ["/claude-plugin"]
+
 [tool.commitizen]
 name = "cz_conventional_commits"
 version_provider = "pep621"
 tag_format = "$version"
 changelog_file = "docs/change-log.md"
+# The Claude Code plugin carries the same version, so its users are offered an update with each release.
+version_files = ["claude-plugin/.claude-plugin/plugin.json:\"version\""]
 # Incremental changelog needs a prior tag to diff against, which a first
 # release does not have (commitizen errors "No tag found to do an incremental
 # changelog", exit 16). The release action regenerates the full changelog each
