@@ -13,14 +13,18 @@ import yaml
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = _PLUGIN / "skills"
 _EVALS = _PLUGIN / "evals"
+_WORKFLOWS = _PLUGIN.parent / ".github" / "workflows"
 _PAGES = sorted(_SKILLS.glob("**/*.md"))
 _NAMES = {page.parent.name for page in _SKILLS.glob("*/SKILL.md")}
 
 #: A link to another page of the plugin, to a heading, or to both. A link to a website does not match.
 _LINK = re.compile(r"\]\(([\w./-]+\.md)?(?:#([\w-]+))?\)")
 
-#: The groups of test requests. The workflow runs each with its own tools, and finds a request by this line.
-_TAG = re.compile(r"(?m)^tags: \[(chat|live|not-installed)\]$")
+#: The groups of test requests, in the order that the workflow runs them, each with its own tools.
+_GROUPS = ("chat", "live", "not-installed")
+
+#: The line by which the workflow finds the requests of a group.
+_TAG = re.compile(rf"(?m)^tags: \[({'|'.join(_GROUPS)})\]$")
 
 
 def _anchors(page: Path) -> set[str]:
@@ -144,3 +148,39 @@ def test_the_words_of_a_skill_are_not_enough(case, check, skill):
     """The record of a session holds the text of each skill that Claude opened, which must not satisfy a check."""
     page = (_SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
     assert not _finds(case, check, _in_trace(page))
+
+
+def test_the_evals_workflow_runs_the_documented_commands():
+    """The workflow has the cost limits and web addresses of the README, and hides the token from pull requests."""
+    readme = (_EVALS / "README.md").read_text(encoding="utf-8")
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    for option in (r"--max-cost-usd (\d+)", r"WebFetch\(domain:(.+?)\)"):
+        assert re.findall(option, workflow) == re.findall(option, readme) != []
+    limits = [int(limit) for limit in re.findall(r"--max-cost-usd (\d+)", workflow)]
+    assert f"add up to {sum(limits)} USD" in readme
+    steps = yaml.safe_load(workflow)["jobs"]["evals"]["steps"]
+    with_secret = [step for step in steps if "secrets." in str(step)]
+    assert [step["if"] for step in with_secret] == ["github.event_name == 'workflow_dispatch'"]
+
+
+def test_the_evals_workflow_has_the_documented_options():
+    """The README lists the options of the workflow with their defaults, and every model."""
+    readme = (_EVALS / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n## On GitHub\n")[1].split("\n## ")[0]
+    documented = dict(re.findall(r"(?m)^\| `(\w+)` \| `?([^`|]+?)`? \|", section))
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    # YAML reads the key `on` as `True`.
+    options = yaml.safe_load(workflow)[True]["workflow_dispatch"]["inputs"]
+    assert {name: str(option.get("default", "main")) for name, option in options.items()} == documented
+    assert all(f"`{model}`" in section for model in options["model"]["options"])
+    assert '--model "$MODEL"' in workflow
+    # `refs/heads/` keeps the run to the branches of this repository, because the code runs with the token.
+    assert "ref: ${{ inputs.branch && format('refs/heads/{0}', inputs.branch) }}" in workflow
+
+
+def test_the_evals_workflow_runs_every_group():
+    """The workflow runs the three groups that the requests are tagged with, and the one without pointclouds last."""
+    workflow = (_WORKFLOWS / "claude-plugin-evals.yml").read_text(encoding="utf-8")
+    assert re.findall(r"for TAG in (.+?); do", workflow) == [" ".join(_GROUPS)]
+    # Closing the environment for the last group would break the others.
+    assert _GROUPS[-1] == "not-installed"

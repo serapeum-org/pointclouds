@@ -85,6 +85,19 @@ The plugin is released together with pointclouds and has the same version number
 the version in `plugin.json` changes, so commitizen bumps it with every release: `version_files` in `pyproject.toml`
 names the manifest. `claude-plugin/tests/test_version.py` fails when the two versions differ.
 
+## Secrets
+
+The workflows of the plugin need a token that GitHub does not provide by itself. It is a secret of the organization
+`serapeum-org`, and this repository can already use it, so there is nothing to create here.
+
+| Secret | Used by | Kind of token | Lasts |
+|---|---|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | `claude-plugin-evals.yml`, to run Claude with a Claude subscription | Claude, from `claude setup-token` | one year |
+
+Everybody who can push to this repository can use the secret in a workflow. The
+[README of the earthlens plugin](https://github.com/serapeum-org/earthlens/blob/main/plugin/README.md#secrets) says
+how to create and renew it. Never put a token in a file, an issue or a chat.
+
 ## License
 
 GPL-3.0-only, the same as pointclouds.

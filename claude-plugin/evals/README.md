@@ -92,6 +92,41 @@ chmod 755 .pixi/envs/full
 
 Results go to `claude-plugin/evals/results/`, which git ignores.
 
+## On GitHub
+
+The workflow [`Claude Plugin - Evals`](../../.github/workflows/claude-plugin-evals.yml) runs the three groups when you
+start it, in the Actions tab or in a terminal. It prepares the folder in `/srv` and the sandbox as above, so it is the
+easy way to run the requests with a shell.
+
+```bash
+gh workflow run claude-plugin-evals.yml
+gh workflow run claude-plugin-evals.yml -f case='ground-model-one-metre' -f runs=1
+gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claude-opus-5-6
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `branch` | `main` | The branch of this repository to test: its plugin, its requests and its pointclouds |
+| `case` | `*` | One request, or a pattern such as `install*`. `*` is the only wildcard |
+| `model` | `claude-sonnet-5-6` | The model that does the work, also `claude-opus-5-6` or `claude-haiku-5-5` |
+| `runs` | 3 | Runs per request |
+
+- **Started by hand only.** A pull request that changes the workflow runs its setup, up to the sandbox, and never gets
+  the token.
+- **A new workflow can only be started after it is on `main`.** After that, `branch` tests any branch of this
+  repository. A fork cannot be tested, because its code would run with the token.
+- **One run can wait for another.** A third start cancels the waiting one.
+- Claude Haiku 5.5 always judges the wording, and the version of Claude Code is fixed in the workflow. Otherwise the
+  scores would change without a change here.
+- The comparison without the plugin is left out. Run it on your own computer when you need it.
+- The job fails when a request scores below 1.0. The results are gone with the runner, so the log shows each failed
+  check of the wording with the answer that failed it.
+- In the Actions tab, an empty `branch` tests the branch that is selected in the menu above it. GitHub adds the result
+  as a check to the branch that the workflow was started from, which is usually `main`, and not to the one in `branch`.
+
+The workflow needs a login for Claude, in the secret `CLAUDE_CODE_OAUTH_TOKEN` of the organization.
+[Secrets](../README.md#secrets) says more. The runs count against the limits of that subscription.
+
 ## What it costs
 
 The three limits above add up to 14 USD, which a full run cannot pass. The two `chat` requests, three times each and
