@@ -9,8 +9,8 @@ Use the Python that has pointclouds. If `import pointclouds` fails, or the versi
 older than the one in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, use the `install-pointclouds` skill. Use it
 as well when a message names `pointclouds[gis]`.
 
-**Ask first** when the user gave no cell size, when a ground model is wanted and the cloud has no ground points, and
-before you replace a file that is there.
+**Ask first** when the user gave no cell size, when the file names no CRS, when a ground model is wanted and the cloud
+has no ground points, and before you replace a file that is there.
 
 ## 1. Look at the cloud
 
@@ -22,13 +22,15 @@ print("pointclouds", pc.__version__)
 cloud = pc.PointCloud.read_file("sample.las")
 xmin, ymin, xmax, ymax = cloud.bounds
 classes, counts = np.unique(cloud.classification, return_counts=True)
-print(cloud.crs, "in", cloud.crs.axis_info[0].unit_name)
+print(cloud.crs, "in", cloud.crs.axis_info[0].unit_name if cloud.crs else "an unknown unit")
 print(cloud.count, "points,", dict(zip(classes.tolist(), counts.tolist())))
 print(f"about {((xmax - xmin) * (ymax - ymin) / cloud.count) ** 0.5:.1f} between the points")
 ```
 
 - **The cell size is in the unit of the CRS.** In a cloud in degrees, a cell size of 1.0 is about 100 km, and the grid
   is one single cell. Reproject it to a CRS in metres first, with the `clean-cloud` skill.
+- **If `cloud.crs` is `None`, ask which one the file is in**, and use `cloud.with_crs(...)`. Without it, the GeoTIFF has
+  none either, and nothing warns.
 - **Class 2 is ground.** If there is none, `cloud.filter(classification=2)` is empty, and making a grid then fails with
   `an empty cloud with no header has no bounds`. See [No ground points](#no-ground-points).
 - **A cell smaller than the distance between the points stays empty most of the time**, and nothing warns. If the user

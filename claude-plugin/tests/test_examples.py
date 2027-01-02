@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from pointclouds import PointCloud
+
 _PLUGIN = Path(__file__).resolve().parents[1]
 _SKILLS = sorted(_PLUGIN.glob("skills/*/SKILL.md"))
 _PAGES = sorted(_PLUGIN.glob("skills/**/*.md"))
@@ -37,6 +39,15 @@ def test_the_examples_run(page, tmp_path, monkeypatch):
     for step in _steps(page):
         done = subprocess.run(step, cwd=tmp_path, capture_output=True, text=True, check=False)
         assert done.returncode == 0, f"{step[-1]}\n{done.stderr}"
+
+
+@pytest.mark.parametrize("skill", _SKILLS, ids=lambda skill: skill.parent.name)
+def test_the_first_example_runs_without_a_crs(skill, tmp_path):
+    """Many clouds name no CRS, and a skill has to get far enough to say so."""
+    cloud = PointCloud.read_file(_PLUGIN / "evals" / "files" / "sample.las")
+    cloud.with_crs(None).to_file(tmp_path / "sample.las")
+    done = subprocess.run(_steps(skill)[0], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
 
 
 @pytest.mark.parametrize("page", [_PLUGIN / "README.md", _PLUGIN.parent / "docs" / "claude-code-plugin.md"])
