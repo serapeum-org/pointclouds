@@ -34,7 +34,8 @@ From the repository root. These options are in every command:
 
 - `--scaffold` lets a request run its `setup.sh`, which copies the sample file into the empty folder of the run.
 - `--no-publish` keeps the report on your computer.
-- `--max-cost-usd` stops the run at that amount. Never leave it out.
+- `--max-cost-usd` starts nothing new once that amount is spent, at list price. What is under way finishes, so the cost
+  can pass it a little. Never leave it out.
 - `--model` names the model that the workflow uses as well. Without it, your login decides.
 
 By default, each request also runs without the plugin, to show whether the plugin helps. `--ablation none` leaves that
@@ -75,8 +76,9 @@ claude plugin eval claude-plugin --tag live --scaffold --no-publish --max-cost-u
 - No web address is allowed, because pointclouds works on local files. A request for a cloud on a server would need
   its address.
 
-**Requests without pointclouds** (tag `not-installed`). Close the environment first, or Claude finds it. Open it again
-afterwards:
+**Requests without pointclouds** (tag `not-installed`). Here Claude installs the latest release from PyPI, and not the
+pointclouds of the branch. So a skill that uses a call from after that release fails here until the next one. Close the
+environment first, or Claude finds it. Open it again afterwards:
 
 ```bash
 cd /srv/pointclouds-eval/repo
@@ -106,7 +108,7 @@ gh workflow run claude-plugin-evals.yml -f branch='fix/my-change' -f model=claud
 
 | Option | Default | Meaning |
 |---|---|---|
-| `branch` | `main` | The branch of this repository to test: its plugin, its requests and its pointclouds |
+| `branch` | `main` | The branch of this repository to test: its plugin, its requests and, but for `not-installed`, its pointclouds |
 | `case` | `*` | One request, or a pattern such as `install*`. `*` is the only wildcard |
 | `model` | `claude-sonnet-5-6` | The model that does the work, also `claude-opus-5-6` or `claude-haiku-5-5` |
 | `runs` | 3 | Runs per request |
@@ -129,7 +131,8 @@ The workflow needs a login for Claude, in the secret `CLAUDE_CODE_OAUTH_TOKEN` o
 
 ## What it costs
 
-The three limits above add up to 14 USD, which a full run cannot pass. The two `chat` requests, three times each and
+The three limits above add up to 14 USD. A full run can pass that only by the request that is under way in each group
+when its limit is reached. The two `chat` requests, three times each and
 without the comparison, took 190 seconds and 0.27 USD with Claude Sonnet 5.6 and Claude Haiku 5.5 as the judge, at list
 price. The other groups cost more per request, because Claude runs commands. Say the limit before you start a full
 run, and start with one request.

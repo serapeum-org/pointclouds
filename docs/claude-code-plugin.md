@@ -77,6 +77,7 @@ The plugin starts with a point cloud and ends with a raster. It does not find or
 ## When Claude asks first
 
 - **You gave no cell size.** Claude proposes one from the distance between the points.
+- **The file names no CRS.** Claude asks which one it is in, and does not guess.
 - **A ground model is wanted, and the cloud has no ground points.** Claude offers to find the ground from the shape of
   the cloud.
 - **A file of that name is there.** Claude never writes over the file that you gave it.

@@ -74,8 +74,8 @@ surface_to_dataset(surface).io.to_file("out/dtm.tif")
 Tell the user where the file is, and always these three:
 
 1. **The share of empty cells.** Above about a quarter, say that the cells are smaller than the distance between the
-   points, and offer a larger cell size. Offer `aggregate="tin"` as well, which fills every cell from its neighbours,
-   and say that such cells are estimates. Do not fill the holes unasked.
+   points, and offer a larger cell size. Offer `aggregate="tin"` as well, which fills the cells between the points
+   from their neighbours, and say that such cells are estimates. Do not fill the holes unasked.
 2. **The CRS**, and the cell size in its unit.
 3. **The lowest and the highest value.**
 
